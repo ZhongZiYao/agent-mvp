@@ -4,17 +4,13 @@ import MessageBubble from './MessageBubble.vue'
 import type { ChatMessage } from '@/types/api'
 
 /**
- * 站 4：消息列表。
+ * 消息列表。
  *
- * <p><b>流式时的自动滚动</b>：只有当用户<b>本来就贴着底部</b>时才自动跟随，
- * 否则往上翻看历史时会被强行拽回底部 —— 这是聊天界面最常见的一处体验坑。</p>
+ * <p><b>自动滚动的规则</b>：只有当用户<b>本来就贴着底部</b>时才自动跟随，
+ * 否则往上翻看历史时会被强行拽回底部 —— 这是聊天界面最常见的一处体验坑。
  */
 const props = defineProps<{
   messages: ChatMessage[]
-}>()
-
-const emit = defineEmits<{
-  (e: 'resend', message: ChatMessage): void
 }>()
 
 const scroller = ref<HTMLElement | null>(null)
@@ -32,11 +28,15 @@ function onScroll(): void {
 }
 
 watch(
+  // watch 的第一个参数必须是 getter：Vue 会重新执行它，拿返回值比较。
+  // 这里只盯「条数」和「最后一条的正文长度」—— 同步一条路下正文只会整段替换一次。
   () => [props.messages.length, props.messages[props.messages.length - 1]?.content.length],
   async () => {
     if (!pinned.value) {
       return
     }
+    // DOM 更新是异步的（Vue 把重渲染排到微任务队列）。
+    // 不等 nextTick 就读 scrollHeight，拿到的是旧高度。
     await nextTick()
     const el = scroller.value
     if (el) {
@@ -64,7 +64,6 @@ watch(
       v-for="message in messages"
       :key="message.id"
       :message="message"
-      @resend="emit('resend', $event)"
     />
   </div>
 </template>

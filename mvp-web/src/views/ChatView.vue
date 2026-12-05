@@ -1,56 +1,32 @@
 <script setup lang="ts">
-import { onMounted, watch } from 'vue'
-import ChannelBar from '@/components/ChannelBar.vue'
 import ChatInput from '@/components/ChatInput.vue'
 import MessageList from '@/components/MessageList.vue'
-import { useAuthStore } from '@/store/auth'
 import { useChatStore } from '@/store/chat'
-import type { ChatMessage } from '@/types/api'
 
 /**
- * 站 4：聊天主视图。
+ * 聊天主视图 —— <b>只做转发</b>。
+ *
+ * <p>改造前这里还有一整套 WS 建连时机的处理（{@code watch(auth.token)} + {@code immediate} +
+ * {@code onMounted} 三重保险）。同步一条路之后没有连接要建，全删。
  */
 const chat = useChatStore()
-const auth = useAuthStore()
-
-// 令牌就绪后立刻把 WS 连上 —— 浏览器 WS API 不支持自定义 header，
-// token 只能拼在 query 里，所以连接必须等令牌先拿到。
-watch(
-  () => auth.token,
-  (token) => {
-    if (token) {
-      chat.connect()
-    }
-  },
-  { immediate: true },
-)
-
-onMounted(() => {
-  if (auth.token) {
-    chat.connect()
-  }
-})
 
 function onSend(text: string): void {
+  // void：显式声明「我知道它返回 Promise，但我故意不等」。
+  // send 内部自己 catch 了错误并落到气泡上，这里不需要再处理。
   void chat.send(text)
-}
-
-function onResend(message: ChatMessage): void {
-  void chat.resend(message)
 }
 </script>
 
 <template>
   <div class="view">
-    <ChannelBar />
-
     <div v-if="chat.hint" class="hint">
       {{ chat.hint }}
     </div>
 
-    <MessageList :messages="chat.messages" @resend="onResend" />
+    <MessageList :messages="chat.messages" />
 
-    <ChatInput :disabled="!auth.ready" @send="onSend" />
+    <ChatInput :disabled="chat.sending" @send="onSend" />
   </div>
 </template>
 

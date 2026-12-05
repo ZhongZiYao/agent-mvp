@@ -2,15 +2,15 @@ import { fileURLToPath, URL } from 'node:url'
 import { defineConfig, loadEnv } from 'vite'
 import vue from '@vitejs/plugin-vue'
 
-// 站 4：前端接入层。
+// 前端接入层。
 //
 // ⚠️ 这里的 proxy 不是「图方便」，而是【必须】：
-// 后端 mvp-app 没有配置任何 CORS 头（application.yml 里没有 spring.webflux.cors），
+// 后端没有配置任何 CORS 头（application.yml 里没有 spring.webflux.cors），
 // 浏览器跨源直连会被同源策略拦掉。所以开发期一律走 Vite proxy。
 //
-// 两条通道分别代理：
-//   /api → HTTP 端点（token / 同步聊天 / SSE 流式聊天 / 装配快照）
-//   /ws  → WebSocket 端点（ws: true 才会升级协议）
+// 只剩一条通道：
+//   /api → HTTP 端点（同步聊天 / 装配快照）
+// 改造前的 /ws（WebSocket 协议升级）已经随 WS 接入层一起删掉。
 export default defineConfig(({ mode }) => {
   // loadEnv(mode, cwd, '') —— 第三个参数传空串表示「连 VITE_ 前缀之外的也读」，
   // 这样 .env.local 里的任意键都能拿到。
@@ -32,11 +32,6 @@ export default defineConfig(({ mode }) => {
         '/api': {
           target: apiTarget,
           changeOrigin: true,
-        },
-        // WebSocket 独立通道：ws: true 才会做协议升级
-        '/ws': {
-          target: apiTarget.replace(/^http/, 'ws'),
-          ws: true,
         },
       },
     },
