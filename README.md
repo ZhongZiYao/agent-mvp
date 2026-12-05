@@ -2,7 +2,7 @@
 
 用能跑的代码，把「一个 Agent 从装配到出站」这条链路走通。
 
-**定位**：demo / 学习工程。不是生产系统——没有鉴权、幂等、多租户、后台管理。
+**定位**：AgentScope Java 单模块 Agent 示例工程，后端 Spring Boot + WebFlux，前端 Vue 3。
 
 **技术栈**：AgentScope Java 2.0.5 · Spring Boot 4.1.3 · Java 21 · WebFlux
 **前端**：Vue 3.5 + TypeScript 6 + Vite 8 + Pinia 2
@@ -40,7 +40,7 @@ order 数值只决定执行顺序（框架按 `order()` 降序重排），定义
 
 ### 出站与接口
 
-- `OutboundFilter` —— AgentScope 事件流 → 用户可见正文的三条规则（纯函数，有测试）。当前同步出口不经过它，留着等流式加回来时直接用。
+- `OutboundFilter` —— AgentScope 事件流 → 用户可见正文的三条规则（纯函数，有测试）。
 - `POST /api/chat` —— 同步对话一条路，`{"sessionId"?, "message"}` → `{"sessionId", "reply"}`。
 - `GET /api/assembly` —— 看这个 Agent 身上到底装了什么。
 
@@ -59,7 +59,7 @@ order 数值只决定执行顺序（框架按 `order()` 降序重排），定义
 3. **短期记忆持久化** —— `InMemoryAgentStateStore` 换成 MySQL/Redis 实现（`AgentStateStore` 接口不变）。
 4. **知识检索（RAG）** —— 知识库挂载 + 检索注入。
 5. **MCP 工具接入** —— 通过 `toolkit.registerMcpClient` 挂外部工具。
-6. **接入层工程**（demo 刻意不做）—— 鉴权、幂等、多租户、后台管理。
+6. **接入层工程** —— 鉴权、幂等、多租户、后台管理。
 
 ---
 
@@ -82,7 +82,7 @@ mvn -B spring-boot:run     # 起在 8088
 
 `application.yml` 用 `spring.config.import: optional:file:.env[.properties]` 导入密钥，文件不存在也能启动（只是没 Key）。
 
-接口（无鉴权）：
+接口：
 
 ```
 POST /api/chat        {"message":"我的订单 SO202611250001 到哪了？"}
@@ -144,4 +144,5 @@ agent-mvp/
 └── scripts/                         check-minimax.ps1 · mock_openai.py
 ```
 
-装配层全部手写，**不用官方 `agentscope-spring-boot-starter`**——它只给 3 个 bean（`Memory` / `Toolkit` / `ReActAgent`）且不提供 `Model` bean，手写才看得出边界在哪。
+装配层全部手写：`Model` bean、中间件链、权限上下文、状态存储、装配快照逐项自己装配，
+每一步都对应一处的框架边界。
