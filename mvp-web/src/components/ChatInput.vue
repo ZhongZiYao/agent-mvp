@@ -2,11 +2,11 @@
 import { ref } from 'vue'
 
 /**
- * 站 4：输入框。
+ * 输入框。
  *
  * <p><b>Enter 发送 / Shift+Enter 换行</b> —— 这是聊天界面的通用约定。
  * 中文输入法组合态（{@code compositionstart} / {@code compositionend}）时
- * <b>不能</b>把 Enter 当成发送，否则选词确认会误发一条空消息。</p>
+ * <b>不能</b>把 Enter 当成发送，否则选词确认会误发一条空消息。
  */
 const props = defineProps<{
   disabled?: boolean
