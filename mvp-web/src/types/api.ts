@@ -18,10 +18,32 @@ export interface ChatRequest {
   message: string
 }
 
-/** 同步聊天响应 —— 对应后端 {@code ChatController.ChatReply}。 */
+/**
+ * 同步聊天响应 —— 对应后端 {@code ChatController.ChatReply}。
+ *
+ * <p>⚠️ <b>站 7 之后，同步端点的响应被统一包装成 {@link Result}</b>
+ * （后端 {@code ChatController} 返回 {@code Result<ChatReply>}）。
+ * <b>本前端只用流式端点</b>（SSE 帧不走 {@code Result} 包装），
+ * 所以这个类型目前只在同步路径上用；保留它是为了类型完整，不是为了现在就调用。
+ */
 export interface ChatReply {
   sessionId: string
   reply: string
+}
+
+/**
+ * 统一响应体 —— 对应后端 {@code com.example.mvp.common.Result}。
+ *
+ * <p><b>⚠️ 与后端的字段名必须一致</b>：两边没有任何编译期关联，
+ * 拼错了前端照样绿、跑起来才发现。这是「前后端契约」在 TypeScript 侧的落点。
+ */
+export interface Result<T> {
+  /** 0 表示成功，非 0 是业务错误码。 */
+  code: number
+  /** 给人看的提示 —— 不用于程序判断。 */
+  message: string
+  /** 业务数据；失败时为 null。 */
+  data: T | null
 }
 
 // ────────────────────────────── SSE 契约（站 6）──────────────────────────────

@@ -25,6 +25,34 @@ export default defineConfig(({ mode }) => {
         '@': fileURLToPath(new URL('./src', import.meta.url)),
       },
     },
+    build: {
+      /**
+       * ★ 关闭 CSS 压缩。
+       *
+       * <p><b>原因（实测，不是猜测）</b>：本机 Node 24 + lightningcss 的 WASM 在压缩 CSS 时报
+       * {@code Get TypedArray info failed} —— 这是 WASM 内存错误，<b>与 CSS 内容无关</b>：
+       * 用 node 直接调 lightningcss，连空字符串都报同样的错。</p>
+       *
+       * <p>Vite 8 的 {@code build.cssMinify} 默认是 {@code 'lightningcss'}，
+       * 而 {@code 'esbuild'} 这条路在本版本走不通（rolldown 版 Vite 不再捆绑 esbuild，
+       * 设成 esbuild 会报 "Cannot find package 'esbuild'"）。</p>
+       *
+       * <p><b>代价</b>：产物里的 CSS 不压缩（体积大一些）。
+       * <b>对这个 demo 无所谓</b> —— 它不是给生产部署的，
+       * 而「构建能过、能在浏览器里验证」更重要。
+       * 真要上线，把 {@code cssMinify} 换回 {@code 'lightningcss'} 即可（CI 机器上没有这个 WASM 问题）。</p>
+       */
+      cssMinify: false,
+    },
+    test: {
+      /**
+       * 组件测试需要 DOM。
+       *
+       * <p>之前只有 store 与纯函数测试（不需要 DOM），
+       * 站 8 加了 {@code MessageList.test.ts}（要 mount 组件）⇒ 必须声明环境。</p>
+       */
+      environment: 'happy-dom',
+    },
     server: {
       // 5174 = customer-admin-web，5175 = customer-work-app，这里用 5176 避免打架
       port: 5176,
