@@ -19,11 +19,20 @@ import java.util.Optional;
  * （CI 的 MinIO 镜像失效 ⇒ 一条测试都没跑，红灯被误当成代码回归）。
  * <b>所以：单测管结构，真机程序管事实。</b></p>
  *
- * <p>运行方式：
+ * <p><b>怎么跑</b>（本项目<b>没有 exec 插件</b>，所以不用 {@code mvn exec:java}）：
  * <pre>
- *   mvn -q exec:java -Dexec.mainClass=com.example.mvp.agent.RedisRealCheck \
- *       -Dexec.classpathScope=runtime
+ *   # 1) 起 Redis
+ *   docker run -d --name agent-mvp-redis -p 6379:6379 redis:7.4-alpine --appendonly yes
+ *
+ *   # 2) 编译 + 生成运行时 classpath
+ *   mvn -B clean compile
+ *   mvn -B dependency:build-classpath -Dmdep.outputFile=target/cp-run.txt -Dmdep.includeScope=runtime
+ *
+ *   # 3) 运行（Windows Git Bash；PowerShell 用 ; 分隔同理）
+ *   java -cp "target/classes;$(cat target/cp-run.txt)" com.example.mvp.agent.RedisRealCheck
  * </pre>
+ * 环境变量：{@code REDIS_HOST}（默认 127.0.0.1）、{@code REDIS_PORT}（默认 6379）。
+ * 全部检查通过时进程退出码 0，失败时 1。
  */
 public final class RedisRealCheck {
 
