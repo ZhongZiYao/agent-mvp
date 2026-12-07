@@ -25,6 +25,26 @@ spring:
     import:
       - "optional:file:.env[.properties]"
 
+  # ── 站 9：鉴权 ───────────────────────────────────────────────────
+  # ⚠️ 密钥【绝不写进文件】，生产用环境变量 MVP_JWT_SECRET 覆盖。
+  #    留空会用开发默认密钥并打 WARN —— 生产漏配一眼可见。
+  auth:
+    jwt-secret: ${MVP_JWT_SECRET:}
+    # 令牌有效期（小时）。默认 168 = 7 天
+    jwt-expire-hours: ${MVP_JWT_EXPIRE_HOURS:168}
+
+  # ── 站 9：会话落库与并发控制 ─────────────────────────────────────
+  chat-log:
+    # memory（默认）：进程内，重启不保留；jdbc：MyBatis-Plus 落 cs_message
+    store: ${MVP_CHAT_LOG_STORE:memory}
+    # ★ 单用户最多几个会话同时在跑（用户需求：5）
+    #    ⚠️ 进程内计数 —— 多实例部署时真实上限 = N × 实例数
+    max-concurrent-sessions: ${MVP_MAX_CONCURRENT_SESSIONS:5}
+    # 同一会话的并发请求排队等锁的秒数（<=0 = 无限等）
+    session-lock-wait-seconds: 30
+    # 历史翻页每页条数
+    history-page-size: 20
+
   # ── 站 7：数据源（MySQL）────────────────────────────────────────
   # ⚠️ 默认【关闭】：本地开发与单测都不连数据库，
   #    「不装数据库也能跑起来」这条便利得以保留。

@@ -1,6 +1,7 @@
 package com.example.mvp.config;
 
 import com.example.mvp.interceptor.TraceInterceptor;
+import com.example.mvp.security.AuthInterceptor;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
@@ -18,16 +19,28 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 public class WebMvcConfig implements WebMvcConfigurer {
 
     private final TraceInterceptor traceInterceptor;
+    private final AuthInterceptor authInterceptor;
 
-    public WebMvcConfig(TraceInterceptor traceInterceptor) {
+    public WebMvcConfig(TraceInterceptor traceInterceptor, AuthInterceptor authInterceptor) {
         this.traceInterceptor = traceInterceptor;
+        this.authInterceptor = authInterceptor;
     }
 
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
+        // ① 追踪：所有 API 都打 traceId
         registry.addInterceptor(traceInterceptor)
-                // 排除不该打追踪的路径（静态资源、健康检查）
                 .addPathPatterns("/api/**")
                 .excludePathPatterns("/actuator/**", "/error");
+
+        // ② 鉴权：除了「注册 / 登录」以外的 API 都要登录态
+        //    ⚠️ 顺序有意义：追踪先跑，这样鉴权失败的日志也有 traceId。
+        registry.addInterceptor(authInterceptor)
+                .addPathPatterns("/api/**")
+                .excludePathPatterns(
+                        "/api/auth/register",
+                        "/api/auth/login",
+                        "/actuator/**",
+                        "/error");
     }
 }
