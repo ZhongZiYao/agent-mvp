@@ -1,0 +1,79 @@
+name: CI
+
+# ── 触发条件 ──────────────────────────────────────────────────────
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+# ── 并发控制 ─────────────────────────────────────────────────────
+# 同一个分支的多次 push 只跑最新一次，省 CI 额度。
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: 后端门禁（mvn test）
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 装 JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      - name: 跑测试
+        # ⚠️ 本工程的测试【全部使用假模型】：不联网、不烧 token、不需要任何 secret。
+        #    这正是「门禁可以真正常驻」的前提 —— CI 不因额度或网络失败。
+        run: mvn -B clean test -Djacoco.skip=true
+
+      - name: 装包（验证能出 jar）
+        run: mvn -B package -DskipTests -Djacoco.skip=true
+
+  frontend:
+    name: 前端门禁（vitest + build）
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mvp-web
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 装 Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: mvp-web/package-lock.json
+
+      - name: 装依赖
+        run: npm ci
+
+      - name: 跑测试
+        run: npm run test
+
+      - name: 类型检查 + 构建
+        # vue-tsc -b 会因为类型不过而失败 —— 前端契约漂移在这一步被拦住。
+        run: npm run build
+
+  docker:
+    name: 镜像构建
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 建镜像
+        # ⚠️ 不推镜像到 registry —— 这个项目没有发布流程，
+        #    这一步只验证「镜像能构建出来」，也就是 Dockerfile 没写坏。
+        run: docker build -t agent-mvp:ci .
+
+  # ── 注意：这里【刻意没有】依赖任何外部容器的步骤 ────────────────
+  # customer_work 项目踩过的坑：CI 里的 MinIO 镜像某天拉不到，
+  # 构建在第一步就以 125 退出，一条测试都没跑 —— 红灯被误当成代码回归。
+  # 本工程的 CI 只依赖 Maven Central 与 npm registry 两个稳定源。

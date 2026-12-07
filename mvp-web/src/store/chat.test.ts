@@ -1,31 +1,36 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { watch } from 'vue'
-import type { ChatReply } from '@/types/api'
+import type { ChatStreamEvent } from '@/types/api'
 
 // vi.mock 会被提升到 import 之上，所以桩函数必须用 vi.hoisted 一起提升，
 // 否则工厂里引用它会撞 TDZ。
-const { chatSync } = vi.hoisted(() => ({ chatSync: vi.fn() }))
-vi.mock('@/api/chat', () => ({ chatSync }))
+const { chatStream } = vi.hoisted(() => ({ chatStream: vi.fn() }))
+vi.mock('@/api/chatStream', () => ({ chatStream }))
 
 import { useChatStore } from './chat'
 
-function reply(sessionId: string, text: string): ChatReply {
-  return { sessionId, reply: text }
+/** 造一个逐帧吐出事件的假流。 */
+function streamOf(...events: ChatStreamEvent[]): AsyncGenerator<ChatStreamEvent> {
+  return (async function* () {
+    for (const e of events) {
+      yield e
+    }
+  })()
 }
 
-describe('chat store（同步一条路）', () => {
+describe('chat store（流式一条路）', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
-    chatSync.mockReset()
+    chatStream.mockReset()
   })
 
   it('发送时先建两条气泡（用户 + 助手占位），再发请求', async () => {
-    chatSync.mockResolvedValue(reply('s-1', '已签收'))
+    chatStream.mockReturnValue(streamOf({ type: 'done', sessionId: 's-1', reply: '已签收' }))
     const chat = useChatStore()
 
     const pending = chat.send('我的订单到哪了')
-    // 请求还没 resolve，占位气泡就已经在了 —— 乐观更新
+    // 请求还没产出第一帧，占位气泡就已经在了 —— 乐观更新
     expect(chat.messages).toHaveLength(2)
     expect(chat.messages[0].role).toBe('user')
     expect(chat.messages[0].status).toBe('done')
@@ -41,8 +46,91 @@ describe('chat store（同步一条路）', () => {
     expect(chat.sending).toBe(false)
   })
 
+  it('★ 打字机效果：delta 逐片追加到同一条气泡', async () => {
+    chatStream.mockReturnValue(
+      streamOf(
+        { type: 'delta', text: '您的' },
+        { type: 'delta', text: '订单' },
+        { type: 'delta', text: '已发货' },
+        { type: 'done', sessionId: 's-1', reply: '您的订单已发货' },
+      ),
+    )
+    const chat = useChatStore()
+
+    await chat.send('查询')
+
+    expect(chat.messages).toHaveLength(2)
+    expect(chat.messages[1].content).toBe('您的订单已发货')
+    expect(chat.messages[1].status).toBe('done')
+  })
+
+  it('★ 流式过程中 sending 保持 true（streaming 状态也要算「在飞」）', async () => {
+    // 造一个「吐一帧就停住」的流，用它检查中间态
+    let release: (() => void) | undefined
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+
+    chatStream.mockReturnValue(
+      (async function* () {
+        yield { type: 'delta', text: '正在打字' }
+        await gate
+        yield { type: 'done', sessionId: 's-1', reply: '正在打字' }
+      })(),
+    )
+    const chat = useChatStore()
+
+    const pending = chat.send('查询')
+    // 等一帧到达
+    await Promise.resolve()
+    await Promise.resolve()
+    await Promise.resolve()
+
+    // ⚠️ 这就是那个坑：中间态是 'streaming'，若 sending 只认 'pending'，
+    // 这里会是 false —— 输入框提前解锁，用户能并发发第二条。
+    expect(chat.messages[1].status).toBe('streaming')
+    expect(chat.sending).toBe(true)
+
+    release?.()
+    await pending
+    expect(chat.sending).toBe(false)
+  })
+
+  it('★ 失败时保留已收到的内容，不闪回空白', async () => {
+    chatStream.mockReturnValue(
+      streamOf(
+        { type: 'delta', text: '您的订单' },
+        { type: 'error', message: '上游超时' },
+      ),
+    )
+    const chat = useChatStore()
+
+    await chat.send('查询')
+
+    expect(chat.messages[1].status).toBe('error')
+    expect(chat.messages[1].content).toContain('您的订单')
+    expect(chat.messages[1].content).toContain('上游超时')
+    expect(chat.hint).not.toBe('')
+    expect(chat.sending).toBe(false)
+  })
+
+  it('流抛异常时也保留半截内容并标 error', async () => {
+    chatStream.mockImplementation(() => {
+      throw new Error('连接被重置')
+    })
+    const chat = useChatStore()
+
+    await expect(chat.send('会失败的一句')).resolves.toBeUndefined()
+
+    expect(chat.messages[1].status).toBe('error')
+    expect(chat.messages[1].content).toContain('连接被重置')
+    expect(chat.hint).not.toBe('')
+  })
+
   it('会话号沿用后端返回的那一个（首次请求由后端生成）', async () => {
-    chatSync.mockResolvedValue(reply('backend-generated', 'ok'))
+    chatStream.mockReturnValue(
+      streamOf({ type: 'done', sessionId: 'backend-generated', reply: 'ok' }),
+    )
     const chat = useChatStore()
     const before = chat.sessionId
 
@@ -53,26 +141,17 @@ describe('chat store（同步一条路）', () => {
   })
 
   it('后续请求带上同一个 sessionId，多轮对话命中同一份短期记忆', async () => {
-    chatSync.mockResolvedValue(reply('s-1', 'ok'))
+    chatStream.mockReturnValue(streamOf({ type: 'done', sessionId: 's-1', reply: 'ok' }))
     const chat = useChatStore()
 
     await chat.send('第一句')
     await chat.send('第二句')
 
-    expect(chatSync).toHaveBeenNthCalledWith(1, { sessionId: expect.any(String), message: '第一句' })
-    expect(chatSync).toHaveBeenNthCalledWith(2, { sessionId: 's-1', message: '第二句' })
-  })
-
-  it('请求失败时助手气泡标 error 并带上原因，不抛给调用方', async () => {
-    chatSync.mockRejectedValue(new Error('同步聊天失败：HTTP 500'))
-    const chat = useChatStore()
-
-    await expect(chat.send('会失败的一句')).resolves.toBeUndefined()
-
-    expect(chat.messages[1].status).toBe('error')
-    expect(chat.messages[1].content).toContain('HTTP 500')
-    expect(chat.hint).not.toBe('')
-    expect(chat.sending).toBe(false)
+    expect(chatStream).toHaveBeenNthCalledWith(1, {
+      sessionId: expect.any(String),
+      message: '第一句',
+    })
+    expect(chatStream).toHaveBeenNthCalledWith(2, { sessionId: 's-1', message: '第二句' })
   })
 
   it('空白消息不发请求', async () => {
@@ -80,12 +159,12 @@ describe('chat store（同步一条路）', () => {
 
     await chat.send('   \n\t ')
 
-    expect(chatSync).not.toHaveBeenCalled()
+    expect(chatStream).not.toHaveBeenCalled()
     expect(chat.messages).toHaveLength(0)
   })
 
   it('clear 清空气泡并换一个新会话号', async () => {
-    chatSync.mockResolvedValue(reply('s-1', 'ok'))
+    chatStream.mockReturnValue(streamOf({ type: 'done', sessionId: 's-1', reply: 'ok' }))
     const chat = useChatStore()
     await chat.send('一句')
     const before = chat.sessionId
@@ -98,7 +177,7 @@ describe('chat store（同步一条路）', () => {
   })
 
   it('findById 返回的是响应式句柄 —— 改它会触发依赖更新', async () => {
-    chatSync.mockResolvedValue(reply('s-1', 'ok'))
+    chatStream.mockReturnValue(streamOf({ type: 'done', sessionId: 's-1', reply: 'ok' }))
     const chat = useChatStore()
     await chat.send('一句')
 
@@ -125,6 +204,35 @@ describe('chat store（同步一条路）', () => {
     detached.content = '改脱管对象'
     expect(hits).toBe(1)
 
+    stop()
+  })
+
+  it('★ 流式增量拼接必须触发重渲染（打字机效果的前提）', async () => {
+    chatStream.mockReturnValue(
+      streamOf(
+        { type: 'delta', text: 'A' },
+        { type: 'delta', text: 'B' },
+        { type: 'done', sessionId: 's-1', reply: 'AB' },
+      ),
+    )
+    const chat = useChatStore()
+
+    const pending = chat.send('查询')
+
+    let hits = 0
+    const stop = watch(
+      () => chat.messages[1]?.content,
+      () => {
+        hits += 1
+      },
+      { flush: 'sync' },
+    )
+
+    await pending
+
+    // 至少触发两次：'A' 与 'AB'
+    expect(hits).toBeGreaterThanOrEqual(2)
+    expect(chat.messages[1].content).toBe('AB')
     stop()
   })
 })

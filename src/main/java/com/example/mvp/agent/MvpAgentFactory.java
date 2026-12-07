@@ -49,7 +49,10 @@ import java.util.Set;
  *   <li><b>装什么</b> —— 哪个提示词、哪个模型、哪个工具集、哪个权限规则，
  *       全是业务决策，框架不可能替我们定；</li>
  *   <li><b>状态存哪</b> —— 框架只给 {@code AgentStateStore} 接口，
- *       内存版（{@link InMemoryAgentStateStore}）/ MySQL 版 / Redis 版要自己选；</li>
+ *       但<b>扩展件已经给了现成实现</b>：{@code InMemoryAgentStateStore}（core 内置）、
+ *       {@code JsonFileAgentStateStore}、{@code RedisAgentStateStore}（extensions-redis）、
+ *       {@code MysqlAgentStateStore}（extensions-mysql）。<b>站 5 已结清：持久化不用自造，
+ *       要做的是选型与装配</b>（见 {@code MvpStateStoreConfig}）；</li>
  *   <li><b>治理策略</b> —— 框架给插槽，中间件实体要自己写；</li>
  *   <li><b>唯一装配入口</b> —— 框架不强制，靠纪律 + 守卫测试。</li>
  * </ul>
@@ -86,7 +89,7 @@ public class MvpAgentFactory {
     public MvpAgentFactory(Model model,
                            AgentProperties properties,
                            MvpGovernanceAssembler governance,
-                           InMemoryAgentStateStore stateStore) {
+                           AgentStateStore stateStore) {
         this.model = model;
         this.properties = properties;
         this.governance = governance;

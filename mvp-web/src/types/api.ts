@@ -24,6 +24,48 @@ export interface ChatReply {
   reply: string
 }
 
+// ────────────────────────────── SSE 契约（站 6）──────────────────────────────
+
+/**
+ * 流式事件 —— 对应后端 {@code ChatStreamController} 的三种帧。
+ *
+ * <p><b>与后端的一一对应关系</b>（改任何一边，另一边要同步改）：
+ * <pre>
+ * 后端 ServerSentEvent.event()   前端 type
+ * ────────────────────────────   ──────────
+ * "delta"                          "delta"
+ * "done"                           "done"
+ * "error"                          "error"
+ * </pre>
+ *
+ * <p>⚠️ <b>两边没有编译期关联</b> —— 后端是 Java record，这里是 TS interface。
+ * 字段名拼错了两边都绿，跑起来才发现。
+ * 后端那边有 {@code ChatStreamControllerTest} 钉住帧契约，
+ * 这边有 {@code sse.test.ts} 钉住解析 —— 两边都要有，缺一边就等于没钉。
+ */
+
+/** delta 帧的负载。 */
+export interface StreamDelta {
+  text: string
+}
+
+/** done 帧的负载。 */
+export interface StreamDone {
+  sessionId: string
+  reply: string
+}
+
+/** error 帧的负载。 */
+export interface StreamError {
+  message: string
+}
+
+/** 解析后的流式事件（前端内部模型）。 */
+export type ChatStreamEvent =
+  | { type: 'delta'; text: string }
+  | { type: 'done'; sessionId: string; reply: string }
+  | { type: 'error'; message: string }
+
 // ────────────────────────────── 前端内部模型 ──────────────────────────────
 
 /** 消息角色。 */
@@ -32,10 +74,13 @@ export type MessageRole = 'user' | 'assistant'
 /**
  * 一条消息的生命周期状态。
  *
- * <p>只有三种：发出去了（{@code pending}）、拿到答复（{@code done}）、失败（{@code error}）。
- * 改造前还有 {@code streaming}，那是流式通道才需要的。
+ * <p>同步路径只有三种：发出去了（{@code pending}）、拿到答复（{@code done}）、失败（{@code error}）。
+ * <b>站 6 加了 {@code streaming}</b> —— 流式打字过程中的中间态。
+ *
+ * <p>⚠️ <b>它不是可选的</b>：如果 {@code sending} 只认 pending，
+ * 流式打字期间输入框会提前解锁，用户能并发发两条 ⇒ 两条流交叉污染同一个气泡。
  */
-export type MessageStatus = 'pending' | 'done' | 'error'
+export type MessageStatus = 'pending' | 'streaming' | 'done' | 'error'
 
 /** 前端内部的一条消息。 */
 export interface ChatMessage {

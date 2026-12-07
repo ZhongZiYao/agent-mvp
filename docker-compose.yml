@@ -1,0 +1,46 @@
+# 本地真机演示用的编排：应用 + Redis。
+#
+# ⚠️ 这是【开发演示】用的，不是生产编排：
+#    - Redis 无密码（仅本机回环可达）
+#    - 数据用 named volume，删容器不删数据
+#
+# 生产环境的差别：Redis 需要密码/TLS/哨兵或集群，密钥走 secret 管理系统。
+
+services:
+  redis:
+    image: redis:7.4-alpine
+    container_name: agent-mvp-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    # 持久化 AOF：重启后会话记忆还在 —— 这正是站 5 要验证的事。
+    command: ["redis-server", "--appendonly", "yes"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: agent-mvp-app
+    depends_on:
+      redis:
+        condition: service_healthy
+    ports:
+      - "8088:8088"
+    environment:
+      # ⚠️ 密钥【不】写在这里，也不进镜像 —— 由 .env 提供。
+      #    compose 会自动读取同目录的 .env 文件作为变量来源。
+      MINIMAX_API_KEY: ${MINIMAX_API_KEY:-}
+      # 站 5：走 Redis 状态存储。
+      MVP_STATE_STORE: redis
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      REDIS_KEY_PREFIX: agent-mvp
+
+volumes:
+  redis-data:

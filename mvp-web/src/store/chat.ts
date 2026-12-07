@@ -1,19 +1,33 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
-import { chatSync } from '@/api/chat'
+import { chatStream } from '@/api/chatStream'
 import type { ChatMessage, MessageRole, MessageStatus } from '@/types/api'
 
 /**
- * 聊天状态机 —— <b>同步一条路</b>。
+ * 聊天状态机 —— <b>流式一条路</b>（站 6）。
  *
- * <p>改造前这个 store 是整个前端最复杂的文件（363 行）：WS 帧分发、幂等键、
- * 受理号、DUPLICATE 三条纪律、SSE 降级。全部砍掉后只剩「发出去 → 等答复 → 填进气泡」。
+ * <h3>流式与同步的差异</h3>
+ * <table border="1">
+ *   <caption>两条出口的差异</caption>
+ *   <tr><th></th><th>同步</th><th>流式</th></tr>
+ *   <tr><td>答复来源</td><td>一次性拿到完整字符串</td><td>逐片增量拼接</td></tr>
+ *   <tr><td>中间状态</td><td>pending → done</td><td>pending → <b>streaming</b> → done</td></tr>
+ *   <tr><td>失败</td><td>抛错</td><td>可能已吐了半截 ⇒ <b>保留已收到的内容并标 error</b></td></tr>
+ * </table>
  *
- * <p><b>保留下来的两条纪律</b>（它们与接入方式无关）：
+ * <h3>⚠️ 流式独有的两个坑</h3>
  * <ol>
- *   <li><b>先建两条气泡再发请求</b> —— 乐观更新，界面零延迟；</li>
- *   <li><b>只改响应式代理，不改原始对象</b> —— 见 {@link send} 里的注释，
- *       这是踩过的真坑。</li>
+ *   <li><b>「在飞」不能只看 status === 'pending'</b>：流式过程中气泡是
+ *       {@code streaming}，如果 sending 只认 pending，流式请求<b>不会禁用输入框</b> ——
+ *       用户能在上一条还在打字时再发一条，两条流会交叉污染同一个气泡。</li>
+ *   <li><b>失败时不能清空已收到的内容</b>：用户已经看到了半截答复，
+ *       清空会让界面「闪回空白」。正确做法是保留内容 + 追加错误说明 + 标 error。</li>
+ * </ol>
+ *
+ * <p><b>保留下来的两条纪律</b>（与接入方式无关）：
+ * <ol>
+ *   <li>先建两条气泡再发请求（乐观更新，界面零延迟）；</li>
+ *   <li>只改响应式代理，不改原始对象（见 {@link send} 的注释，踩过的真坑）。</li>
  * </ol>
  */
 export const useChatStore = defineStore('chat', () => {
@@ -24,7 +38,7 @@ export const useChatStore = defineStore('chat', () => {
    * 会话号：一次页面一个。
    *
    * <p>⚠️ <b>不能写死常量</b> —— 框架按 {@code (userId, sessionId)} 缓存对话状态，
-   * 写死等于让所有访客共用一份历史。
+   * 写死等于所有访客共用一份历史。
    */
   const sessionId = ref(newSessionId())
 
@@ -32,18 +46,23 @@ export const useChatStore = defineStore('chat', () => {
    * 是否还有请求在飞。
    *
    * <p><b>刻意做成派生值而不是手工维护的布尔</b>：「在飞」这个事实本来就写在
-   * 每条助手气泡的 status 上，直接从那里算最准，不会漏并发。
+   * 每条助手气泡的 status 上，直接从那里算最准，不会漏并发。</p>
+   *
+   * <p>⚠️ <b>流式路径下必须同时认 'streaming'</b>：只认 'pending' 的话，
+   * 打字过程中 sending 会变 false，输入框提前解锁。</p>
    */
   const sending = computed(() =>
-    messages.value.some((m) => m.role === 'assistant' && m.status === 'pending'),
+    messages.value.some(
+      (m) => m.role === 'assistant' && (m.status === 'pending' || m.status === 'streaming'),
+    ),
   )
 
   /**
-   * 发一条新消息。
+   * 发一条新消息（流式）。
    *
    * <p><b>⚠️ 这里的「原始对象 vs 响应式代理」是真踩过的坑</b>：
    * {@code append} 往 {@code messages.value} 里 push 的是<b>原始对象</b>，
-   * 返回的也是原始对象；而 Vue 的响应式数组在 <b>读</b> 的时候才把元素包成代理。
+   * 返回的也是原始对象；而 Vue 的响应式数组在 <b>读</b>的时候才把元素包成代理。
    * 直接改原始对象 → <b>值变了但不触发更新</b>（探针实测：改代理 watch 响，改原对象不响）。
    *
    * <p>所以落库之后<b>必须用 {@link findById} 从 {@code messages.value} 里重新取一次</b>
@@ -60,19 +79,45 @@ export const useChatStore = defineStore('chat', () => {
     const placeholder = append('assistant', '', 'pending')
 
     try {
-      const reply = await chatSync({ sessionId: sessionId.value, message: content })
-      // 后端回话里带着生效的会话号（首次请求时后端生成的），以后续用它
-      sessionId.value = reply.sessionId
-      const target = findById(placeholder.id)
-      if (target) {
-        target.content = reply.reply
-        target.status = 'done'
+      for await (const event of chatStream({ sessionId: sessionId.value, message: content })) {
+        if (event.type === 'delta') {
+          const target = findById(placeholder.id)
+          if (target) {
+            // 逐片拼接 —— 这就是打字机效果的来源
+            target.content += event.text
+            target.status = 'streaming'
+          }
+        } else if (event.type === 'done') {
+          // 后端回话里带着生效的会话号（首次请求时后端生成的），以后续用它
+          if (event.sessionId) {
+            sessionId.value = event.sessionId
+          }
+          const target = findById(placeholder.id)
+          if (target) {
+            target.status = 'done'
+            // ⚠️ 用流里累积的内容，不覆盖 —— done 帧的 reply 是完整答复，
+            //    但 delta 拼出来的内容才是用户实际看到的。
+            //    只有在气泡还空时（模型没吐 delta）才用 reply 兜底。
+            if (!target.content) {
+              target.content = event.reply
+            }
+          }
+        } else if (event.type === 'error') {
+          const target = findById(placeholder.id)
+          if (target) {
+            target.status = 'error'
+            // ⚠️ 保留已收到的内容 —— 用户已经看到半截了，清空会闪回空白
+            target.content += (target.content ? '\n' : '') + `[流式错误] ${event.message}`
+          }
+          hint.value = '请求失败，见上方气泡'
+        }
       }
     } catch (e) {
       const target = findById(placeholder.id)
       if (target) {
         target.status = 'error'
-        target.content = e instanceof Error ? e.message : String(e)
+        target.content +=
+          (target.content ? '\n' : '') + `[请求失败] ${e instanceof Error ? e.message : String(e)}`
       }
       hint.value = '请求失败，见上方气泡'
     }
