@@ -125,12 +125,40 @@ class ChatStreamControllerTest {
     @Test
     @DisplayName("站7-04：SSE 端点返回 SseEmitter（不是 Flux）—— MVC 的形态")
     void endpointReturnsSseEmitter() {
-        ChatStreamController controller = new ChatStreamController(factory(new DripModel("您好")));
+        ChatStreamController controller = new ChatStreamController(
+                factory(new DripModel("您好")), chatSessionService());
 
-        Object result = controller.stream(new ChatStreamController.ChatRequest("s-1", "你好"));
+        Object result = controller.stream(
+                new ChatStreamController.ChatRequest("s-1", "你好"),
+                mockRequest("demo"));
 
         assertTrue(result instanceof SseEmitter,
                 "MVC 版的 SSE 端点必须返回 SseEmitter，实际: " + result.getClass());
+    }
+
+    /**
+     * 站 9：装一个会话服务（内存实现 + 真门）。
+     *
+     * <p><b>为什么测试里也要真门</b>：端点现在会先过
+     * 「用户并发门 + 会话串行锁」，如果测试里给个 mock，
+     * 就测不到「租约没释放导致槽位泄漏」这类问题。</p>
+     */
+    private static com.example.mvp.service.chatlog.ChatSessionService chatSessionService() {
+        return new com.example.mvp.service.chatlog.ChatSessionService(
+                new com.example.mvp.service.chatlog.InMemoryChatMessageStore(),
+                new com.example.mvp.concurrency.SessionLock(5),
+                new com.example.mvp.concurrency.UserConcurrencyGate(5));
+    }
+
+    /** 模拟一个已通过鉴权的请求（拦截器会把 userId 挂在属性上）。 */
+    private static jakarta.servlet.http.HttpServletRequest mockRequest(String userId) {
+        org.springframework.mock.web.MockHttpServletRequest request =
+                new org.springframework.mock.web.MockHttpServletRequest();
+        request.setAttribute(
+                com.example.mvp.security.AuthInterceptor.ATTR_USER_ID, userId);
+        request.setAttribute(
+                com.example.mvp.security.AuthInterceptor.ATTR_USERNAME, userId);
+        return request;
     }
 
     @Test
@@ -179,10 +207,11 @@ class ChatStreamControllerTest {
     @DisplayName("站7-07：会话号缺省时新建一个，不写死常量")
     void sessionIdIsGeneratedWhenAbsent() {
         MvpAgentFactory factory = factory(new DripModel("答复"));
-        ChatStreamController controller = new ChatStreamController(factory);
+        ChatStreamController controller = new ChatStreamController(factory, chatSessionService());
 
         // 端点方法本身不抛异常，且返回的 emitter 非空 —— 证明「缺省会话号」这条路是通的。
-        SseEmitter emitter = controller.stream(new ChatStreamController.ChatRequest(null, "你好"));
+        SseEmitter emitter = controller.stream(
+                new ChatStreamController.ChatRequest(null, "你好"), mockRequest("demo"));
         assertNotNull(emitter);
     }
 

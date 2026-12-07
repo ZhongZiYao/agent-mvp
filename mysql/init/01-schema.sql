@@ -16,12 +16,33 @@ CREATE DATABASE IF NOT EXISTS `customer_service`
     DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 USE `customer_service`;
 
+-- ── 用户账户（站 9：鉴权）────────────────────────────────────────────
+-- 密码存 BCrypt 哈希，【绝不存明文】。
+-- session_epoch 是「踢人」的关键：无状态 JWT 原本做不到「让某用户旧令牌失效」，
+-- 加一个 epoch 版本号比对即可（JWT 里带这个 claim，验签时与库里的比对）。
+DROP TABLE IF EXISTS `cs_user`;
+CREATE TABLE `cs_user` (
+  `id`            bigint      NOT NULL AUTO_INCREMENT COMMENT '主键',
+  `user_id`       varchar(64) NOT NULL COMMENT '用户标识（对外暴露的 id，框架按它落状态槽位）',
+  `username`      varchar(64) NOT NULL COMMENT '登录名（唯一）',
+  `password_hash` varchar(128) NOT NULL COMMENT 'BCrypt 哈希（绝不明文）',
+  `nickname`      varchar(64)          DEFAULT NULL COMMENT '昵称',
+  `session_epoch` bigint      NOT NULL DEFAULT 0 COMMENT '令牌纪元：递增即让该用户所有旧 JWT 失效',
+  `status`        varchar(16) NOT NULL DEFAULT 'ACTIVE' COMMENT '状态：ACTIVE/DISABLED',
+  `create_time`   datetime    NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '注册时间',
+  `update_time`   datetime    NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_user_id` (`user_id`),
+  UNIQUE KEY `uk_username` (`username`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT '用户账户';
+
 -- ── 会话 ─────────────────────────────────────────────────────────────
 DROP TABLE IF EXISTS `cs_session`;
 CREATE TABLE `cs_session` (
   `id`          bigint      NOT NULL AUTO_INCREMENT COMMENT '主键',
   `session_id`  varchar(64) NOT NULL COMMENT '会话号（框架按 userId+sessionId 落状态槽位）',
   `user_id`     varchar(64) NOT NULL COMMENT '用户标识',
+  `title`       varchar(128)         DEFAULT NULL COMMENT '会话标题（取首条用户消息的前 N 字）',
   `channel`     varchar(32) NOT NULL DEFAULT 'web' COMMENT '渠道：web/ws',
   `status`      varchar(16) NOT NULL DEFAULT 'ACTIVE' COMMENT '状态：ACTIVE/CLOSED',
   `agent_name`  varchar(64)          DEFAULT NULL COMMENT '本轮使用的 Agent 名',
@@ -29,13 +50,17 @@ CREATE TABLE `cs_session` (
   `update_time` datetime    NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_session_id` (`session_id`),
-  KEY `idx_user_id` (`user_id`)
+  -- 会话列表按「用户 + 最近活跃」查，这个复合索引是它的支撑
+  KEY `idx_user_update` (`user_id`, `update_time`)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT '客服会话';
 
 -- ── 消息 ─────────────────────────────────────────────────────────────
+-- ★ message_id：业务消息号，用于幂等与归属校验（与 customer_work 的 ChatMessageDO 对齐）。
+-- ★ id 既是主键也是【游标】：历史翻页用 beforeId 取更早的（id < beforeId）。
 DROP TABLE IF EXISTS `cs_message`;
 CREATE TABLE `cs_message` (
-  `id`                bigint      NOT NULL AUTO_INCREMENT COMMENT '主键',
+  `id`                bigint      NOT NULL AUTO_INCREMENT COMMENT '主键（同时是历史翻页的游标）',
+  `message_id`        varchar(64) NOT NULL COMMENT '业务消息号（幂等 / 归属校验）',
   `session_id`        varchar(64) NOT NULL COMMENT '会话号',
   `user_id`           varchar(64) NOT NULL COMMENT '用户标识',
   `role`              varchar(16) NOT NULL COMMENT '角色：USER/ASSISTANT',
@@ -43,9 +68,12 @@ CREATE TABLE `cs_message` (
   `finish_reason`     varchar(32)          DEFAULT NULL COMMENT '结束原因（框架写进消息元数据）',
   `prompt_tokens`     int                  DEFAULT NULL COMMENT '输入 token',
   `completion_tokens` int                  DEFAULT NULL COMMENT '输出 token',
+  `answer_evidence`   json                 DEFAULT NULL COMMENT '随正文同次保存的答复证据（引用来源等，RAG 落地时用）',
   `create_time`       datetime    NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
   PRIMARY KEY (`id`),
-  KEY `idx_session_time` (`session_id`, `create_time`)
+  UNIQUE KEY `uk_message_id` (`message_id`),
+  -- 游标翻页：WHERE session_id = ? AND id < ? ORDER BY id DESC LIMIT ?
+  KEY `idx_session_cursor` (`session_id`, `id`)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT '客服消息';
 
 -- ── 订单（工具的真实数据源）───────────────────────────────────────────
