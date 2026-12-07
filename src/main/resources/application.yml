@@ -1,5 +1,17 @@
 server:
   port: 8088
+  # ── 站 7：从 WebFlux 换到 Spring MVC 后的线程池配置 ──────────────
+  # ⚠️ MVC 是【阻塞式】Servlet 栈：每个请求占一个 Tomcat 工作线程。
+  #    而 Agent 调用（模型 + 工具 + 落库）可能要数十秒 ——
+  #    线程数太小 ⇒ 攒不够线程，整个服务不可用。
+  #    线程数太大 ⇒ 内存与上下文切换开销上升。
+  #    默认 200 是 Tomcat 的保守值，这里调到 100 并把排队队列也放大。
+  tomcat:
+    threads:
+      max: 100
+      min-spare: 20
+    max-connections: 8192
+    accept-count: 100
 
 spring:
   application:
@@ -12,6 +24,39 @@ spring:
     # optional: 前缀保证文件不存在时应用照常启动（只是没有 Key）。
     import:
       - "optional:file:.env[.properties]"
+
+  # ── 站 7：数据源（MySQL）────────────────────────────────────────
+  # ⚠️ 默认【不启用】：本地开发与单测都不连数据库。
+  #    需要真实业务数据时用 compose 起 MySQL，然后设 MVP_DATASOURCE_ENABLED=true。
+  #    这样「不装数据库也能跑起来」这条便利得以保留。
+  datasource:
+    url: ${MVP_DB_URL:jdbc:mysql://127.0.0.1:3306/customer_service?useUnicode=true&characterEncoding=utf8&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai}
+    username: ${MVP_DB_USERNAME:root}
+    password: ${MVP_DB_PASSWORD:123456}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    hikari:
+      pool-name: MvpHikariPool
+      maximum-pool-size: 10
+      minimum-idle: 2
+      connection-timeout: 10000
+
+# MyBatis-Plus：Mapper 扫描路径 + 分页插件
+mybatis-plus:
+  mapper-locations: classpath*:/mapper/**/*.xml
+  type-aliases-package: com.example.mvp.dao.entity
+  configuration:
+    map-underscore-to-camel-case: true
+    # ⚠️ 关闭日志里的 SQL 参数打印会拖慢性能，但开发期要开着 —— 这里保持默认（打印），
+    #    便于排查「工具查了什么」。
+    log-impl: org.apache.ibatis.logging.slf4j.Slf4jImpl
+  global-config:
+    banner: false
+    db-config:
+      id-type: auto
+      # 逻辑删除：deleted 字段为 1 表示已删除
+      logic-delete-field: deleted
+      logic-delete-value: 1
+      logic-not-delete-value: 0
 
 # 模型配置：密钥从 .env / 环境变量注入，不写进文件
 mvp:

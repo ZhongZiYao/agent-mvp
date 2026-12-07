@@ -66,7 +66,10 @@ public class SimpleAgentFactory {
     public ReActAgent create(Model model) {
         Toolkit toolkit = new Toolkit();
         // 反射注册：框架扫出对象里所有 @Tool 方法，自动生成参数 Schema
-        toolkit.registerTool(new OrderTools());
+        // ⚠️ 站 7：OrderTools 改成查真表后需要 OrderService。
+        //    这个「裸版最小 Agent」是【对照用】的 —— 它不接数据库，
+        //    所以传 null，工具会返回「未接入订单数据源」的明确说明（不编造数据）。
+        toolkit.registerTool(new OrderTools(null));
 
         ReActAgent.Builder builder = ReActAgent.builder()
                 .name("MvpCustomerServiceAgent")

@@ -7,6 +7,7 @@ import io.agentscope.core.model.ChatResponse;
 import io.agentscope.core.model.GenerateOptions;
 import io.agentscope.core.model.Model;
 import io.agentscope.core.model.ToolSchema;
+import io.agentscope.core.state.AgentStateStore;
 import reactor.core.publisher.Flux;
 
 import java.util.List;
@@ -52,8 +53,7 @@ final class MvpTestFixtures {
     static AgentProperties propsWithExecutionConfig() {
         return new AgentProperties(
                 5, 2, 5, 60, 500, 2.0d,
-                true,
-                "OVERWRITE",
+                true,                "OVERWRITE",
                 "DEFAULT",
                 List.of());
     }
@@ -61,6 +61,28 @@ final class MvpTestFixtures {
     /** 治理装配器（无可插拔中间件）。 */
     static MvpGovernanceAssembler governance(AgentProperties properties) {
         return new MvpGovernanceAssembler(properties, null);
+    }
+
+    /**
+     * 造一个装配好的 Agent 工厂 —— <b>测试里【统一】走这一个入口</b>。
+     *
+     * <p><b>为什么要有它</b>：站 7 给 {@code MvpAgentFactory} 加了
+     * {@code OrderService}（可选依赖）之后，构造签名变了，
+     * 而测试里有 <b>十几处</b>直接 {@code new MvpAgentFactory(...)}。
+     * <b>每次改签名就要改十几处</b> —— 这是典型的「测试与实现耦合过深」。</p>
+     *
+     * <p>收口到这里之后，<b>再改工厂签名只需改这一处</b>。</p>
+     *
+     * @param model 模型
+     */
+    static MvpAgentFactory factory(Model model) {
+        return factory(model, new InMemoryAgentStateStore());
+    }
+
+    /** 同上，但可指定状态存储实现（站 5 的 Redis profile 用）。 */
+    static MvpAgentFactory factory(Model model, AgentStateStore stateStore) {
+        AgentProperties props = props();
+        return new MvpAgentFactory(model, props, governance(props), stateStore);
     }
 
     /**
