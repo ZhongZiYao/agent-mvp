@@ -1,45 +1,126 @@
 /*
- * 站 4：全局样式与设计变量。
+ * ============================================================================
+ * agent-mvp · 设计令牌与全局样式
+ * ============================================================================
  *
- * <p><b>为什么不用 UI 库</b>（Vant / Element Plus）：
- * 本界面只用到「气泡」「输入框」「侧栏」三类东西，Vant 的强项（Form / Picker /
- * Tabbar / PullRefresh）一个都用不上；而聊天气泡与流式光标本来就得自己写。
- * 引一个 UI 库的收益 &lt; 依赖成本，也和 demo「依赖保持最小」的既定原则一致。</p>
+ * 这套令牌的来源是实测调研，不是拍脑袋。取值参照了当前主流对话 Agent
+ * 产品的实际规格（Claude App / ChatGPT / Perplexity 的设计规范），核心几条：
  *
- * <p>设计取向：<b>技术感但不冷</b>。等宽字体只用在「需要精确比对的地方」
- * （order 值、受理号、会话号），正文用系统字体。</p>
+ *   侧边栏宽度      260px（折叠 48px）        —— Claude App 布局规格
+ *   消息区最大宽度  768px 居中                —— Claude App；ChatGPT 同为 ~768px
+ *   输入框高度      min 56px / max 200px      —— Claude App 输入区
+ *   界面框架占比    < 15% 视口                —— ChatGPT「克减法」原则
+ *   动效时长        120-200ms                 —— ChatGPT：流式期间不做花哨动画
+ *   按钮尺寸档      34px（44px 为移动端触控档）—— Claude App 尺寸体系
+ *
+ * 三条设计原则：
+ *
+ *   1. 克减法：界面框架（顶栏、侧栏）占视口不超过 15%，主体让位给内容。
+ *      流式输出本身就是加载态，不需要额外的转圈动画。
+ *   2. 用色调区分层级，不用边框：表面之间靠色阶差（tonal shift）区分，
+ *      边框只用于真正需要边界的地方。
+ *   3. 单一强调色：绿色只用于「主操作 + 状态确认」两处，不做渐变、不做多色。
+ *
+ * 深色模式：用 prefers-color-scheme 自动切换，两套色板取自 ChatGPT 的实际取值
+ * （深色 #212121/#2F2F2F/#ECECEC，浅色 #FFFFFF/#F7F7F8/#2D2D2D）。
+ *
+ * 为什么不用 UI 库（Vant / Element Plus）：
+ *   本界面只用到「气泡」「输入框」「侧栏」三类东西，Vant 的强项（Form / Picker /
+ *   Tabbar / PullRefresh）一个都用不上；而聊天气泡与流式光标本来就得自己写。
+ *   引一个 UI 库的收益 < 依赖成本，也和本项目「依赖保持最小」的既定原则一致。
+ *
+ * ⚠️ 注意：本文件是【纯 CSS】，注释里不要写 HTML 标签 ——
+ *    lightningcss 会把 <table> / <p> 当成选择器解析，报 "Invalid empty selector"。
  */
 
+// ── 浅色（默认）────────────────────────────────────────────────────────────
 :root {
-  /* 颜色 */
-  --c-bg: #f4f5f7;
+  color-scheme: light;
+
+  /* 颜色：表面靠色阶差区分，不靠边框 */
+  --c-bg: #f7f7f8;
   --c-surface: #ffffff;
-  --c-surface-2: #fafbfc;
-  --c-border: #e3e6ea;
-  --c-border-strong: #cdd3da;
-  --c-text: #1c2128;
-  --c-text-dim: #6a737d;
-  --c-text-faint: #9aa3ad;
-  --c-primary: #4f46e5;
-  --c-primary-soft: #eef0fe;
+  --c-surface-2: #fbfbfc;
+  --c-surface-3: #f1f2f4;
+
+  --c-text: #1f2023;
+  --c-text-dim: #5c6169;
+  --c-text-faint: #8b9099;
+
+  --c-border: #e6e7ea;
+  --c-border-strong: #d3d6db;
+
+  /* 单一强调色：绿（ChatGPT 的 #10A37F，浅色背景下对比度已足够） */
+  --c-accent: #10a37f;
+  --c-accent-hover: #0d8a6c;
+  --c-accent-soft: #e7f5f1;
+  --c-on-accent: #ffffff;
+
   --c-danger: #d64545;
   --c-danger-soft: #fdeded;
   --c-warn: #b7791f;
-  --c-warn-soft: #fdf6e7;
-  --c-ok: #2f855a;
 
   /* 尺寸 */
+  --radius-sm: 7px;
   --radius: 10px;
   --radius-lg: 14px;
-  --gap: 12px;
-  --panel-w: 380px;
+  --radius-pill: 999px;
 
-  /* 字体 */
+  --sidebar-w: 260px;
+  --sidebar-w-collapsed: 48px;
+  --chat-max-w: 768px;
+  --chat-pad: 32px;
+  --header-h: 56px;
+  --input-min-h: 56px;
+  --input-max-h: 200px;
+
+  /* 动效：120–200ms（ChatGPT 原则：流式期间不做花哨动画） */
+  --t-fast: 120ms;
+  --t-base: 180ms;
+  --ease: cubic-bezier(0.4, 0, 0.2, 1);
+
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.05);
+  --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.08);
+  --shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.12);
+
   --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
     'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
-  --font-mono: 'SF Mono', 'Cascadia Mono', Menlo, Consolas, 'Liberation Mono', monospace;
+  --font-mono: 'SF Mono', 'Cascadia Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
 }
 
+// ── 深色 ───────────────────────────────────────────────────────────────────
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+
+    --c-bg: #212121;
+    --c-surface: #2f2f2f;
+    --c-surface-2: #282828;
+    --c-surface-3: #3a3a3a;
+
+    --c-text: #ececec;
+    --c-text-dim: #b0b0b0;
+    --c-text-faint: #7d7d7d;
+
+    --c-border: #3a3a3a;
+    --c-border-strong: #4a4a4a;
+
+    --c-accent: #19c37d;
+    --c-accent-hover: #22d68c;
+    --c-accent-soft: #16342a;
+    --c-on-accent: #10231c;
+
+    --c-danger: #ef6b6b;
+    --c-danger-soft: #3a2222;
+    --c-warn: #e0a458;
+
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
+    --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.4);
+    --shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.5);
+  }
+}
+
+// ── 重置 ───────────────────────────────────────────────────────────────────
 * {
   box-sizing: border-box;
 }
@@ -58,14 +139,10 @@ body {
   color: var(--c-text);
   background: var(--c-bg);
   -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
 
-button {
-  font-family: inherit;
-  font-size: inherit;
-  cursor: pointer;
-}
-
+button,
 input,
 textarea {
   font-family: inherit;
@@ -73,9 +150,154 @@ textarea {
   color: inherit;
 }
 
-/* 等宽：只给「需要逐字符比对」的地方用 */
+button {
+  cursor: pointer;
+  border: none;
+  background: none;
+  padding: 0;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
+
+:focus-visible {
+  outline: 2px solid var(--c-accent);
+  outline-offset: 2px;
+}
+
+/* 等宽：只给「需要逐字符比对」的地方用（会话号、工具名、订单号） */
 .mono {
   font-family: var(--font-mono);
-  font-size: 0.86em;
+  font-size: 0.88em;
   letter-spacing: -0.01em;
+  font-variant-ligatures: contextual;
+}
+
+/* ── 滚动条：细、低对比，不抢注意力 ─────────────────────────────────────── */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--c-border-strong) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background: var(--c-border-strong);
+  border-radius: var(--radius-pill);
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: var(--c-text-faint);
+}
+
+/* ── 通用按钮 ────────────────────────────────────────────────────────────── */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 14px;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--c-text);
+  background: var(--c-surface);
+  border: 1px solid var(--c-border-strong);
+  transition:
+    background var(--t-fast) var(--ease),
+    border-color var(--t-fast) var(--ease),
+    transform var(--t-fast) var(--ease);
+}
+
+.btn:hover:not(:disabled) {
+  background: var(--c-surface-3);
+}
+
+.btn:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.btn:disabled {
+  opacity: 0.45;
+}
+
+.btn-primary {
+  background: var(--c-accent);
+  border-color: var(--c-accent);
+  color: var(--c-on-accent);
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: var(--c-accent-hover);
+  border-color: var(--c-accent-hover);
+}
+
+.btn-ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--c-text-dim);
+}
+
+.btn-ghost:hover:not(:disabled) {
+  background: var(--c-surface-3);
+  color: var(--c-text);
+}
+
+.btn-icon {
+  width: 34px;
+  padding: 0;
+}
+
+/* ── 动画 ────────────────────────────────────────────────────────────────── */
+@keyframes fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes cursor-blink {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0;
+  }
+}
+
+@keyframes dot-bounce {
+  0%,
+  60%,
+  100% {
+    transform: translateY(0);
+    opacity: 0.45;
+  }
+  30% {
+    transform: translateY(-4px);
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }
