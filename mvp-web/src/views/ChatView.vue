@@ -7,7 +7,7 @@ import { useChatStore } from '@/store/chat'
  * 聊天主视图 —— <b>只做转发</b>。
  *
  * <p>改造前这里还有一整套 WS 建连时机的处理（{@code watch(auth.token)} + {@code immediate} +
- * {@code onMounted} 三重保险）。同步一条路之后没有连接要建，全删。
+ * {@code onMounted} 三重保险）。同步一条路之后没有连接要建，全删。</p>
  */
 const chat = useChatStore()
 
@@ -20,11 +20,13 @@ function onSend(text: string): void {
 
 <template>
   <div class="view">
-    <div v-if="chat.hint" class="hint">
+    <!-- 错误提示条：贴在顶部，不打断对话流 -->
+    <div v-if="chat.hint" class="hint" role="status">
+      <span class="hint-dot" aria-hidden="true"></span>
       {{ chat.hint }}
     </div>
 
-    <MessageList :messages="chat.messages" />
+    <MessageList :messages="chat.messages" @pick="onSend" />
 
     <ChatInput :disabled="chat.sending" @send="onSend" />
   </div>
@@ -41,10 +43,24 @@ function onSend(text: string): void {
 
 .hint {
   flex: 0 0 auto;
-  padding: 7px 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: var(--chat-max-w);
+  width: 100%;
+  margin: 8px auto 0;
+  padding: 8px 14px;
   font-size: 12.5px;
-  background: var(--c-warn-soft);
-  color: var(--c-warn);
-  border-bottom: 1px solid #f0e2c0;
+  background: var(--c-danger-soft);
+  color: var(--c-danger);
+  border-radius: var(--radius);
+}
+
+.hint-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  flex: 0 0 auto;
 }
 </style>
