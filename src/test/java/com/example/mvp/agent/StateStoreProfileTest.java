@@ -155,7 +155,7 @@ class StateStoreProfileTest {
     @DisplayName("选型配置：Redis profile 产出框架的 RedisAgentStateStore")
     void redisProfileProducesFrameworkRedisStore() {
         var props = new MvpStateStoreConfig.MvpStateProperties(
-                "redis", "127.0.0.1", 6379, "mvp-test", 3);
+                "redis", "127.0.0.1", 6379, "mvp-pass", "mvp-test", 3);
 
         AgentStateStore store = new MvpStateStoreConfig().redisStateStore(props);
 
@@ -166,9 +166,25 @@ class StateStoreProfileTest {
     }
 
     @Test
+    @DisplayName("★ 选型配置：Redis 密码被解析出来（compose 开了 requirepass，代码必须带上）")
+    void redisPasswordIsResolved() {
+        // ⚠️ 站 7 真机验证抓到的 bug：compose 的 Redis 设了 --requirepass，
+        //    而代码建 Jedis 时【没设密码】⇒ 连上去必然 NOAUTH。
+        //    而这个错误【启动时不报】，只在第一次读写状态时炸。
+        var withPassword = new MvpStateStoreConfig.MvpStateProperties(
+                "redis", "127.0.0.1", 6379, "123456", "mvp-test", 3);
+        assertEquals("123456", withPassword.resolvedPassword());
+
+        // 没配密码时返回空串（而不是 null）—— 调用方直接判 isBlank 即可。
+        var withoutPassword = new MvpStateStoreConfig.MvpStateProperties(
+                "redis", "127.0.0.1", 6379, null, "mvp-test", 3);
+        assertEquals("", withoutPassword.resolvedPassword());
+    }
+
+    @Test
     @DisplayName("选型配置：Redis 参数有默认值 —— 配置缺项不炸")
     void redisPropertiesHaveDefaults() {
-        var props = new MvpStateStoreConfig.MvpStateProperties(null, null, null, null, null);
+        var props = new MvpStateStoreConfig.MvpStateProperties(null, null, null, null, null, null);
 
         assertEquals("127.0.0.1", props.resolvedHost());
         assertEquals(6379, props.resolvedPort());

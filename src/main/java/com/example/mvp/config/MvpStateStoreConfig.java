@@ -89,14 +89,21 @@ public class MvpStateStoreConfig {
         // ⚠️ Jedis 7.x 的构造器签名与旧版不同（javap 实测）：
         //    UnifiedJedis(HostAndPort, JedisClientConfig, Cache)
         //    DefaultJedisClientConfig.builder() 是【静态工厂】，不是 new Builder()。
-        DefaultJedisClientConfig clientConfig = DefaultJedisClientConfig.builder()
+        DefaultJedisClientConfig.Builder configBuilder = DefaultJedisClientConfig.builder()
                 .connectionTimeoutMillis((int) properties.resolvedTimeout().toMillis())
-                .socketTimeoutMillis((int) properties.resolvedTimeout().toMillis())
-                .build();
+                .socketTimeoutMillis((int) properties.resolvedTimeout().toMillis());
+
+        // ⚠️【站 7 真机验证抓到的 bug】compose 里的 Redis 设了密码（requirepass），
+        //    而这里【原来根本没设密码】⇒ 连上去必然 NOAUTH 错误。
+        //    **密码不设不会在启动时报错，只在第一次读写时炸** —— 又是一个「静默失败」。
+        String password = properties.resolvedPassword();
+        if (password != null && !password.isBlank()) {
+            configBuilder.password(password);
+        }
 
         UnifiedJedis jedis = new UnifiedJedis(
                 new HostAndPort(properties.resolvedHost(), properties.resolvedPort()),
-                clientConfig);
+                configBuilder.build());
 
         return RedisAgentStateStore.builder()
                 .jedisClient(jedis)
@@ -110,6 +117,7 @@ public class MvpStateStoreConfig {
      * @param store     实现选择：{@code memory}（默认）/ {@code redis}
      * @param host      Redis 主机
      * @param port      Redis 端口
+     * @param password  Redis 密码（<b>与 compose 的 {@code --requirepass} 必须一致</b>）
      * @param keyPrefix Redis 键前缀（多环境共用一个 Redis 时用它隔离）
      * @param timeoutSeconds 连接与读超时（秒）
      */
@@ -118,6 +126,7 @@ public class MvpStateStoreConfig {
             String store,
             String host,
             Integer port,
+            String password,
             String keyPrefix,
             Integer timeoutSeconds) {
 
@@ -130,6 +139,19 @@ public class MvpStateStoreConfig {
 
         public int resolvedPort() {
             return port == null || port <= 0 ? DEFAULT_PORT : port;
+        }
+
+        /**
+         * Redis 密码。
+         *
+         * <p>⚠️ <b>必须与 compose 的 {@code --requirepass} 一致</b> ——
+         * 不一致的症状是 {@code NOAUTH Authentication required}，
+         * 而<b>它在启动时不会报，只在第一次读写状态时炸</b>。</p>
+         *
+         * <p>留空则不设密码（连无密码的 Redis）。</p>
+         */
+        public String resolvedPassword() {
+            return password == null ? "" : password.trim();
         }
 
         public String resolvedKeyPrefix() {
