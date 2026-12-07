@@ -27,7 +27,7 @@ public interface ErrorCode {
     /** 请求参数非法。 */
     int INVALID_PARAM = 10001;
 
-    /** 未登录 / 会话归属校验失败。 */
+    /** 未登录 / 会话归属校验失败 / 令牌过期。 */
     int UNAUTHORIZED = 10002;
 
     /** 请求被幂等拦截（重复提交）。 */
@@ -35,6 +35,20 @@ public interface ErrorCode {
 
     /** 内部错误（兜底）。 */
     int INTERNAL_ERROR = 10004;
+
+    // ── 110xx：账户与鉴权（站 9）─────────────────────────────────────
+
+    /** 用户名已被占用。 */
+    int USERNAME_TAKEN = 11001;
+
+    /** 账户被禁用。 */
+    int ACCOUNT_DISABLED = 11002;
+
+    /** 并发会话数已达上限。 */
+    int CONCURRENCY_LIMIT = 11003;
+
+    /** 会话锁等待超时（同一会话的并发请求排队超时）。 */
+    int SESSION_LOCK_TIMEOUT = 11004;
 
     // ── 200xx：会话与消息 ─────────────────────────────────────────────
 
