@@ -120,6 +120,52 @@
   }
 }
 
+/* ── Element Plus 主题对齐（站 9）───────────────────────────────────────────
+ *
+ * 把 Element Plus 的 CSS 变量映射到我们的设计令牌，
+ * 这样【组件库的默认蓝】不会破坏我们「单一强调色」的纪律。
+ *
+ * ⚠️ 只覆盖真正用到的几个变量 —— 全量覆盖会与它的内部样式打架。
+ *    Element Plus 的变量名以 --el- 开头，主色相关的核心是这几个。
+ */
+:root {
+  --el-color-primary: var(--c-accent);
+  --el-color-primary-light-3: var(--c-accent-hover);
+  --el-color-primary-light-5: var(--c-accent-hover);
+  --el-color-primary-light-7: var(--c-accent-soft);
+  --el-color-primary-light-8: var(--c-accent-soft);
+  --el-color-primary-light-9: var(--c-accent-soft);
+  --el-color-primary-dark-2: var(--c-accent-hover);
+
+  --el-bg-color: var(--c-surface);
+  --el-bg-color-overlay: var(--c-surface);
+  --el-text-color-primary: var(--c-text);
+  --el-text-color-regular: var(--c-text-dim);
+  --el-text-color-secondary: var(--c-text-faint);
+  --el-border-color: var(--c-border);
+  --el-border-color-light: var(--c-border);
+  --el-border-color-lighter: var(--c-border);
+  --el-fill-color-blank: var(--c-surface);
+  --el-fill-color-light: var(--c-surface-3);
+  --el-border-radius-base: var(--radius-sm);
+
+  --el-font-family: var(--font-sans);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --el-bg-color: var(--c-surface);
+    --el-bg-color-overlay: var(--c-surface-2);
+    --el-text-color-primary: var(--c-text);
+    --el-text-color-regular: var(--c-text-dim);
+    --el-border-color: var(--c-border);
+    --el-border-color-light: var(--c-border);
+    --el-fill-color-blank: var(--c-surface);
+    --el-fill-color-light: var(--c-surface-3);
+    --el-mask-color: rgba(0, 0, 0, 0.6);
+  }
+}
+
 /* ── 重置 ─────────────────────────────────────────────────────────────────── */
 * {
   box-sizing: border-box;

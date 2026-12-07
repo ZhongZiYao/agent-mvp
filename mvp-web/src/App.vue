@@ -1,11 +1,28 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { onMounted, onUnmounted, ref } from 'vue'
 import ChatView from '@/views/ChatView.vue'
+import AuthView from '@/views/AuthView.vue'
 import AppIcon from '@/components/AppIcon.vue'
 import { useChatStore } from '@/store/chat'
+import { useAuthStore } from '@/store/auth'
+import { EVENT_UNAUTHORIZED } from '@/api/http'
 
 /**
  * 应用外壳 —— <b>侧栏 + 主对话区</b>。
+ *
+ * <h3>★ 站 9：登录态门控</h3>
+ * <p>三种状态对应三种界面：</p>
+ * <ul>
+ *   <li><b>校验中</b>（{@code auth.checking}）→ 空白加载态 ——
+ *       <b>这段时间不能直接跳登录页</b>，否则每次刷新都要重新登录；</li>
+ *   <li><b>未登录</b> → {@code AuthView}；</li>
+ *   <li><b>已登录</b> → 主界面。</li>
+ * </ul>
+ *
+ * <p><b>⚠️ 401 的处理集中在这一处</b>：统一 HTTP 层清 token 并派发
+ * {@code mvp:unauthorized} 事件，这里监听它、把状态置为未登录。
+ * <b>不在各个 store / 组件里各自判断 401</b> ——
+ * 那样一定会漏掉某条路径（站 4/站 6 的老坑）。</p>
  *
  * <h3>★ 布局规格（按 Claude App / ChatGPT 实际布局重构）</h3>
  * <pre>
@@ -28,11 +45,12 @@ import { useChatStore } from '@/store/chat'
  * 画一个会话列表是<b>假控件</b> —— 点进去是空的。
  * <b>「有就画、没有就不画」是这条界面纪律的核心。</b></p>
  *
- * <p>改造前这里也是两栏，但右栏是「装配面板」且移动端用抽屉；
- * 现在侧栏承载「会话信息 + 装配快照」，移动端仍是抽屉但宽度按 Claude 规格
- * （{@code min(80vw, 280px)}）。</p>
+ * <p><b>站 9 更新</b>：会话列表现在有真实数据了（{@code cs_message} 表 + 游标翻页），
+ * 但<b>本轮仍不画列表</b> —— 先把「单会话历史可回看」做通，
+ * 多会话切换留给下一轮（否则一次改太多，出了问题不好定位）。</p>
  */
 const chat = useChatStore()
+const auth = useAuthStore()
 
 /** 移动端侧栏是否展开。 */
 const sidebarOpen = ref(false)
@@ -53,8 +71,22 @@ async function loadAssembly(): Promise<void> {
   }
 }
 
-onMounted(() => {
-  void loadAssembly()
+/** 401 监听：统一 HTTP 层派发，这里把状态置为未登录。 */
+function onUnauthorized(): void {
+  auth.markUnauthorized()
+  chat.clear()
+}
+
+onMounted(async () => {
+  window.addEventListener(EVENT_UNAUTHORIZED, onUnauthorized)
+  await auth.bootstrap()
+  if (auth.authenticated) {
+    void loadAssembly()
+  }
+})
+
+onUnmounted(() => {
+  window.removeEventListener(EVENT_UNAUTHORIZED, onUnauthorized)
 })
 
 /** 侧栏里的若干关键字段（后端快照里真实存在的键）。 */
@@ -62,10 +94,27 @@ function assemblyValue(key: string): string {
   const value = assembly.value?.[key]
   return value === undefined || value === null ? '—' : String(value)
 }
+
+/** 登出：服务端失效令牌 + 清本地 + 清对话。 */
+async function onLogout(): Promise<void> {
+  await auth.logout()
+  chat.clear()
+}
 </script>
 
 <template>
-  <div class="shell">
+  <!-- ① 校验中：空白加载态。⚠️ 不能直接跳登录页，否则每次刷新都要重新登录 -->
+  <div v-if="auth.checking" class="boot">
+    <span class="boot-dot"></span>
+    <span class="boot-dot"></span>
+    <span class="boot-dot"></span>
+  </div>
+
+  <!-- ② 未登录：登录/注册页 -->
+  <AuthView v-else-if="!auth.authenticated" />
+
+  <!-- ③ 已登录：主界面 -->
+  <div v-else class="shell">
     <!-- ── 侧边栏 ────────────────────────────────────────────────── -->
     <aside class="sidebar" :class="{ open: sidebarOpen }">
       <div class="sidebar-head">
@@ -122,6 +171,22 @@ function assemblyValue(key: string): string {
         <p v-else class="panel-loading">加载中…</p>
       </section>
 
+      <!-- 当前登录用户 + 登出 -->
+      <section class="panel user-panel">
+        <div class="user-row">
+          <span class="user-avatar" aria-hidden="true">
+            {{ (auth.user?.nickname || auth.user?.username || '?').slice(0, 1).toUpperCase() }}
+          </span>
+          <div class="user-meta">
+            <span class="user-name">{{ auth.user?.nickname || auth.user?.username }}</span>
+            <span class="user-id mono">{{ auth.user?.userId }}</span>
+          </div>
+        </div>
+        <button class="btn btn-ghost logout-btn" type="button" @click="onLogout">
+          退出登录
+        </button>
+      </section>
+
       <p class="sidebar-foot">
         端点 <code class="mono">GET /api/assembly</code> ·
         <a href="/api/assembly" target="_blank" rel="noreferrer">原始 JSON</a>
@@ -166,12 +231,93 @@ function assemblyValue(key: string): string {
     </div>
   </div>
 </template>
-
 <style scoped>
+/* ── 启动校验态 ──────────────────────────────────────────────────── */
+.boot {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  background: var(--c-bg);
+}
+
+.boot-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--c-text-faint);
+  animation: dot-bounce 1.4s ease-in-out infinite;
+}
+
+.boot-dot:nth-child(2) {
+  animation-delay: 0.16s;
+}
+
+.boot-dot:nth-child(3) {
+  animation-delay: 0.32s;
+}
+
 .shell {
   display: flex;
   height: 100%;
   overflow: hidden;
+}
+
+/* ── 用户面板 ────────────────────────────────────────────────────── */
+.user-panel {
+  margin-top: auto;
+}
+
+.user-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.user-avatar {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--c-accent-soft);
+  color: var(--c-accent);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.user-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.user-name {
+  font-size: 13px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.user-id {
+  font-size: 10.5px;
+  color: var(--c-text-faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.logout-btn {
+  width: 100%;
+  justify-content: center;
+  border: 1px solid var(--c-border-strong);
+  background: var(--c-surface);
+  font-size: 12.5px;
 }
 
 /* ── 侧边栏：260px（Claude 规格）─────────────────────────────────── */

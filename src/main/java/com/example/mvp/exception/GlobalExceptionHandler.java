@@ -7,10 +7,12 @@ import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.FieldError;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.util.stream.Collectors;
 
@@ -83,6 +85,25 @@ public class GlobalExceptionHandler {
     public Result<Void> handleUnreadable(HttpMessageNotReadableException e) {
         log.warn("[unreadable] {}", e.getMessage());
         return Result.failure(ErrorCode.INVALID_PARAM, "请求体格式错误（请检查 JSON 与字符编码）");
+    }
+
+    /**
+     * 方法不支持（405）与路径不存在（404）。
+     *
+     * <p>⚠️ <b>为什么必须单独处理它们</b>：不处理的话它们会落进兜底 handler，
+     * 返回「系统繁忙」+ <b>error 级别日志 + 完整堆栈</b> ——
+     * 而 405/404 是<b>调用方的问题</b>（用错方法/路径写错），
+     * 不是服务端故障。混进 error 日志会污染告警，也让排查时看到一堆无意义的栈。</p>
+     *
+     * <p>站 9 真机验证时踩到过：对 {@code POST /api/auth/logout} 发了 GET，
+     * 响应是「系统繁忙」—— 完全误导。</p>
+     */
+    @ExceptionHandler({HttpRequestMethodNotSupportedException.class,
+            NoResourceFoundException.class})
+    @ResponseStatus(HttpStatus.OK)
+    public Result<Void> handleRouting(Exception e) {
+        log.warn("[routing] {}", e.getMessage());
+        return Result.failure(ErrorCode.INVALID_PARAM, "请求路径或方法不正确：" + e.getMessage());
     }
 
     /**
