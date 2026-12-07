@@ -365,7 +365,9 @@ javac 报「找不到符号：**类** builder」—— 措辞是「类」不是�
 **加了一条「窄屏隐藏会话号」的断点**。用浏览器实测三档宽度（390 / 360 / 320px）：
 **全部不溢出** —— 因为 `.brand` 的 `min-width: 0` 让 flex 正确收缩了品牌名。
 
-**断点已撤掉**，核对工具留在 `mvp-web/public/narrow-check.html`。
+**断点已撤掉**，核对工具留在 `mvp-web/narrow-check.html`
+（**只在 dev server 可见**，生产构建不含 —— 避免把内部核对工具带进交付产物；
+访问方式 `npm run dev` 后开 `http://localhost:5176/narrow-check.html`）。
 
 > 这条与坑 4（误判 Jackson）是同一类错误的两个版本：
 > **坑 4 是「误判问题存在」，坑 7 是「误判问题不存在」** ——
