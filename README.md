@@ -188,6 +188,7 @@ agent-mvp/
 ├── src/test/java/com/example/mvp/    16 个测试类 / 84 条
 ├── src/test/http/mvp-api.http
 ├── mvp-web/                         前端（流式对话 / 24 条测试）
+│   └── narrow-check.html            窄屏布局核对工具（仅 dev server 可见，不进生产构建）
 ├── Dockerfile                       多阶段构建（非 root，.env 不入镜像）
 ├── docker-compose.yml               app + redis
 ├── .github/workflows/ci.yml         后端 + 前端 + 镜像三道门禁（零 secret）
