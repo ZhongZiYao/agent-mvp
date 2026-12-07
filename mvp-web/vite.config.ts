@@ -2,6 +2,9 @@ import { fileURLToPath, URL } from 'node:url'
 import fs from 'node:fs'
 import { defineConfig, loadEnv, type Plugin } from 'vite'
 import vue from '@vitejs/plugin-vue'
+import AutoImport from 'unplugin-auto-import/vite'
+import Components from 'unplugin-vue-components/vite'
+import { ElementPlusResolver } from 'unplugin-vue-components/resolvers'
 
 // 前端接入层。
 //
@@ -19,7 +22,21 @@ export default defineConfig(({ mode }) => {
   const apiTarget = env.VITE_API_TARGET || 'http://localhost:8088'
 
   return {
-    plugins: [vue(), devOnlyToolPage()],
+    plugins: [
+      vue(),
+      devOnlyToolPage(),
+      // ★ 站 9：Element Plus 按需引入 —— 只打包用到的组件，不引整个库
+      //    （全量引入约 300KB+，按需通常 30~60KB）
+      AutoImport({
+        resolvers: [ElementPlusResolver()],
+        // 自动生成的类型声明文件，避免 vue-tsc 报「找不到 ElMessage」
+        dts: 'src/types/auto-imports.d.ts',
+      }),
+      Components({
+        resolvers: [ElementPlusResolver()],
+        dts: 'src/types/components.d.ts',
+      }),
+    ],
     resolve: {
       alias: {
         '@': fileURLToPath(new URL('./src', import.meta.url)),

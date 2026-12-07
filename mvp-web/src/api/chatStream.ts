@@ -1,6 +1,8 @@
 import type { ChatRequest, ChatStreamEvent } from '@/types/api'
 import { parseChunk, toStreamEvent } from './sse'
 import { describeFailure } from './http'
+import { authHeaders, clearAuth } from './auth'
+import { EVENT_UNAUTHORIZED, UnauthorizedError } from './http'
 
 /**
  * 流式聊天接入 —— SSE。
@@ -9,6 +11,10 @@ import { describeFailure } from './http'
  * {@code EventSource} 只支持 GET，而本项目的流式端点是
  * {@code POST /api/chat/stream}（请求体带 message）。
  * 所以只能自己读流、自己解帧（见 {@link ./sse}）。</p>
+ *
+ * <p><b>★ 站 9：带鉴权头</b> —— {@code EventSource} 还有一个硬伤：
+ * <b>它不能自定义请求头</b>，所以带不了 {@code Authorization}。
+ * 这也是必须用 fetch 的另一个理由。</p>
  *
  * <p><b>本函数的契约</b>：把后端的帧流翻译成强类型事件的异步迭代器。
  * <b>它不做任何状态管理</b> —— 那是 store 的事。</p>
@@ -26,10 +32,17 @@ export async function* chatStream(
 ): AsyncGenerator<ChatStreamEvent> {
   const response = await fetch('/api/chat/stream', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json; charset=utf-8' },
+    headers: authHeaders({ 'Content-Type': 'application/json; charset=utf-8' }),
     body: JSON.stringify(request),
     signal,
   })
+
+  // ── 401：鉴权失败（与 http.ts 同一套处理：清 token + 通知上层）────
+  if (response.status === 401) {
+    clearAuth()
+    window.dispatchEvent(new CustomEvent(EVENT_UNAUTHORIZED))
+    throw new UnauthorizedError('登录已过期，请重新登录')
+  }
 
   if (!response.ok) {
     throw new Error(`流式聊天失败：${await describeFailure(response)}`)

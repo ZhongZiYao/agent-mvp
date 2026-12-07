@@ -30,7 +30,9 @@ import org.springframework.context.annotation.Configuration;
         ModelConfig.class,
         AgentProperties.class,
         // 站 5：状态存储选型参数（memory / redis）
-        MvpStateStoreConfig.MvpStateProperties.class})
+        MvpStateStoreConfig.MvpStateProperties.class,
+        // 站 9：会话落库与并发控制参数
+        ChatConfig.ChatProperties.class})
 public class ModelConfiguration {
 
     /**
