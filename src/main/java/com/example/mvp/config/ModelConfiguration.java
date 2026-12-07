@@ -26,7 +26,11 @@ import org.springframework.context.annotation.Configuration;
  * 只有 {@code Model} 这个 2 抽象方法的接口。所以「热替换」只能自己写。
  */
 @Configuration(proxyBeanMethods = false)
-@EnableConfigurationProperties({ModelConfig.class, AgentProperties.class})
+@EnableConfigurationProperties({
+        ModelConfig.class,
+        AgentProperties.class,
+        // 站 5：状态存储选型参数（memory / redis）
+        MvpStateStoreConfig.MvpStateProperties.class})
 public class ModelConfiguration {
 
     /**

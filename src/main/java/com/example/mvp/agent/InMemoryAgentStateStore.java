@@ -40,8 +40,20 @@ import java.util.concurrent.atomic.AtomicLong;
  * 也就是说<b>不实现版本化也能跑</b>，代价是失去乐观并发控制
  * （框架的 {@code ConflictPolicy.FAIL} / {@code APPEND_MERGE} 依赖版本号）。
  * 本实现补上真正的 CAS 版本号，好让 {@code ConflictPolicy} 有意义。
+ *
+ * <h3>⚠️ 站 5 真机启动抓到的一个坑</h3>
+ * <p>本类<b>曾经</b>带 {@code @Component}，于是它<b>无条件</b>注册成 Bean。
+ * 后来加了「按 profile 选实现」的选型层（{@code MvpStateStoreConfig}），
+ * 那个层也产出一个 {@code AgentStateStore} —— <b>两个候选，启动直接失败</b>：
+ * <pre>
+ *   No qualifying bean of type 'AgentStateStore' available:
+ *   expected single matching bean but found 2: inMemoryStateStore, redisStateStore
+ * </pre>
+ * <p><b>修法</b>：本类<b>去掉 {@code @Component}</b>，
+ * 改由选型层在 {@code memory} profile 下创建它 ——
+ * <b>「谁创建哪个实现」这件事只由选型层决定，不允许类自己偷偷注册。</b>
+ * 这也是站 3「治理装配唯一入口」那条纪律在状态存储侧的对应物。</p>
  */
-@Component
 public class InMemoryAgentStateStore implements AgentStateStore {
 
     /** 槽位键的分隔符：用不可能出现在 id 里的 NUL，避免 "a|b" + "c" 与 "a" + "b|c" 撞车。 */

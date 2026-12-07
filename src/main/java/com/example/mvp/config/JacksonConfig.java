@@ -34,6 +34,18 @@ import org.springframework.http.converter.json.Jackson2ObjectMapperBuilder;
  * customer_work 全程用 {@code com.fasterxml.jackson.databind.ObjectMapper}，
  * demo 用同一套 API，读者能一行行对得上。
  *
+ * <h3>⚠️ 站 6 的一次误判与更正（留作记录）</h3>
+ * <p>真机验证时曾出现「传中文一律 400、传英文正常」的现象，
+ * 一度怀疑是 <b>Jackson 2 / 3 大版本不匹配</b>，并把本类改成了 Jackson 3 的
+ * {@code JsonMapper}。<b>实测证明那是误判</b>：
+ * A/B 对照（改前 / 改后 / 改动前的原始版本）三者行为<b>完全一致</b>，
+ * 而真正的原因是 <b>Git Bash 的 {@code curl -d} 会把中文按本地编码发送</b>，
+ * 不是 UTF-8 字节 —— 改用 {@code --data-binary} 或 Python 的 UTF-8 请求体立刻就通了。</p>
+ *
+ * <p><b>教训</b>：<b>「只有中文出错」不等于「服务端编码器版本不对」</b>。
+ * 客户端实际发出的字节序列要先确认过，再去怀疑服务端。
+ * 本类的实现保持原样（Jackson 2）—— <b>它没有 bug，改它反而会偏离 customer_work 的对照口径</b>。</p>
+ *
  * @see <a href="https://github.com/spring-projects/spring-boot/wiki/Spring-Boot-4.0-Release-Notes">Spring Boot 4.0 Release Notes</a>
  */
 @Configuration(proxyBeanMethods = false)
