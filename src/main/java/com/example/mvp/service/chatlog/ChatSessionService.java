@@ -84,6 +84,29 @@ public class ChatSessionService {
         return store.countBySession(sessionId);
     }
 
+    /**
+     * ★ 归属校验：这个会话是不是该用户的。
+     *
+     * <p><b>不这么做就是水平越权</b>：改一下 URL 里的 sessionId 就能读到别人的对话记录。
+     * 判定依据是「该会话里有没有这个 userId 的消息」——
+     * 空会话（还没发过消息）视为「不属于任何人」，由调用方决定怎么处理。</p>
+     */
+    public boolean ownsSession(String userId, String sessionId) {
+        if (userId == null || sessionId == null) {
+            return false;
+        }
+        return store.findBySession(sessionId, null, 200).stream()
+                .anyMatch(m -> userId.equals(m.userId()));
+    }
+
+    /** 是否还有比 cursor 更早的消息（决定前端「加载更多」按钮显不显示）。 */
+    public boolean hasOlderThan(String sessionId, Long cursor) {
+        if (cursor == null) {
+            return false;
+        }
+        return !store.findBySession(sessionId, cursor, 1).isEmpty();
+    }
+
     /** 该用户当前在跑的会话数（观测用）。 */
     public int runningSessions(String userId) {
         return concurrencyGate.runningSessions(userId);
