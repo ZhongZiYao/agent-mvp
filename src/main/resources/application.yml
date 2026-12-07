@@ -28,6 +28,17 @@ mvp:
     temperature: 0.3
     # 注意字段名：MiniMax 已弃用 max_tokens，要求用 max_completion_tokens
     max-completion-tokens: 1024
+  # ── 站 5：会话状态存储选型 ────────────────────────────────
+  # 框架给了接口 + 四个现成实现（InMemory / JsonFile / Redis / MySQL），
+  # 持久化不用自造 —— 这里只做选型：
+  #   memory（默认）：零外部依赖，单测与本地默认走它
+  #   redis         ：多实例部署时状态共享（框架 RedisAgentStateStore，自带版本 CAS）
+  state:
+    store: ${MVP_STATE_STORE:memory}
+    host: ${REDIS_HOST:127.0.0.1}
+    port: ${REDIS_PORT:6379}
+    key-prefix: ${REDIS_KEY_PREFIX:agent-mvp}
+    timeout-seconds: 5
   # 装配层参数（全部只影响 ReActAgent.Builder 上的格子）
   agent:
     # ReAct 迭代上限（工具调用轮数的硬顶）

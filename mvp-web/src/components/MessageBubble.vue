@@ -19,6 +19,10 @@ const statusText = computed(() => {
   switch (props.message.status) {
     case 'pending':
       return '生成中…'
+    case 'streaming':
+      // ⚠️ 站 6 新增：流式打字过程中。少了这一支，
+      //    打字期间状态栏会空白 —— 用户看不出「还在生成」。
+      return '正在接收…'
     case 'done':
       return '已完成'
     case 'error':
