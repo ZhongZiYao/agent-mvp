@@ -4,6 +4,7 @@ import com.example.mvp.dao.entity.OrderPO;
 import com.example.mvp.dao.mapper.OrderMapper;
 import com.example.mvp.exception.ClientException;
 import com.example.mvp.common.ErrorCode;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
 
 /**
@@ -14,17 +15,30 @@ import org.springframework.stereotype.Service;
  * 理由：工具是「给模型看的接口」，service 是「给代码看的接口」——
  * 两者的调用方不同、演进节奏不同，混在一起就会出现「改工具时顺手改了业务规则」。</p>
  *
+ * <h3>★ 站 7：为什么本类是「条件创建」的</h3>
+ * <p>初版它是普通的 {@code @Service}，工厂用
+ * {@code ObjectProvider<OrderService>.getIfAvailable()} 拿它，
+ * 拿不到就降级。但实测发现<b>这条降级路径根本不可达</b> ——
+ * {@code @Service} 无条件注册，Bean 永远存在，
+ * {@code getIfAvailable()} 永远返回非 null。
+ * <b>「看起来有降级、实际永远走不到」比「没有降级」更危险</b>：
+ * 它让人以为「没数据库也能跑」是成立的。</p>
+ *
+ * <p><b>现在的做法</b>：本类加 {@code @ConditionalOnProperty}，
+ * <b>只有配置了数据源才注册</b> ⇒ 没有数据源时 Bean 真的不存在 ⇒
+ * 工厂的 {@code getIfAvailable()} 才真的返回 null ⇒ 降级路径<b>可达</b>。</p>
+ *
  * <p><b>⚠️ 一个必须处理的现实问题</b>：本服务依赖 MySQL，
- * 而<b>单测与本地默认环境不连数据库</b>（{@code mvp.model} 的 Key 也是可选的）。
- * 所以这里做了两件事：
+ * 而<b>单测与本地默认环境不连数据库</b>。所以：
  * <ol>
- *   <li>{@link #queryOrderStatus} 在「Mapper 未注入」时<b>降级为明确的错误</b>，
- *       而不是 {@code NullPointerException}；</li>
+ *   <li>本类在「数据源开关打开」时才注册 —— 开关默认关闭 ⇒ 默认形态零外部依赖；</li>
  *   <li>查询不到订单时抛 {@link ClientException}（业务错误，4xx 语义），
- *       而不是返回 null 让上层自己判 —— <b>让错误在产生处就带着正确的语义</b>。</li>
+ *       而不是返回 null 让上层自己判 ——
+ *       <b>让错误在产生处就带着正确的语义</b>。</li>
  * </ol>
  */
 @Service
+@ConditionalOnProperty(name = "mvp.datasource.enabled", havingValue = "true")
 public class OrderService {
 
     private final OrderMapper orderMapper;
