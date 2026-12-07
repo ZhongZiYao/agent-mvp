@@ -12,6 +12,9 @@ import io.agentscope.core.permission.PermissionRule;
 import io.agentscope.core.shutdown.GracefulShutdownMiddleware;
 import io.agentscope.core.state.AgentStateStore;
 import io.agentscope.core.tool.Toolkit;
+import com.example.mvp.service.OrderService;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
@@ -84,16 +87,63 @@ public class MvpAgentFactory {
     private final AgentProperties properties;
     private final MvpGovernanceAssembler governance;
     private final AgentStateStore stateStore;
-    private final OrderTools orderTools = new OrderTools();
 
+    /**
+     * 业务工具 —— <b>站 7：改成查真表</b>。
+     *
+     * <p>改造前是 {@code new OrderTools()}（无参、假数据）；
+     * 现在需要注入 {@link OrderService} 才能查 {@code cs_order} 表。</p>
+     *
+     * <p>⚠️ <b>为什么要用 {@code ObjectProvider} 而不是直接注入</b>：
+     * 直接注入的话，<b>没有数据库配置时整个应用启动就失败</b>
+     * （{@code NoSuchBeanDefinitionException}）——
+     * 而本项目的默认形态是「不装数据库也能跑起来」。
+     * 用 {@code ObjectProvider} 把它变成<b>可选依赖</b>：
+     * 有就用真表，没有就降级（工具返回明确的「未接入数据源」说明，<b>不编造数据</b>）。</p>
+     */
+    private final OrderTools orderTools;
+
+    /**
+     * 完整构造 —— <b>Spring 注入用这个</b>。
+     *
+     * <p>⚠️ <b>为什么要显式标 {@code @Autowired}</b>：本类有【两个】构造器时，
+     * Spring <b>不会自动选</b>（4.3 之后只有「恰好一个构造器」才自动注入），
+     * 否则启动直接失败：
+     * <pre>
+     *   Failed to instantiate [MvpAgentFactory]: No default constructor found
+     * </pre>
+     * 标注 {@code @Autowired} 就是<b>明确告诉 Spring「用这个」</b>。</p>
+     */
+    @Autowired
     public MvpAgentFactory(Model model,
                            AgentProperties properties,
                            MvpGovernanceAssembler governance,
-                           AgentStateStore stateStore) {
+                           AgentStateStore stateStore,
+                           ObjectProvider<OrderService> orderServiceProvider) {
         this.model = model;
         this.properties = properties;
         this.governance = governance;
         this.stateStore = stateStore;
+        // getIfAvailable() —— 没有 OrderService Bean 时返回 null，工具据此降级。
+        this.orderTools = new OrderTools(
+                orderServiceProvider == null ? null : orderServiceProvider.getIfAvailable());
+    }
+
+    /**
+     * 不接订单服务的简化构造 —— <b>给单测与「裸 Agent」对照用</b>。
+     *
+     * <p><b>为什么保留它</b>：站 7 给工厂加了可选的 {@code OrderService} 之后，
+     * 十几处测试调用点都要改签名 —— <b>那是「改一处、动全身」的反面教材</b>。
+     * 保留一个四参重载，<b>测试一行不用改</b>，新代码用五参版本。</p>
+     *
+     * <p>⚠️ 这个构造下 {@code OrderTools} 拿不到 service ⇒ 工具会返回
+     * 「未接入订单数据源」的明确说明，<b>不会编造状态</b>。</p>
+     */
+    public MvpAgentFactory(Model model,
+                           AgentProperties properties,
+                           MvpGovernanceAssembler governance,
+                           AgentStateStore stateStore) {
+        this(model, properties, governance, stateStore, null);
     }
 
     /**
@@ -169,7 +219,6 @@ public class MvpAgentFactory {
         toolkit.registerTool(orderTools);
         return toolkit;
     }
-
     /**
      * 生效的系统提示词 = 内置提示词 + 运行期事实注入。
      *

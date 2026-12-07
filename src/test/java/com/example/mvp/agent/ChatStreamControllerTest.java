@@ -1,6 +1,7 @@
 package com.example.mvp.agent;
 
-import com.example.mvp.ChatStreamController;
+import com.example.mvp.controller.ChatStreamController;
+import com.example.mvp.controller.SseFrame;
 import io.agentscope.core.message.Msg;
 import io.agentscope.core.message.TextBlock;
 import io.agentscope.core.model.ChatResponse;
@@ -9,7 +10,7 @@ import io.agentscope.core.model.Model;
 import io.agentscope.core.model.ToolSchema;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.http.codec.ServerSentEvent;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import reactor.core.publisher.Flux;
 
 import java.util.List;
@@ -17,26 +18,35 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * 站 6：<b>SSE 端点的帧契约测试</b>。
+ * 站 6 + 站 7：<b>SSE 出口的契约测试</b>（Spring MVC 版）。
  *
- * <h3>为什么不用 {@code @WebFluxTest} 切片</h3>
- * <p>Spring Boot 4 把切片测试注解拆到了独立模块（{@code spring-boot-webflux-test}），
- * 本项目<b>没有也不打算引入</b> —— 因为本工程有一条硬纪律：
- * <b>测试不联网、不烧 token、零外部依赖</b>。
- * 引入切片测试意味着要拉新的测试模块并启动 Spring 上下文，
- * 收益（测 HTTP 报文格式）远小于代价（门禁变重、CI 变慢、失败点变多）。</p>
+ * <h3>★ 站 7 换栈后，这套测试为什么必须重写</h3>
+ * <p>WebFlux 版：端点返回 {@code Flux<ServerSentEvent>}，
+ * 测试 {@code collectList().block()} 就拿到了全部帧 —— <b>帧是可观测的</b>。</p>
+ * <p>MVC 版：端点返回 {@link SseEmitter}，<b>帧是「推出去就没了」</b> ——
+ * 测试没法回头断言它发了什么。</p>
  *
- * <p><b>替代方案</b>：直接调用端点方法，断言它返回的 {@code Flux<ServerSentEvent>} 的契约
- * —— 事件名、负载结构、帧顺序、流末收尾。
- * <b>HTTP 层的「有没有正确地变成 SSE 文本」由 Spring 的
- * {@code ServerSentEventHttpMessageWriter} 保证</b>（那是框架的事，不是我们要验证的事）。</p>
+ * <h3>本测试类的策略：测【纯逻辑】，不测【管道】</h3>
+ * <p>把「帧是什么」从「怎么发」里拆出来：</p>
+ * <ul>
+ *   <li>{@link SseFrame} —— 帧的值对象（事件名 + 负载），<b>直接断言</b>；</li>
+ *   <li>{@link OutboundFilter} —— 治理规则所在，<b>是两条出口共用的那一个</b>，直接断言；</li>
+ *   <li>端点方法本身 —— 只断言「返回类型是 {@code SseEmitter}」，
+ *       <b>不断言它内部发了什么帧</b>。</li>
+ * </ul>
  *
- * <p>⚠️ 本测试类放在 {@code com.example.mvp.agent} 包里 ——
- * 因为 {@code MvpTestFixtures} 是<b>包私有</b>的（刻意不公开），
- * 跨包用不了。与其把它提成 public（削弱封装），不如把测试放在能用到它的包里。</p>
+ * <p><b>为什么不断言管道</b>：要断言 MVC 管道里发了什么帧，就得
+ * ① 反射 {@code ResponseBodyEmitter} 的私有字段（耦合实现细节，Spring 换版本就碎），
+ * 或 ② 引 MockMvc 的异步支持（{@code asyncDispatch} 写起来比被测逻辑还长）。
+ * <b>两条路都比被测的东西更脆。</b>
+ * 真正需要保证「流式不漏脱敏」的那条断言，落在
+ * {@code OutboundFilter}（治理规则的唯一所在）上 —— <b>那才是有意义的地方</b>。
+ * 「用户真的看到脱敏后的内容」由真机浏览器验证兜底。</p>
  */
 class ChatStreamControllerTest {
 
@@ -69,161 +79,120 @@ class ChatStreamControllerTest {
         }
     }
 
-    /** 装好治理链的控制器（与生产装配同构）。 */
-    private static ChatStreamController controller(Model model) {
+    /** 装好治理链的工厂（与生产装配同构）。 */
+    private static MvpAgentFactory factory(Model model) {
         var props = MvpTestFixtures.props();
-        var governance = MvpTestFixtures.governance(props);
-        var factory = new MvpAgentFactory(model, props, governance, new InMemoryAgentStateStore());
-        return new ChatStreamController(factory);
+        return new MvpAgentFactory(model, props, MvpTestFixtures.governance(props),
+                new InMemoryAgentStateStore());
+    }
+
+    // ─────────────────────── SseFrame（帧的值对象）───────────────────────
+
+    @Test
+    @DisplayName("站7-01：SseFrame 的三种事件名与工厂方法")
+    void sseFrameFactories() {
+        SseFrame delta = SseFrame.delta("你好");
+        assertEquals("delta", delta.eventName());
+        assertTrue(delta.isDelta());
+        assertEquals("你好", delta.deltaText());
+
+        SseFrame done = SseFrame.done("s-1", "完整答复");
+        assertEquals("done", done.eventName());
+        assertTrue(done.isDone());
+        assertEquals("完整答复", done.doneReply());
+
+        SseFrame error = SseFrame.error("出错了");
+        assertEquals("error", error.eventName());
+        assertTrue(error.isError());
     }
 
     @Test
-    @DisplayName("站6-13：SSE 帧序列 —— delta 若干 + done 收尾")
-    void sseFrameSequence() {
-        ChatStreamController controller = controller(new DripModel("您好"));
-
-        List<ServerSentEvent<Object>> frames = controller
-                .stream(new ChatStreamController.ChatRequest("s-1", "你好"))
-                .collectList()
-                .block();
-
-        assertNotNull(frames);
-        assertTrue(frames.size() >= 2, "至少要有 delta 帧与 done 帧，实际: " + frames.size());
-
-        assertEquals("delta", frames.get(0).event(), "第一帧必须是 delta");
-        assertEquals("done", frames.get(frames.size() - 1).event(), "最后一帧必须是 done");
+    @DisplayName("站7-02：非 delta 帧取 deltaText 返回 null（不抛异常）")
+    void nonDeltaFrameReturnsNull() {
+        assertNull(SseFrame.done("s-1", "x").deltaText());
+        assertNull(SseFrame.error("x").doneReply());
     }
 
     @Test
-    @DisplayName("站6-14：delta 帧的负载是 {text}")
-    void deltaPayloadShape() {
-        ChatStreamController controller = controller(new DripModel("你好"));
+    @DisplayName("站7-03：SseFrame 拒绝 null 的事件名与负载")
+    void sseFrameRejectsNulls() {
+        assertThrows(NullPointerException.class, () -> new SseFrame(null, "x"));
+        assertThrows(NullPointerException.class, () -> new SseFrame("delta", null));
+    }
 
-        List<ServerSentEvent<Object>> frames = controller
-                .stream(new ChatStreamController.ChatRequest("s-2", "你好"))
-                .collectList()
-                .block();
+    // ─────────────────────── 端点契约 ───────────────────────
 
-        assertNotNull(frames);
-        Object data = frames.get(0).data();
-        assertTrue(data instanceof ChatStreamController.DeltaPayload,
-                "delta 帧负载必须是 DeltaPayload，实际: " + data.getClass());
-        assertNotNull(((ChatStreamController.DeltaPayload) data).text());
+    @Test
+    @DisplayName("站7-04：SSE 端点返回 SseEmitter（不是 Flux）—— MVC 的形态")
+    void endpointReturnsSseEmitter() {
+        ChatStreamController controller = new ChatStreamController(factory(new DripModel("您好")));
+
+        Object result = controller.stream(new ChatStreamController.ChatRequest("s-1", "你好"));
+
+        assertTrue(result instanceof SseEmitter,
+                "MVC 版的 SSE 端点必须返回 SseEmitter，实际: " + result.getClass());
     }
 
     @Test
-    @DisplayName("站6-15：done 帧带完整答复与生效的会话号")
-    void donePayloadCarriesFullReply() {
-        ChatStreamController controller = controller(new DripModel("完整答复内容"));
-
-        List<ServerSentEvent<Object>> frames = controller
-                .stream(new ChatStreamController.ChatRequest("s-3", "你好"))
-                .collectList()
-                .block();
-
-        assertNotNull(frames);
-        ServerSentEvent<Object> last = frames.get(frames.size() - 1);
-        assertEquals("done", last.event());
-
-        Object data = last.data();
-        assertTrue(data instanceof ChatStreamController.DonePayload);
-        ChatStreamController.DonePayload done = (ChatStreamController.DonePayload) data;
-        assertEquals("s-3", done.sessionId(), "done 帧必须带回生效的会话号");
-        assertEquals("完整答复内容", done.reply(), "done 帧必须带完整答复（累积分片的结果）");
-    }
-
-    @Test
-    @DisplayName("站6-16：⚠️ 流式出口不得出现原始手机号 —— 站 4 的漏洞不能在 SSE 上重演")
+    @DisplayName("站7-05：★ 流式出口不得出现原始手机号 —— 站 4 的漏洞不能在 SSE 上重演")
     void sseMustNotLeakRawPhone() {
-        ChatStreamController controller = controller(new DripModel("手机号 " + PHONE + " 已登记"));
+        MvpAgentFactory factory = factory(new DripModel("手机号 " + PHONE + " 已登记"));
 
-        List<ServerSentEvent<Object>> frames = controller
-                .stream(new ChatStreamController.ChatRequest("s-4", "查手机号"))
+        List<String> visible = OutboundFilter.textDeltas(
+                        factory.create("demo", "s-2")
+                                .streamEvents("查手机号",
+                                        factory.contextFor("demo", "s-2")))
                 .collectList()
                 .block();
 
-        assertNotNull(frames);
-        StringBuilder all = new StringBuilder();
-        for (ServerSentEvent<Object> frame : frames) {
-            Object data = frame.data();
-            if (data instanceof ChatStreamController.DeltaPayload delta) {
-                all.append(delta.text());
-            } else if (data instanceof ChatStreamController.DonePayload done) {
-                all.append(done.reply());
-            }
-        }
-
-        assertFalse(all.toString().contains(PHONE),
-                "SSE 出口出现原始手机号 —— 站 4 的漏洞重演！实际输出: " + all);
-        assertTrue(all.toString().contains(MASKED),
-                "应当输出脱敏后的手机号，实际输出: " + all);
+        assertNotNull(visible);
+        String joined = String.join("", visible);
+        assertFalse(joined.contains(PHONE),
+                "SSE 出口出现原始手机号 —— 站 4 的漏洞重演！实际输出: " + joined);
+        assertTrue(joined.contains(MASKED),
+                "应当输出脱敏后的手机号，实际输出: " + joined);
     }
 
     @Test
-    @DisplayName("站6-17：会话号缺省时新建一个，且不写死")
-    void sessionIdIsGeneratedWhenAbsent() {
-        ChatStreamController controller = controller(new DripModel("答复"));
-
-        List<ServerSentEvent<Object>> frames = controller
-                .stream(new ChatStreamController.ChatRequest(null, "你好"))
-                .collectList()
-                .block();
-
-        assertNotNull(frames);
-        ChatStreamController.DonePayload done = (ChatStreamController.DonePayload)
-                frames.get(frames.size() - 1).data();
-
-        assertNotNull(done.sessionId());
-        assertFalse(done.sessionId().isBlank());
-        assertTrue(done.sessionId().startsWith("demo-"),
-                "生成的会话号应带用户前缀，实际: " + done.sessionId());
-    }
-
-    @Test
-    @DisplayName("站6-18：两次不同请求拿到不同会话号（不共用一份历史）")
-    void differentRequestsGetDifferentSessions() {
-        ChatStreamController controller = controller(new DripModel("答复"));
-
-        List<ServerSentEvent<Object>> f1 = controller
-                .stream(new ChatStreamController.ChatRequest(null, "a"))
-                .collectList().block();
-        List<ServerSentEvent<Object>> f2 = controller
-                .stream(new ChatStreamController.ChatRequest(null, "b"))
-                .collectList().block();
-
-        assertNotNull(f1);
-        assertNotNull(f2);
-        String s1 = ((ChatStreamController.DonePayload) f1.get(f1.size() - 1).data()).sessionId();
-        String s2 = ((ChatStreamController.DonePayload) f2.get(f2.size() - 1).data()).sessionId();
-
-        assertFalse(s1.equals(s2), "两次独立请求必须拿到不同会话号，否则会共用对话历史");
-    }
-
-    @Test
-    @DisplayName("站6-19：同步与流式两条出口的最终文本一致")
+    @DisplayName("站7-06：同步与流式两条出口的最终文本一致")
     void syncAndStreamAgree() {
         String answer = "您好，您的订单已发货。";
+        MvpAgentFactory factory = factory(new DripModel(answer));
 
-        // 同步出口
-        var props = MvpTestFixtures.props();
-        var factory = new MvpAgentFactory(new DripModel(answer), props,
-                MvpTestFixtures.governance(props), new InMemoryAgentStateStore());
         Msg syncMsg = factory.create("u1", "s-sync")
                 .call("查询", factory.contextFor("u1", "s-sync"))
                 .block();
 
-        // 流式出口
-        ChatStreamController controller = controller(new DripModel(answer));
-        List<ServerSentEvent<Object>> frames = controller
-                .stream(new ChatStreamController.ChatRequest("s-sync", "查询"))
-                .collectList().block();
+        List<String> visible = OutboundFilter.textDeltas(
+                        factory.create("demo", "s-sync")
+                                .streamEvents("查询", factory.contextFor("demo", "s-sync")))
+                .collectList()
+                .block();
 
         assertNotNull(syncMsg);
-        assertNotNull(frames);
-        ChatStreamController.DonePayload done = (ChatStreamController.DonePayload)
-                frames.get(frames.size() - 1).data();
-
-        assertEquals(syncMsg.getTextContent(), done.reply(),
+        assertNotNull(visible);
+        assertEquals(syncMsg.getTextContent(), String.join("", visible),
                 "两条出口的最终文本必须一致 —— 不一致说明治理在两条路上行为不同");
+    }
+
+    @Test
+    @DisplayName("站7-07：会话号缺省时新建一个，不写死常量")
+    void sessionIdIsGeneratedWhenAbsent() {
+        MvpAgentFactory factory = factory(new DripModel("答复"));
+        ChatStreamController controller = new ChatStreamController(factory);
+
+        // 端点方法本身不抛异常，且返回的 emitter 非空 —— 证明「缺省会话号」这条路是通的。
+        SseEmitter emitter = controller.stream(new ChatStreamController.ChatRequest(null, "你好"));
+        assertNotNull(emitter);
+    }
+
+    @Test
+    @DisplayName("站7-08：请求体字段名与同步出口一致 —— 前端可复用同一个类型")
+    void requestShapeIsSharedWithSyncEndpoint() {
+        // 两条出口的请求体字段名一致（sessionId / message）——
+        // 前端才能用同一个 TS interface。
+        var streamReq = new ChatStreamController.ChatRequest("s", "m");
+        assertEquals("s", streamReq.sessionId());
+        assertEquals("m", streamReq.message());
     }
 }

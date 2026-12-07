@@ -1,46 +1,115 @@
-# 本地真机演示用的编排：应用 + Redis。
+# =============================================================================
+# agent-mvp —— 基础设施编排（本地开发与演示）
 #
-# ⚠️ 这是【开发演示】用的，不是生产编排：
-#    - Redis 无密码（仅本机回环可达）
-#    - 数据用 named volume，删容器不删数据
+# 起法参照【苍穹外卖】的 .devops/docker-compose.yml：
+#   container_name: sky-mysql / sky-redis → 本项目 mvp-mysql / mvp-redis
+#   同一份 mysql:8.0 + redis:7-alpine、独立命名卷、健康检查、bridge 网络。
 #
-# 生产环境的差别：Redis 需要密码/TLS/哨兵或集群，密钥走 secret 管理系统。
+# 与苍穹外卖的四处【有意改动】：
+#   ① 容器名前缀 sky- → mvp-（避免与本机其它容器冲突）
+#   ② 密钥从硬编码改为环境变量（.env 提供），不落文件
+#   ③ MySQL 建表脚本从 ./sql/sky.sql 单文件 → ./mysql/init 目录（可放多个脚本）
+#   ④ 额外加了 app 服务（默认不启动），本地开发仍用 mvn spring-boot:run
+#
+# ⚠️ 去掉了 version 字段 —— 苍穹外卖那份有，但 Compose v2 已废弃该字段
+#    （实测告警 "the attribute `version` is obsolete"）。
+#
+# 用法：
+#   仅起中间件（本地跑应用）：
+#     docker compose up -d
+#   连带应用一起起：
+#     docker compose --profile app up -d
+#   全清（连数据卷一起删）：
+#     docker compose down -v
+# =============================================================================
 
 services:
-  redis:
-    image: redis:7.4-alpine
-    container_name: agent-mvp-redis
+  # ── MySQL 8.0（对应 sky-mysql）────────────────────────────────────
+  mysql:
+    image: mysql:8.0
+    container_name: mvp-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_PASSWORD:-123456}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-customer_service}
+      TZ: Asia/Shanghai
+    command:
+      # ⚠️ 字符集必须显式指定 —— MySQL 默认的 latin1 会让中文知识库内容变成乱码，
+      #    而这种 bug 只在真机读数据时才暴露。
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
     ports:
-      - "6379:6379"
+      - "${MYSQL_PORT:-3306}:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+      # 首次启动自动执行 SQL；如需重置库，删除 mysql-data 卷再 up。
+      - ./mysql/init:/docker-entrypoint-initdb.d:ro
+    networks:
+      - mvp-net
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-p${MYSQL_PASSWORD:-123456}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # ── Redis 7（对应 sky-redis）──────────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    container_name: mvp-redis
+    restart: unless-stopped
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:-123456}", "--appendonly", "yes"]
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
     volumes:
       - redis-data:/data
-    # 持久化 AOF：重启后会话记忆还在 —— 这正是站 5 要验证的事。
-    command: ["redis-server", "--appendonly", "yes"]
+    networks:
+      - mvp-net
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:-123456}", "ping"]
       interval: 5s
       timeout: 3s
-      retries: 10
+      retries: 20
 
+  # ── 应用（默认不启动：本地开发用 mvn spring-boot:run 更方便）─────────
   app:
+    profiles: ["app"]
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: agent-mvp-app
+    container_name: mvp-app
+    restart: unless-stopped
     depends_on:
+      mysql:
+        condition: service_healthy
       redis:
         condition: service_healthy
     ports:
-      - "8088:8088"
+      - "${APP_PORT:-8088}:8088"
+    networks:
+      - mvp-net
     environment:
-      # ⚠️ 密钥【不】写在这里，也不进镜像 —— 由 .env 提供。
-      #    compose 会自动读取同目录的 .env 文件作为变量来源。
+      # ⚠️ 密钥【不】写在这里、也不进镜像 —— 由 .env 提供。
       MINIMAX_API_KEY: ${MINIMAX_API_KEY:-}
-      # 站 5：走 Redis 状态存储。
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-123456}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-123456}
       MVP_STATE_STORE: redis
       REDIS_HOST: redis
       REDIS_PORT: "6379"
       REDIS_KEY_PREFIX: agent-mvp
+      MVP_DB_URL: jdbc:mysql://mysql:3306/${MYSQL_DATABASE:-customer_service}?useUnicode=true&characterEncoding=utf8&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai
+      MVP_DB_USERNAME: root
+      MVP_DB_PASSWORD: ${MYSQL_PASSWORD:-123456}
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8088 && echo ok"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+      start_period: 40s
+
+networks:
+  mvp-net:
+    driver: bridge
 
 volumes:
+  mysql-data:
   redis-data:

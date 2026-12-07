@@ -185,8 +185,16 @@ class ToolCallFlowTest {
                 .filter(b -> b instanceof TextBlock)
                 .map(b -> ((TextBlock) b).getText())
                 .reduce("", String::concat);
-        assertTrue(output.contains("已发货"),
+        // ⚠️ 断言【机制】而不是【具体文案】：
+        //    这条测试要证明的是「工具返回值原样进入 tool_result」，
+        //    而工具文案在站 7 改成了「查真表」后已经变过一次 ——
+        //    断言文案会让「文案改动」伪装成「机制坏了」。
+        assertTrue(output.contains("订单 SO202611250001"),
                 "工具返回值应原样进入 tool_result，实际: " + output);
+        assertTrue(output.contains("无法查询真实状态"),
+                "未接入订单数据源时应明确说明，【不能编造状态】，实际: " + output);
+        assertFalse(output.contains("已发货"),
+                "没有数据源时不得出现任何具体状态 —— 那就是编造。实际: " + output);
     }
 
     // ------------------------------------------------------------------

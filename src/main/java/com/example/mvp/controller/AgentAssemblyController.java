@@ -1,4 +1,4 @@
-package com.example.mvp;
+package com.example.mvp.controller;
 
 import com.example.mvp.agent.MvpAgentFactory;
 import io.agentscope.core.ReActAgent;
@@ -20,9 +20,14 @@ import java.util.Map;
  *       前者被静默丢弃，也不报错。</li>
  * </ul>
  * 唯一的发现手段就是<b>在运行期把装配结果读出来看</b>。
- * customer_work 那边对应的是 admin 的「Agent 配置预览」与诊断链路。
+ * customer_work 那边对应的是 admin 的「Agent 配置预览」与诊断链路。</p>
  *
- * <p>用法：{@code GET /api/assembly}
+ * <p>用法：{@code GET /api/assembly}</p>
+ *
+ * <p><b>⚠️ 为什么它不返回 {@code Result} 包装</b>：这是<b>运维诊断端点</b>，
+ * 它的响应体本身就是「一份装配快照」——
+ * 包一层 {@code Result} 会让运维脚本多写一层取值。
+ * <b>业务接口用统一包装，诊断接口直出</b>，这是刻意的区分。</p>
  */
 @RestController
 public class AgentAssemblyController {
