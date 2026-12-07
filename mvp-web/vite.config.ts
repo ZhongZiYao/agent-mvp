@@ -44,6 +44,23 @@ export default defineConfig(({ mode }) => {
        */
       cssMinify: false,
     },
+    css: {
+      /**
+       * ★ 显式指定 CSS 转换器为 postcss。
+       *
+       * <p><b>这是站 8 定位到的真正根因</b>：本机 lightningcss 的 WASM 不可用
+       * （{@code Get TypedArray info failed}，连空 CSS 都失败），
+       * 而走 lightningcss 时它会<b>静默丢弃 {@code :root} 整块</b> ——
+       * 页面上表现为「CSS 变量全空、所有用 var() 的地方失效」，
+       * <b>而构建不报错、测试也全绿</b>。</p>
+       *
+       * <p>Vite 8 的 {@code css.transformer} 默认值本就是 {@code 'postcss'}，
+       * 但这里<b>显式写出来</b>：默认值会随版本变，显式声明才是契约。
+       * 顺带把 {@code css.modules} 关掉（本项目没有 CSS Modules，用它没意义）。</p>
+       */
+      transformer: 'postcss',
+      modules: false,
+    },
     test: {
       /**
        * 组件测试需要 DOM。
