@@ -1,6 +1,5 @@
 package com.example.mvp.security;
 
-import com.example.mvp.service.UserAccountService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.ObjectProvider;

@@ -1,5 +1,7 @@
 package com.example.mvp.agent;
 
+import com.example.mvp.agent.state.InMemoryAgentStateStore;
+
 import com.example.mvp.config.AgentProperties;
 import com.example.mvp.config.MvpStateStoreConfig;
 import io.agentscope.core.state.AgentStateStore;

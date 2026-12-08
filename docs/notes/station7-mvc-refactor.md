@@ -207,7 +207,7 @@ controller/           HTTP 入口，只做参数校验与调用 service
 service/OrderService  业务逻辑：查表 + 状态翻译
 dao/mapper/OrderMapper  MyBatis-Plus BaseMapper
 dao/entity/OrderPO    表 ↔ 字段映射
-agent/OrderTools      ★ 只做「把模型的话转成服务调用」
+agent/tool/OrderTools  ★ 只做「把模型的话转成服务调用」
 ```
 
 **关键纪律：业务规则不在工具里。**

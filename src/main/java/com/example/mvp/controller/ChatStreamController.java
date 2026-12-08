@@ -1,7 +1,7 @@
 package com.example.mvp.controller;
 
 import com.example.mvp.agent.MvpAgentFactory;
-import com.example.mvp.agent.OutboundFilter;
+import com.example.mvp.agent.stream.OutboundFilter;
 import com.example.mvp.security.AuthInterceptor;
 import com.example.mvp.service.chatlog.ChatSessionService;
 import io.agentscope.core.ReActAgent;

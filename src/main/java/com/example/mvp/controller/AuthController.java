@@ -4,7 +4,7 @@ import com.example.mvp.common.Result;
 import com.example.mvp.dao.entity.UserAccountPO;
 import com.example.mvp.security.AuthInterceptor;
 import com.example.mvp.security.JwtService;
-import com.example.mvp.service.UserAccountService;
+import com.example.mvp.security.UserAccountService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
