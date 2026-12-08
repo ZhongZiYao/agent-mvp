@@ -86,7 +86,11 @@ public class ChatController {
             String text = reply == null ? "" : reply.getTextContent();
             // 落库的必须是【脱敏后】的正文 —— 治理链在 Agent 内部，
             // 这里拿到的 reply 已经是脱敏版本。
-            chatSessionService.recordAssistant(sessionId, userId, text, null);
+            // ★ 站 17：结束原因取框架写在消息元数据里的那个（MODEL_STOP / MAX_ITERATIONS / …），
+            //   之前一直传 null ⇒ 库里分不清「正常答完」与「轮次用尽」。
+            String finishReason = reply == null || reply.getGenerateReason() == null
+                    ? "COMPLETED" : reply.getGenerateReason().name();
+            chatSessionService.recordAssistant(sessionId, userId, text, finishReason);
 
             return Result.success(new ChatReply(sessionId, text));
         }
