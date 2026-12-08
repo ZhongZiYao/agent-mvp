@@ -10,8 +10,9 @@ import org.junit.jupiter.api.Test;
 import reactor.core.publisher.Mono;
 
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -69,18 +70,25 @@ class KnowledgeIngestServiceTest {
     }
 
     @Test
-    @DisplayName("站19-08：入库前先清索引 —— 向量表是可重建的派生索引")
-    void indexIsCleanedBeforeIngest() {
+    @DisplayName("站19-08：入库是【先写后删】—— 索引全程可用，没有「清空窗口」")
+    void indexIsNeverEmptiedDuringIngest() {
         RecordingKnowledge knowledge = new RecordingKnowledge();
-        AtomicBoolean cleaned = new AtomicBoolean(false);
+        List<Document> pruned = new ArrayList<>();
+        Set<String> prunedDocIds = new LinkedHashSet<>();
         KnowledgeIngestService service = new KnowledgeIngestService(knowledge, properties(300),
-                () -> cleaned.set(true));
+                (written, corpusDocIds) -> {
+                    // ★ 断言：写库发生在删除之前（调用顺序 = 记录顺序）
+                    assertTrue(!knowledge.added.isEmpty(), "清理旧分块时本次写入必须已经完成");
+                    pruned.addAll(written);
+                    prunedDocIds.addAll(corpusDocIds);
+                });
 
         int chunks = service.ingest(List.of(policy("kb-refund-arrival", "退款到账时间",
                 "退款审核通过后，款项将在 3 个工作日内原路返回至原支付账户。", "退款")));
 
-        assertTrue(cleaned.get(), "入库前必须清索引 —— 否则旧分块会残留成孤儿");
         assertEquals(1, chunks, "一条短政策应当就是一个分块");
+        assertEquals(1, pruned.size(), "清理步骤拿到的就是本次写入的分块");
+        assertTrue(prunedDocIds.contains("kb-refund-arrival"), "语料的 doc_id 要交给清理步骤");
     }
 
     @Test
@@ -88,7 +96,7 @@ class KnowledgeIngestServiceTest {
     void chunksCarryProvenance() {
         RecordingKnowledge knowledge = new RecordingKnowledge();
         KnowledgeIngestService service = new KnowledgeIngestService(knowledge, properties(300),
-                () -> { });
+                (written, corpusDocIds) -> { });
 
         service.ingest(List.of(policy("kb-refund-arrival", "退款到账时间",
                 "退款审核通过后，款项将在 3 个工作日内原路返回至原支付账户。", "退款")));
@@ -108,7 +116,7 @@ class KnowledgeIngestServiceTest {
         RecordingKnowledge knowledge = new RecordingKnowledge();
         // chunkSize=40 ⇒ 一段 40 字以上的政策会被切开
         KnowledgeIngestService service = new KnowledgeIngestService(knowledge, properties(40),
-                () -> { });
+                (written, corpusDocIds) -> { });
 
         String longPolicy = "退款审核通过后，款项将在 3 个工作日内原路返回至原支付账户。"
                 + "银行卡到账时间可能再延迟 1-2 个工作日。"
@@ -128,7 +136,7 @@ class KnowledgeIngestServiceTest {
     void emptyCorpusWritesNothing() {
         RecordingKnowledge knowledge = new RecordingKnowledge();
         KnowledgeIngestService service = new KnowledgeIngestService(knowledge, properties(300),
-                () -> { });
+                (written, corpusDocIds) -> { });
 
         int chunks = service.ingest(List.of());
 
