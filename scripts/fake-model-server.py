@@ -43,28 +43,52 @@ class Handler(BaseHTTPRequestHandler):
         except Exception:
             payload = {}
         cfg = load_config()
+        self.last_messages = payload.get('messages', [])
         # 这一轮之前有没有工具结果 —— 有就说明模型已经被喂过工具输出，该给最终答复了
-        has_tool_result = any(m.get('role') == 'tool' for m in payload.get('messages', []))
+        has_tool_result = any(m.get('role') == 'tool' for m in self.last_messages)
         if not has_tool_result:
             self._tool_call(cfg)
         else:
             self._final_answer(cfg)
 
-    # ── 第一轮：回一个 list_my_orders 工具调用 ─────────────────────────
+    # ── 第一轮：回一个工具调用 ─────────────────────────────────────────
     def _tool_call(self, cfg):
+        mode = cfg.get('mode', 'tool_then_wrong')
+        if mode == 'policy':
+            # ★ 站 19：调政策检索工具（真实向量召回发生在后端）
+            args = json.dumps({"query": cfg.get('query', '到账'), "topK": 3}, ensure_ascii=False)
+            name = 'search_policy'
+        else:
+            args = json.dumps({"limit": 5}, ensure_ascii=False)
+            name = 'list_my_orders'
         chunks = [
             {"id": "1", "object": "chat.completion.chunk", "created": 0, "model": "fake",
              "choices": [{"index": 0, "delta": {"role": "assistant", "tool_calls": [
                  {"index": 0, "id": "call_1", "type": "function",
-                  "function": {"name": "list_my_orders", "arguments": "{\"limit\": 5}"}}]},
+                  "function": {"name": name, "arguments": args}}]},
                  "finish_reason": None}]},
             {"id": "1", "object": "chat.completion.chunk", "created": 0, "model": "fake",
              "choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}]},
         ]
         self._stream(chunks, done=True)
 
-    # ── 第二轮：给出「抄错金额」的最终答复 ────────────────────────────
+    # ── 第二轮：给出最终答复 ────────────────────────────────────────────
     def _final_answer(self, cfg):
+        mode = cfg.get('mode', 'tool_then_wrong')
+        if mode == 'policy':
+            # ★ 把工具结果【原样回显】⇒ 能证明「召回到的政策块真的进了模型上下文」
+            tool_text = ''
+            for m in getattr(self, 'last_messages', []):
+                if m.get('role') == 'tool':
+                    tool_text = m.get('content', '')
+            text = tool_text or '（没有拿到工具结果）'
+            self._stream([{"id": "2", "object": "chat.completion.chunk", "created": 0,
+                           "model": "fake",
+                           "choices": [{"index": 0,
+                                        "delta": {"role": "assistant", "content": text},
+                                        "finish_reason": "stop"}]}],
+                         done=True)
+            return
         orders = cfg.get('orders') or []
         mode = cfg.get('mode', 'tool_then_wrong')
         if not orders:

@@ -20,6 +20,7 @@ import com.example.mvp.service.KnowledgeService;
 import com.example.mvp.service.LogisticsTraceService;
 import com.example.mvp.service.OrderService;
 import com.example.mvp.service.RefundService;
+import com.example.mvp.service.rag.PolicySearch;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
@@ -196,13 +197,17 @@ public class MvpAgentFactory {
     @Autowired
     public void wireStation14Tools(ObjectProvider<LogisticsTraceService> traceProvider,
                                    ObjectProvider<RefundService> refundProvider,
-                                   ObjectProvider<KnowledgeService> knowledgeProvider) {
+                                   ObjectProvider<KnowledgeService> knowledgeProvider,
+                                   ObjectProvider<PolicySearch> policySearchProvider) {
         LogisticsTraceService traceService = traceProvider == null ? null : traceProvider.getIfAvailable();
         RefundService refundService = refundProvider == null ? null : refundProvider.getIfAvailable();
         KnowledgeService knowledgeService = knowledgeProvider == null ? null : knowledgeProvider.getIfAvailable();
         this.logisticsTools = new LogisticsTools(orderService, traceService);
         this.refundTools = new RefundTools(orderService, refundService);
-        this.knowledgeTools = new KnowledgeTools(knowledgeService);
+        // ★ 站 19：向量召回是【可选依赖】—— mvp.rag.enabled=false 时它不存在，
+        //   工具就只剩关键词直查那条路（降级而不是启动失败）。
+        PolicySearch policySearch = policySearchProvider == null ? null : policySearchProvider.getIfAvailable();
+        this.knowledgeTools = new KnowledgeTools(knowledgeService, policySearch);
     }
 
     /**
