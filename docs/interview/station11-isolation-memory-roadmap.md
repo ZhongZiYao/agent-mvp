@@ -585,6 +585,103 @@ B8：刷新后回到同一会话 u-4e93b583849946bf-ddd23708，消息数 2，历
 | D3 | 召回挂 Agent | 走 `KnowledgeRetrievalTools` + `RAGMode.AGENTIC`（绕开已标 `forRemoval` 的 `rag.Knowledge`） | 真机：问「退款多久到账」→ 答复含知识库原文 | P2 |
 | D4 | 引用来源 | 答复带来源，`cs_message.answer_evidence` 存引用（`TEXT`→`jsonb` 需 TypeHandler 或 `stringtype=unspecified`） | 库里有引用 JSON | P2 |
 
+### 阶段 D —— RAG（详细计划；地基已就绪，代码还没写）
+
+**已就绪的地基**（站 10 建好的）：
+
+```
+cs_knowledge        4 条政策片段（业务侧：doc_id/title/content/source/category）
+cs_knowledge_vector 向量侧：id/doc_id/collection_name/content/metadata(jsonb)/embedding vector(1536)
+                     索引：GIN(metadata) + HNSW(embedding vector_cosine_ops)
+pgvector 0.8.7（PG 17）
+```
+
+**框架侧要用的接口**（javap 实测，AgentScope Java 2.0.5）：
+
+```java
+// ← 阶段 D 要实现的就是这个
+public interface Knowledge {
+    Mono<Void> addDocuments(List<Document>);
+    Mono<List<Document>> retrieve(String query, RetrieveConfig);
+}
+public class KnowledgeRetrievalTools {          // AGENTIC：模型自己决定要不要检索
+    KnowledgeRetrievalTools(Knowledge); KnowledgeRetrievalTools(Knowledge, RetrieveConfig);
+    String retrieveKnowledge(String query, Integer limit, Agent agent, RuntimeContext ctx);
+}
+public class GenericRAGHook implements Hook {    // GENERIC：每轮自动检索并注入
+    GenericRAGHook(Knowledge); GenericRAGHook(Knowledge, RetrieveConfig);
+}
+public enum RAGMode { GENERIC, AGENTIC, NONE }
+public record RetrieveConfig { limit, scoreThreshold, vectorName, conversationHistory }
+public record DocumentMetadata { content, docId, chunkId, payload }   // 有 Builder
+```
+
+---
+
+#### D0 探针与选型（**先做这一步**，后面的都依赖它）
+
+| 候选 | 维度 | 备注 |
+|---|---|---|
+| **MiniMax embo-01** | 1536 | 与现有 `vector(1536)` 表**一致**；但它的 embedding API **不是 OpenAI 格式** ⇒ 要自己写客户端 |
+| 智谱 embedding-3 | 1024/2048 | OpenAI 兼容较好，但**维度对不上现表** ⇒ 要改表 + 重建索引 |
+| 本地 Ollama bge-m3 | 1024 | 同上，且本机 Ollama 只有 `bge-m3:latest`（1024 维） |
+
+> ⚠️ **维度必须与表一致**：pgvector 对维度不匹配是**直接拒写**（不是静默截断），
+> 所以「先写代码再发现维度不对」会白干一轮。
+
+**验收**：调一次 embedding API，打印维度与响应格式 ⇒ 落一份 `docs/interview/station11-rag-embedding-probe.md`。
+
+#### D1 Schema 准备
+
+- `cs_knowledge_vector` 加 `owner_scope`（`global` / `user`）与 `user_id` —— **召回必须带范围过滤**，
+  否则用户 A 会召回用户 B 的私有知识（与阶段 A 的订单隔离同一个道理）。
+- ⚠️ **本项目没有 Flyway**（只有 `postgres/init/01-schema.sql`）⇒ 改表两条路：
+  ① 改 init 脚本 + 重建卷（**丢现有数据**）；② 写 `postgres/init/02-rag.sql` + 对已有卷手工 ALTER。
+- 召回参数：`SET hnsw.iterative_scan = relaxed_order`（带过滤条件时治「召回悬崖」，PG 15+ / pgvector 0.8+）。
+
+#### D2 切块 + 入库管线
+
+- **切块**：markdown 结构感知（按标题分段 + 相邻重叠）。**不做 ragent 那套通用派发**
+  （`BlockAwareChunkerDispatcher` 按文档类型派发 —— 对我们过剩）；
+- **embedding**：批量调 → 写 `cs_knowledge_vector`（`id`=chunkId、`doc_id`、`content`、`metadata` jsonb、`embedding`）；
+- **入口**：一个 CLI 脚本（`scripts/reindex_knowledge.py`）+ 一个管理端接口（`POST /api/knowledge/reindex`）。
+
+#### D3 召回服务：`PgVectorKnowledge implements Knowledge`
+
+- `retrieve(query, config)`：query → embedding → HNSW topK（**带 `owner_scope` 过滤**）→ `List<Document>`；
+- `addDocuments`：切块 → embedding → 批量写；
+- 阈值用 `RetrieveConfig.scoreThreshold`。
+
+#### D4 挂 Agent（两种模式，做成配置开关）
+
+| 模式 | 机制 | 代价 | 建议 |
+|---|---|---|---|
+| **AGENTIC** | 把 `KnowledgeRetrievalTools` 注册进 Toolkit，模型自己决定要不要检索 | 只在需要时花钱 | ✅ **推荐**（与「问订单才查知识」的直觉一致） |
+| GENERIC | 挂 `GenericRAGHook`，每轮自动检索并注入 | 每轮都 embedding + 都占上下文 | 先不做 |
+
+⚠️ AGENTIC 模式下**模型可能压根不检索** ⇒ 系统提示里要写明「政策类问题先查知识库」。
+
+#### D5 引用来源
+
+- 答复带引用（`doc_id` + `chunk_id` + `score`）→ 写 `cs_message.answer_evidence`
+  （现在是 `TEXT`，存 JSON 字符串即可；要换 `jsonb` 得加 TypeHandler 或 `stringtype=unspecified`）。
+
+#### D6 验收
+
+```
+① 真机：问「退款多久到账」→ 答复含知识库原文（种子数据里写了「3 个工作日」，
+   这是模型不可能凭空知道的事实 ⇒ 能区分「检索生效」与「模型本来就会答」）
+② EXPLAIN 确认走 idx_kv_embedding（HNSW 真被用上，不是全表扫）
+③ 过滤生效：用户 A 召回不到用户 B 的私有知识
+④ 检索失败/无命中时，答复不编造
+```
+
+#### 明确不做
+
+- **不做 rerank**（供应商侧没有稳定的 rerank 端点）⇒ 先用 topK + 阈值；
+- **不做通用 chunk 派发**；
+- **不换 embedding 模型就不动表**（维度不匹配 ⇒ pgvector 直接拒写）。
+
 ### 阶段 E —— 多租户（**先不做**）
 
 | # | 事项 | 说明 |
