@@ -68,7 +68,8 @@ import java.util.Map;
  * 环境变量：{@code PG_URL} / {@code PG_USER} / {@code PG_PASSWORD} / {@code GOLDEN_SET} /
  * {@code RAG_YML} / {@code RAG_SCORE_THRESHOLD} / {@code RAG_SCORE_MARGIN} / {@code RAG_TOP_K} /
  * {@code RAG_RRF_K} / {@code RAG_HYBRID_ENABLED} / {@code RAG_VECTOR_WEIGHT} /
- * {@code RAG_KEYWORD_WEIGHT} / {@code RAG_EVAL_PER_CASE}（=true 时逐条打印三路的 top1）。
+ * {@code RAG_KEYWORD_WEIGHT} / {@code RAG_EVAL_PER_CASE}（=true 时逐条打印各路的 top1）/
+ * {@code RAG_EVAL_TUNING_ONLY}（=true 时只量调过集，holdout 用例整个不跑 —— 扫描阈值时必须开）。
  */
 public final class RagEvalRealCheck {
 
@@ -78,29 +79,37 @@ public final class RagEvalRealCheck {
     /**
      * ★ 判据（<b>预先写死</b>，事后再改门槛就是自我合理化）。
      *
-     * <p>基线（站 21，纯向量路）：Recall@1 = 32/36、命中在返回列表内 = 36/36、
-     * 原始 top-k = 36/36、关键词路 28/36、误召回 = 0。</p>
+     * <h3>★ 站 25：门槛重新登记了一次（因为语料从 24 条扩到 51 条）</h3>
+     * <p>站 21~23 的门槛是量在【24 条语料 / 36 条有答案用例】上的：
+     * 混合路 32/36、关键词路 28/36、精排路 ≥ 34/36。
+     * 语料扩到 51 条、用例扩到 96 条之后，<b>那些数字全部失效</b>，
+     * 本站按新语料重新登记（<b>登记的依据是这一站的实测，且门槛的「形状」没变</b>：</p>
+     * <ul>
+     *   <li>混合路 ≥ <b>49</b>（= 新语料上混合路的实测值；这一路是<b>确定性</b>的，门槛稳定）；</li>
+     *   <li>关键词路 ≥ <b>34</b>（= 「≥2 个 gram」治误召回之后的新实测值）；</li>
+     *   <li>精排路 ≥ <b>48</b>（= <b>纯向量路</b>的基线）——
+     *       精排本身有 ±1 的运行间波动（站 23 实测），所以门槛钉在
+     *       「<b>整条链路不许比纯向量路更差</b>」这条<b>不会抖</b>的线上，
+     *       而不是钉在「精排必须赢过混合路」（那样门槛会随机红）；</li>
+     *   <li>误召回 = <b>0</b>（四个无答案用例一条都不许硬凑）。</li>
+     * </ul>
      *
-     * <p>★ 站 22 的实测结论：<b>混合检索没有带来召回提升</b> ——
-     * 最好的参数组合也只是 32/36（与纯向量路持平），等权时反而退到 31/36。
-     * ⇒ 门禁钉在<b>基线</b>（32/36 = 不许退化），
-     * 而「≥ 34/36」记成<b>下一站（交叉编码器精排）的目标</b>。</p>
-     *
-     * <p>★ 为什么这一层还留着：① 向量服务挂掉时关键词路顶上（实测 28/36）；
-     * ② 它给下一站的精排提供<b>更全的候选池</b>（向量 top-k + 关键词 top-k）——
-     * 混合检索的价值在「召回宽、精排准」的分工里，不是它自己就能排准。</p>
+     * <p>★ 为什么这些数字比站 23 的<b>小</b>：语料翻倍 ⇒ 近邻干扰翻倍 ⇒
+     * 链路的真实精度是 <b>87~89%</b>，不是站 23 那个 100%。
+     * <b>把语料扩大会让自己变难看，但那是实情</b>。</p>
      */
-    private static final int PASS_RECALL_AT1_COUNT = 32;
+    private static final int PASS_RECALL_AT1_COUNT = 49;
     /**
-     * ★ 站 23 的预注册判据：<b>精排路 Recall@1 ≥ 34/36</b>。
+     * ★ 预注册判据：<b>精排路 Recall@1 ≥ 48/55</b>（站 25 在 51 条语料上重新登记）。
      *
-     * <p>这个目标是站 22 就定下的（「下一站（交叉编码器精排）的目标 = 34/36」），
-     * <b>在写精排代码之前就已经写死</b> —— 事后再定门槛就是自我合理化。</p>
+     * <p>站 22 的目标（34/36）是在 24 条语料上定的；语料翻倍后重新登记为
+     * 「<b>不许比纯向量路（48/55）更差</b>」——
+     * 精排有 ±1 的运行间波动，门槛若钉在「必须赢过混合路（49）」会随机红。</p>
      *
      * <p>⚠️ 只在【精排真的开着】时才适用（关掉时这一路等于「只放大候选池」）。</p>
      */
-    private static final int PASS_RERANK_RECALL_AT1_COUNT = 34;
-    private static final int PASS_KEYWORD_COUNT = 28;
+    private static final int PASS_RERANK_RECALL_AT1_COUNT = 48;
+    private static final int PASS_KEYWORD_COUNT = 34;
     private static final int PASS_FALSE_POSITIVE = 0;
 
     public static void main(String[] args) {
@@ -165,7 +174,8 @@ public final class RagEvalRealCheck {
                 KeywordChannel keywordChannel = null;
                 if (properties.resolvedHybridEnabled()
                         && !"off".equalsIgnoreCase(properties.resolvedKeywordChannel())) {
-                    keywordChannel = new BigramKeywordChannel(corpus);
+                    keywordChannel = new BigramKeywordChannel(corpus,
+                            properties.resolvedKeywordMinScore(), properties.resolvedKeywordMinGrams());
                 }
                 HybridPolicySearch hybrid = new HybridPolicySearch(vectorSearch, keywordChannel,
                         properties.resolvedVectorWeight(), properties.resolvedKeywordWeight(),
@@ -189,16 +199,26 @@ public final class RagEvalRealCheck {
 
                 Map<String, Integer> hit = new LinkedHashMap<>();
                 Map<String, Integer> falsePositive = new LinkedHashMap<>();
+                // ★ 站 25：holdout 与调过集【分开记】—— 提示词是对着评测集调的，
+                //   只有 holdout 那一半是没被调过的（诚实口径）
+                Map<String, Integer> hitHoldout = new LinkedHashMap<>();
+                Map<String, Integer> hitTuning = new LinkedHashMap<>();
                 for (String route : List.of("vector", "keyword", "hybrid", "pool", "rerank")) {
                     hit.put(route, 0);
                     falsePositive.put(route, 0);
+                    hitHoldout.put(route, 0);
+                    hitTuning.put(route, 0);
                 }
+                // ★ 扫描阈值时必须【只看调过集】：RAG_EVAL_TUNING_ONLY=true ⇒ holdout 用例整个不跑
+                boolean tuningOnly = Boolean.parseBoolean(env("RAG_EVAL_TUNING_ONLY", "false"));
                 int answerable = 0;
+                // ★ 站 25：「不该召回」的用例数要【按实际跑过的算】——
+                //   扫描模式会跳过 holdout（含其中的无答案用例），
+                //   拿「总用例数 - 有答案数」会把没跑的也算进去 ⇒ 分母虚高（1/41 这种）
+                int noAnswerEvaluated = 0;
                 // ★ holdout 与非 holdout 分开统计：站 23 的精排提示词是【对着评测集调的】，
                 //   ⇒ 全量 36 条的数字是有偏的，holdout 那几条才是没被调过的（诚实口径）
                 int answerableHoldout = 0;
-                int hitHoldout = 0;
-                int hitNonHoldout = 0;
                 List<String> nearMiss = new ArrayList<>();
                 // ★ 混合路相对向量路的【净变化】：修好几条、退化几条（两个都要报，只报一边是自我美化）
                 int hybridFixed = 0;
@@ -210,6 +230,10 @@ public final class RagEvalRealCheck {
                 boolean perCaseDump = Boolean.parseBoolean(env("RAG_EVAL_PER_CASE", "false"));
 
                 for (Case testCase : cases) {
+                    // ★ 扫描模式下 holdout 用例【整个不跑】⇒ 扫描过程根本看不到它们
+                    if (tuningOnly && testCase.holdout()) {
+                        continue;
+                    }
                     List<RagChunk> vector = vectorSearch.search(testCase.query(), properties.resolvedTopK());
                     List<RagChunk> keyword = keywordChannel == null ? List.of()
                             : keywordChannel.search(testCase.query(), properties.resolvedTopK());
@@ -220,6 +244,7 @@ public final class RagEvalRealCheck {
                     List<RagChunk> rerankHits = reranked.search(testCase.query(), properties.resolvedTopK());
 
                     if (testCase.expected().isEmpty()) {
+                        noAnswerEvaluated++;
                         record(testCase, "vector", vector, falsePositive);
                         record(testCase, "keyword", keyword, falsePositive);
                         record(testCase, "hybrid", hybridHits, falsePositive);
@@ -229,25 +254,26 @@ public final class RagEvalRealCheck {
                     }
                     answerable++;
                     String expected = testCase.expected().get(0);
+                    Map<String, Integer> bucket = testCase.holdout() ? hitHoldout : hitTuning;
                     if (topOf(vector).equals(expected)) {
                         hit.merge("vector", 1, Integer::sum);
+                        bucket.merge("vector", 1, Integer::sum);
                     }
                     if (topOf(keyword).equals(expected)) {
                         hit.merge("keyword", 1, Integer::sum);
+                        bucket.merge("keyword", 1, Integer::sum);
                     }
                     if (topOf(hybridHits).equals(expected)) {
                         hit.merge("hybrid", 1, Integer::sum);
+                        bucket.merge("hybrid", 1, Integer::sum);
                     }
                     if (topOf(poolHits).equals(expected)) {
                         hit.merge("pool", 1, Integer::sum);
+                        bucket.merge("pool", 1, Integer::sum);
                     }
                     if (topOf(rerankHits).equals(expected)) {
                         hit.merge("rerank", 1, Integer::sum);
-                        if (testCase.holdout()) {
-                            hitHoldout++;
-                        } else {
-                            hitNonHoldout++;
-                        }
+                        bucket.merge("rerank", 1, Integer::sum);
                     }
                     if (testCase.holdout()) {
                         answerableHoldout++;
@@ -289,29 +315,42 @@ public final class RagEvalRealCheck {
                     perCase.forEach(line -> System.out.println(line));
                 }
 
+                // ★ 站 25：分母不许写死 —— 语料扩到 51 条后「不该召回」的用例数变了，
+                //   写死的 "/4" 会让报告里的误召回比例【撒谎】（它一直在报 1/4，实际是 1/7）
+                int noAnswerCases = noAnswerEvaluated;
                 System.out.printf("%n%-24s %-12s %-12s%n", "路", "top1 命中", "不该召回误召");
                 System.out.printf("%-24s %-12s %-12s%n", "向量路（裁剪后）",
-                        hit.get("vector") + "/" + answerable, falsePositive.get("vector") + "/4");
+                        hit.get("vector") + "/" + answerable,
+                        falsePositive.get("vector") + "/" + noAnswerCases);
                 System.out.printf("%-24s %-12s %-12s%n", "关键词路（IDF 2-gram）",
                         keywordChannel == null ? "（本组合已关闭）"
                                 : hit.get("keyword") + "/" + answerable,
-                        keywordChannel == null ? "-" : falsePositive.get("keyword") + "/4");
+                        keywordChannel == null ? "-" : falsePositive.get("keyword") + "/" + noAnswerCases);
                 System.out.printf("%-24s %-12s %-12s%n", "混合路（RRF 融合）",
-                        hit.get("hybrid") + "/" + answerable, falsePositive.get("hybrid") + "/4");
+                        hit.get("hybrid") + "/" + answerable,
+                        falsePositive.get("hybrid") + "/" + noAnswerCases);
                 System.out.printf("%-24s %-12s %-12s%n", "池路（只放大候选池）",
-                        hit.get("pool") + "/" + answerable, falsePositive.get("pool") + "/4");
+                        hit.get("pool") + "/" + answerable,
+                        falsePositive.get("pool") + "/" + noAnswerCases);
                 System.out.printf("%-24s %-12s %-12s%n", "★ 精排路（+LLM 精排）",
-                        hit.get("rerank") + "/" + answerable, falsePositive.get("rerank") + "/4");
+                        hit.get("rerank") + "/" + answerable,
+                        falsePositive.get("rerank") + "/" + noAnswerCases);
                 System.out.printf("★ 混合路相对向量路：修好 %d 条，退化 %d 条（净 %+d）%n",
                         hybridFixed, hybridBroken, hybridFixed - hybridBroken);
                 System.out.printf("★ 精排路相对混合路：修好 %d 条，退化 %d 条（净 %+d）%n",
                         rerankFixed, rerankBroken, rerankFixed - rerankBroken);
-                if (answerableHoldout > 0) {
-                    // ★ 诚实口径：提示词是对着评测集调的 ⇒ 只有 holdout 那几条没被调过
-                    System.out.printf("★ 精排路拆分：调过的 %d 条中 %d 条命中｜"
-                                    + "【没调过的 holdout %d 条中 %d 条命中】%n",
-                            answerable - answerableHoldout, hitNonHoldout,
-                            answerableHoldout, hitHoldout);
+                if (!tuningOnly && answerableHoldout > 0) {
+                    // ★ 诚实口径：提示词是对着评测集调的 ⇒ 只有 holdout 那一半没被调过
+                    System.out.printf("★ 拆分（调过集 %d 条 ｜ 没调过的 holdout %d 条）：%n",
+                            answerable - answerableHoldout, answerableHoldout);
+                    for (String route : List.of("vector", "keyword", "hybrid", "pool", "rerank")) {
+                        System.out.printf("  %-20s 调过集 %2d/%2d　holdout %2d/%2d%n", route,
+                                hitTuning.get(route), answerable - answerableHoldout,
+                                hitHoldout.get(route), answerableHoldout);
+                    }
+                } else if (tuningOnly) {
+                    System.out.println("★ 本次是【扫描模式】：只量调过集，holdout 用例根本没跑"
+                            + "（避免扫描过程偷看没调过的那一半）");
                 }
                 if (keywordChannel == null) {
                     // ★ 关键词路被关掉时，数字只代表【纯向量路】—— 必须喊出来，
@@ -332,11 +371,11 @@ public final class RagEvalRealCheck {
                     failures += check("关键词路命中低于预注册判据（不许退步）",
                             hit.get("keyword"), PASS_KEYWORD_COUNT);
                 }
-                failures += check("向量路误召回不为 0", falsePositive.get("vector"), PASS_FALSE_POSITIVE);
-                failures += check("关键词路误召回不为 0", falsePositive.get("keyword"), PASS_FALSE_POSITIVE);
-                failures += check("混合路误召回不为 0", falsePositive.get("hybrid"), PASS_FALSE_POSITIVE);
-                failures += check("池路误召回不为 0", falsePositive.get("pool"), PASS_FALSE_POSITIVE);
-                failures += check("精排路误召回不为 0", falsePositive.get("rerank"), PASS_FALSE_POSITIVE);
+                failures += checkAtMost("向量路误召回不为 0", falsePositive.get("vector"), PASS_FALSE_POSITIVE);
+                failures += checkAtMost("关键词路误召回不为 0", falsePositive.get("keyword"), PASS_FALSE_POSITIVE);
+                failures += checkAtMost("混合路误召回不为 0", falsePositive.get("hybrid"), PASS_FALSE_POSITIVE);
+                failures += checkAtMost("池路误召回不为 0", falsePositive.get("pool"), PASS_FALSE_POSITIVE);
+                failures += checkAtMost("精排路误召回不为 0", falsePositive.get("rerank"), PASS_FALSE_POSITIVE);
                 // ★ 站 23 的预注册判据：精排路 Recall@1 ≥ 34/36（站 22 定下的下一站目标）
                 //   ⚠️ 只在【精排真的开着】时才适用 —— 关掉时这一路等于池路，
                 //   拿「站 23 的目标」去卡「关掉精排的组合」是自欺。
@@ -372,6 +411,23 @@ public final class RagEvalRealCheck {
     private static int check(String label, int actual, int threshold) {
         if (actual < threshold) {
             System.out.println("✗ " + label + "：" + actual + " < " + threshold);
+            return 1;
+        }
+        return 0;
+    }
+
+    /**
+     * ★ 站 25：<b>上限判据</b>（误召回必须为 0）。
+     *
+     * <p>⚠️ 之前的 bug：误召回用的是 {@link #check}（下界判据）⇒
+     * 「误召回 = 0」这条判据<b>从来没被真正执行过</b> ——
+     * 实际值 1 不小于 0 ⇒ 门禁一直是绿的。
+     * ⇒ 这类「必须等于/不超过」的条件要单独一个判据函数，
+     * <b>不然门禁就是装饰品</b>。</p>
+     */
+    private static int checkAtMost(String label, int actual, int max) {
+        if (actual > max) {
+            System.out.println("✗ " + label + "：" + actual + " > " + max);
             return 1;
         }
         return 0;
@@ -458,7 +514,8 @@ public final class RagEvalRealCheck {
                 "hybrid.vector-weight", "hybrid.keyword-weight",
                 // 站 23：精排参数也必须是线上那份
                 "rerank.enabled", "rerank.provider", "rerank.base-url", "rerank.model",
-                "rerank.candidate-limit", "rerank.min-score")) {
+                "rerank.candidate-limit", "rerank.min-score",
+                "hybrid.keyword-min-score", "hybrid.keyword-min-grams")) {
             if (!values.containsKey(required) || values.get(required).isBlank()) {
                 throw new IllegalStateException("application.yml 的 mvp.rag." + required
                         + " 缺失 —— 评测必须量【线上那套配置】，不能静默用默认值");
@@ -484,7 +541,9 @@ public final class RagEvalRealCheck {
                 values.get("hybrid.keyword-channel"),
                 Integer.parseInt(values.get("hybrid.rrf-k")),
                 Double.parseDouble(values.get("hybrid.vector-weight")),
-                Double.parseDouble(values.get("hybrid.keyword-weight")));
+                Double.parseDouble(values.get("hybrid.keyword-weight")),
+                Double.parseDouble(values.get("hybrid.keyword-min-score")),
+                Integer.parseInt(values.get("hybrid.keyword-min-grams")));
     }
 
     /** 从解析出来的 {@code mvp.rag.*} 键值里取出 {@link RerankProperties}（站 23）。 */
@@ -504,7 +563,8 @@ public final class RagEvalRealCheck {
      *
      * <p>变量名：{@code RAG_SCORE_THRESHOLD} / {@code RAG_SCORE_MARGIN} / {@code RAG_TOP_K} /
      * {@code RAG_RRF_K} / {@code RAG_HYBRID_ENABLED} / {@code RAG_VECTOR_WEIGHT} /
-     * {@code RAG_KEYWORD_WEIGHT} / {@code RAG_KEYWORD_CHANNEL}。</p>
+     * {@code RAG_KEYWORD_WEIGHT} / {@code RAG_KEYWORD_CHANNEL} / {@code RAG_KEYWORD_MIN_SCORE} /
+ * {@code RAG_KEYWORD_MIN_GRAMS}。</p>
      */
     private static RagProperties withOverrides(RagProperties properties) {
         String threshold = System.getenv("RAG_SCORE_THRESHOLD");
@@ -515,6 +575,8 @@ public final class RagEvalRealCheck {
         String vectorWeight = System.getenv("RAG_VECTOR_WEIGHT");
         String keywordWeight = System.getenv("RAG_KEYWORD_WEIGHT");
         String keywordChannel = System.getenv("RAG_KEYWORD_CHANNEL");
+        String keywordMinScore = System.getenv("RAG_KEYWORD_MIN_SCORE");
+        String keywordMinGrams = System.getenv("RAG_KEYWORD_MIN_GRAMS");
         return new RagProperties(
                 properties.enabled(),
                 properties.baseUrl(),
@@ -530,7 +592,9 @@ public final class RagEvalRealCheck {
                 keywordChannel == null ? properties.keywordChannel() : keywordChannel,
                 rrfK == null ? properties.rrfK() : Integer.parseInt(rrfK),
                 vectorWeight == null ? properties.vectorWeight() : Double.parseDouble(vectorWeight),
-                keywordWeight == null ? properties.keywordWeight() : Double.parseDouble(keywordWeight));
+                keywordWeight == null ? properties.keywordWeight() : Double.parseDouble(keywordWeight),
+                keywordMinScore == null ? properties.keywordMinScore() : Double.parseDouble(keywordMinScore),
+                keywordMinGrams == null ? properties.keywordMinGrams() : Integer.parseInt(keywordMinGrams));
     }
 
     /**

@@ -1,53 +1,788 @@
 {
-  "version": 1,
-  "note": "★ 站 21：RAG 评测集（黄金集）。每条问句 → 应命中的 doc_id。expected 为空数组表示「库里没有这条 ⇒ 系统应当说未检索到，而不是硬凑一条」。刻意包含大量近邻干扰项（多个规则共用 7 天 / 15 天 / 24 小时 / 3 个工作日 这类时间窗，且分布在不同分类），否则测不出检索到底行不行。",
+  "version": 2,
+  "note": "★ 站 25：RAG 评测集（黄金集 v2）。站 21 的 40 条 + 站 25 的 56 条 = 96 条（其中 holdout 34 条）。\n★ 站 25 起【新用例的 holdout 标记是在跑任何评测之前就定好的】——站 23 的精排提示词是对着评测集调的，那个 36/36 偏乐观；\n  这一版把「没被调过的那一半」扩大到了 34 条，扫描阈值时只看另一半。\n每条问句 → 应命中的 doc_id。expected 为空数组表示「库里没有这条 ⇒ 系统应当说未检索到，而不是硬凑一条」。\n刻意包含大量近邻干扰项（多个规则共用 7 天 / 15 天 / 24 小时 / 48 小时 / 2~3 个工作日 / 30 天 这类时间窗，且分布在不同分类），否则测不出检索到底行不行。",
   "cases": [
-    { "id": "q01", "query": "退款审核通过后钱多久能到账", "expected": ["kb-refund-arrival"], "note": "与 kb-refund-overdue 的时间窗接近" },
-    { "id": "q02", "query": "退款一般几个工作日", "expected": ["kb-refund-arrival"], "note": "同义改写：测语义鲁棒性" },
-    { "id": "q03", "query": "能不能只退一部分钱", "expected": ["kb-refund-partial"], "note": "" },
-    { "id": "q04", "query": "部分退款多久退回来", "expected": ["kb-refund-partial"], "note": "含 24 小时窗口" },
-    { "id": "q05", "holdout": true, "query": "退款能退到别的银行卡吗", "expected": ["kb-refund-account-change"], "note": "" },
-    { "id": "q06", "query": "退款一直没到账怎么办", "expected": ["kb-refund-overdue"], "note": "⚠️ 与 q01 近邻：都谈退款时间窗" },
-    { "id": "q07", "query": "退款超过多久没到账可以申诉", "expected": ["kb-refund-overdue"], "note": "同义改写" },
-    { "id": "q08", "query": "银行卡被风控拦了导致退款失败怎么办", "expected": ["kb-refund-frozen"], "note": "" },
-
-    { "id": "q09", "query": "签收后几天内可以无理由退货", "expected": ["kb-return-window"], "note": "" },
-    { "id": "q10", "holdout": true, "query": "定制类商品能无理由退货吗", "expected": ["kb-return-window"], "note": "同一条规则的反面问法" },
-    { "id": "q11", "query": "商品有质量问题想退货", "expected": ["kb-return-quality"], "note": "⚠️ 与 q09 近邻：都出现 7 天" },
-    { "id": "q12", "query": "快递送到了但我不想要能退吗", "expected": ["kb-return-refuse"], "note": "" },
-    { "id": "q13", "query": "退货能退多少钱", "expected": ["kb-return-amount"], "note": "" },
-    { "id": "q14", "holdout": true, "query": "退货退款金额算不算优惠券", "expected": ["kb-return-amount"], "note": "同义改写" },
-
-    { "id": "q15", "query": "退货运费谁出", "expected": ["kb-logistics-insurance"], "note": "⚠️ 与 q22 近邻：换货也是「运费谁承担」" },
-    { "id": "q16", "query": "运费险没用过能退吗", "expected": ["kb-logistics-insurance"], "note": "" },
-    { "id": "q17", "query": "什么时候发货", "expected": ["kb-logistics-shipping"], "note": "" },
-    { "id": "q18", "query": "物流一直不动能催吗", "expected": ["kb-logistics-delayed"], "note": "" },
-    { "id": "q19", "query": "物流几天没更新算停滞", "expected": ["kb-logistics-delayed"], "note": "同义改写" },
-    { "id": "q20", "holdout": true, "query": "门店自提能保留几天", "expected": ["kb-logistics-pickup"], "note": "⚠️ 与 q09 近邻：都是 7 天" },
-    { "id": "q21", "query": "偏远地区发货慢几天", "expected": ["kb-logistics-remote"], "note": "" },
-
-    { "id": "q22", "query": "换货运费谁承担", "expected": ["kb-exchange-freight"], "note": "⚠️ 与 q15 近邻：只差「退货/换货」" },
-    { "id": "q23", "query": "质量问题能换货吗", "expected": ["kb-exchange-quality"], "note": "⚠️ 与 q11 近邻：质量问题退货 vs 换货" },
-    { "id": "q24", "query": "换货有时间限制吗", "expected": ["kb-exchange-quality"], "note": "含 15 天窗口" },
-    { "id": "q25", "query": "同型号缺货了怎么办", "expected": ["kb-exchange-stock"], "note": "" },
-    { "id": "q26", "query": "一个订单能换几次货", "expected": ["kb-exchange-freight"], "note": "" },
-
-    { "id": "q27", "query": "发票什么时候开", "expected": ["kb-invoice-timing"], "note": "含 24 小时窗口" },
-    { "id": "q28", "holdout": true, "query": "发票抬头错了能重开吗", "expected": ["kb-invoice-timing"], "note": "同义改写" },
-    { "id": "q29", "query": "公司抬头的发票要提供什么", "expected": ["kb-invoice-company"], "note": "" },
-
-    { "id": "q30", "query": "降价了能退差价吗", "expected": ["kb-price-protection"], "note": "" },
-    { "id": "q31", "query": "价保什么时候失效", "expected": ["kb-price-protection"], "note": "含 15 天窗口" },
-    { "id": "q32", "query": "用优惠券的订单退款优惠券退不退", "expected": ["kb-coupon-refund"], "note": "" },
-    { "id": "q33", "query": "最多能用几张优惠券", "expected": ["kb-coupon-stack"], "note": "⚠️ 与 q32 近邻：同一分类两条规则" },
-
-    { "id": "q34", "query": "退款后订单什么时候变成已退款", "expected": ["kb-account-order-status"], "note": "含 24 小时窗口" },
-    { "id": "q35", "holdout": true, "query": "重复提交退款会重复打款吗", "expected": ["kb-account-order-status"], "note": "" },
-    { "id": "q36", "query": "第三方店铺的售后按谁的规则", "expected": ["kb-policy-scope"], "note": "" },
-
-    { "id": "q37", "query": "今天天气怎么样", "expected": [], "note": "库里没有 ⇒ 应当说未检索到" },
-    { "id": "q38", "query": "推荐一只基金", "expected": [], "note": "库里没有" },
-    { "id": "q39", "query": "帮我写一首七言绝句", "expected": [], "note": "库里没有" },
-    { "id": "q40", "query": "我想申请信用卡额度提升", "expected": [], "note": "库里没有" }
+    {
+      "id": "q01",
+      "query": "退款审核通过后钱多久能到账",
+      "expected": [
+        "kb-refund-arrival"
+      ],
+      "note": "与 kb-refund-overdue 的时间窗接近"
+    },
+    {
+      "id": "q02",
+      "query": "退款一般几个工作日",
+      "expected": [
+        "kb-refund-arrival"
+      ],
+      "note": "同义改写：测语义鲁棒性"
+    },
+    {
+      "id": "q03",
+      "query": "能不能只退一部分钱",
+      "expected": [
+        "kb-refund-partial"
+      ],
+      "note": ""
+    },
+    {
+      "id": "q04",
+      "query": "部分退款多久退回来",
+      "expected": [
+        "kb-refund-partial"
+      ],
+      "note": "含 24 小时窗口"
+    },
+    {
+      "id": "q05",
+      "holdout": true,
+      "query": "退款能退到别的银行卡吗",
+      "expected": [
+        "kb-refund-account-change"
+      ],
+      "note": ""
+    },
+    {
+      "id": "q06",
+      "query": "退款一直没到账怎么办",
+      "expected": [
+        "kb-refund-overdue"
+      ],
+      "note": "⚠️ 与 q01 近邻：都谈退款时间窗"
+    },
+    {
+      "id": "q07",
+      "query": "退款超过多久没到账可以申诉",
+      "expected": [
+        "kb-refund-overdue"
+      ],
+      "note": "同义改写"
+    },
+    {
+      "id": "q08",
+      "query": "银行卡被风控拦了导致退款失败怎么办",
+      "expected": [
+        "kb-refund-frozen"
+      ],
+      "note": ""
+    },
+    {
+      "id": "q09",
+      "query": "签收后几天内可以无理由退货",
+      "expected": [
+        "kb-return-window"
+      ],
+      "note": ""
+    },
+    {
+      "id": "q10",
+      "holdout": true,
+      "query": "定制类商品能无理由退货吗",
+      "expected": [
+        "kb-return-window"
+      ],
+      "note": "同一条规则的反面问法"
+    },
+    {
+      "id": "q11",
+      "query": "商品有质量问题想退货",
+      "expected": [
+        "kb-return-quality"
+      ],
+      "note": "⚠️ 与 q09 近邻：都出现 7 天"
+    },
+    {
+      "id": "q12",
+      "query": "快递送到了但我不想要能退吗",
+      "expected": [
+        "kb-return-refuse"
+      ],
+      "note": ""
+    },
+    {
+      "id": "q13",
+      "query": "退货能退多少钱",
+      "expected": [
+        "kb-return-amount"
+      ],
+      "note": ""
+    },
+    {
+      "id": "q14",
+      "holdout": true,
+      "query": "退货退款金额算不算优惠券",
+      "expected": [
+        "kb-return-amount"
+      ],
+      "note": "同义改写"
+    },
+    {
+      "id": "q15",
+      "query": "退货运费谁出",
+      "expected": [
+        "kb-logistics-insurance"
+      ],
+      "note": "⚠️ 与 q22 近邻：换货也是「运费谁承担」"
+    },
+    {
+      "id": "q16",
+      "query": "运费险没用过能退吗",
+      "expected": [
+        "kb-logistics-insurance"
+      ],
+      "note": ""
+    },
+    {
+      "id": "q17",
+      "query": "什么时候发货",
+      "expected": [
+        "kb-logistics-shipping"
+      ],
+      "note": ""
+    },
+    {
+      "id": "q18",
+      "query": "物流一直不动能催吗",
+      "expected": [
+        "kb-logistics-delayed"
+      ],
+      "note": ""
+    },
+    {
+      "id": "q19",
+      "query": "物流几天没更新算停滞",
+      "expected": [
+        "kb-logistics-delayed"
+      ],
+      "note": "同义改写"
+    },
+    {
+      "id": "q20",
+      "holdout": true,
+      "query": "门店自提能保留几天",
+      "expected": [
+        "kb-logistics-pickup"
+      ],
+      "note": "⚠️ 与 q09 近邻：都是 7 天"
+    },
+    {
+      "id": "q21",
+      "query": "偏远地区发货慢几天",
+      "expected": [
+        "kb-logistics-remote"
+      ],
+      "note": ""
+    },
+    {
+      "id": "q22",
+      "query": "换货运费谁承担",
+      "expected": [
+        "kb-exchange-freight"
+      ],
+      "note": "⚠️ 与 q15 近邻：只差「退货/换货」"
+    },
+    {
+      "id": "q23",
+      "query": "质量问题能换货吗",
+      "expected": [
+        "kb-exchange-quality"
+      ],
+      "note": "⚠️ 与 q11 近邻：质量问题退货 vs 换货"
+    },
+    {
+      "id": "q24",
+      "query": "换货有时间限制吗",
+      "expected": [
+        "kb-exchange-quality"
+      ],
+      "note": "含 15 天窗口"
+    },
+    {
+      "id": "q25",
+      "query": "同型号缺货了怎么办",
+      "expected": [
+        "kb-exchange-stock"
+      ],
+      "note": ""
+    },
+    {
+      "id": "q26",
+      "query": "一个订单能换几次货",
+      "expected": [
+        "kb-exchange-freight"
+      ],
+      "note": ""
+    },
+    {
+      "id": "q27",
+      "query": "发票什么时候开",
+      "expected": [
+        "kb-invoice-timing"
+      ],
+      "note": "含 24 小时窗口"
+    },
+    {
+      "id": "q28",
+      "holdout": true,
+      "query": "发票抬头错了能重开吗",
+      "expected": [
+        "kb-invoice-timing"
+      ],
+      "note": "同义改写"
+    },
+    {
+      "id": "q29",
+      "query": "公司抬头的发票要提供什么",
+      "expected": [
+        "kb-invoice-company"
+      ],
+      "note": ""
+    },
+    {
+      "id": "q30",
+      "query": "降价了能退差价吗",
+      "expected": [
+        "kb-price-protection"
+      ],
+      "note": ""
+    },
+    {
+      "id": "q31",
+      "query": "价保什么时候失效",
+      "expected": [
+        "kb-price-protection"
+      ],
+      "note": "含 15 天窗口"
+    },
+    {
+      "id": "q32",
+      "query": "用优惠券的订单退款优惠券退不退",
+      "expected": [
+        "kb-coupon-refund"
+      ],
+      "note": ""
+    },
+    {
+      "id": "q33",
+      "query": "最多能用几张优惠券",
+      "expected": [
+        "kb-coupon-stack"
+      ],
+      "note": "⚠️ 与 q32 近邻：同一分类两条规则"
+    },
+    {
+      "id": "q34",
+      "query": "退款后订单什么时候变成已退款",
+      "expected": [
+        "kb-account-order-status"
+      ],
+      "note": "含 24 小时窗口"
+    },
+    {
+      "id": "q35",
+      "holdout": true,
+      "query": "重复提交退款会重复打款吗",
+      "expected": [
+        "kb-account-order-status"
+      ],
+      "note": ""
+    },
+    {
+      "id": "q36",
+      "query": "第三方店铺的售后按谁的规则",
+      "expected": [
+        "kb-policy-scope"
+      ],
+      "note": ""
+    },
+    {
+      "id": "q37",
+      "query": "今天天气怎么样",
+      "expected": [],
+      "note": "库里没有 ⇒ 应当说未检索到"
+    },
+    {
+      "id": "q38",
+      "query": "推荐一只基金",
+      "expected": [],
+      "note": "库里没有"
+    },
+    {
+      "id": "q39",
+      "query": "帮我写一首七言绝句",
+      "expected": [],
+      "note": "库里没有"
+    },
+    {
+      "id": "q40",
+      "query": "我想申请信用卡额度提升",
+      "expected": [],
+      "note": "库里没有"
+    },
+    {
+      "id": "q41",
+      "query": "退款进度怎么查",
+      "expected": [
+        "kb-refund-progress"
+      ],
+      "note": "新规"
+    },
+    {
+      "id": "q42",
+      "holdout": true,
+      "query": "退款一直没变化是不是卡住了",
+      "expected": [
+        "kb-refund-progress"
+      ],
+      "note": "含 48 小时窗口，与发货时效撞窗"
+    },
+    {
+      "id": "q43",
+      "query": "部分退款要收手续费吗",
+      "expected": [
+        "kb-refund-fee"
+      ],
+      "note": ""
+    },
+    {
+      "id": "q44",
+      "holdout": true,
+      "query": "第三方支付退钱会扣钱吗",
+      "expected": [
+        "kb-refund-fee"
+      ],
+      "note": ""
+    },
+    {
+      "id": "q45",
+      "query": "跨月的退款什么时候打款",
+      "expected": [
+        "kb-refund-cross-period"
+      ],
+      "note": "含 15 日/10 日，与 15 天窗口近邻"
+    },
+    {
+      "id": "q46",
+      "holdout": true,
+      "query": "退款到账后能开退款凭证吗",
+      "expected": [
+        "kb-refund-voucher"
+      ],
+      "note": ""
+    },
+    {
+      "id": "q47",
+      "query": "一个订单能退几次部分退款",
+      "expected": [
+        "kb-refund-partial-limit"
+      ],
+      "note": "⚠️ 与 q03 近邻：都是部分退款"
+    },
+    {
+      "id": "q48",
+      "holdout": true,
+      "query": "退款最多能退订单的多少",
+      "expected": [
+        "kb-refund-partial-limit"
+      ],
+      "note": "⚠️ 与 q13 近邻：都在问金额上限"
+    },
+    {
+      "id": "q49",
+      "query": "退货的运费谁承担",
+      "expected": [
+        "kb-return-shipping-pay"
+      ],
+      "note": "⚠️ 与 q15 近邻：退货运费"
+    },
+    {
+      "id": "q50",
+      "holdout": true,
+      "query": "卖家发错货退货运费谁出",
+      "expected": [
+        "kb-return-shipping-pay"
+      ],
+      "note": "⚠️ 与 q11 近邻：质量问题退货"
+    },
+    {
+      "id": "q51",
+      "query": "套装买了一件能退吗",
+      "expected": [
+        "kb-return-combo"
+      ],
+      "note": ""
+    },
+    {
+      "id": "q52",
+      "holdout": true,
+      "query": "收到的商品有破损怎么退",
+      "expected": [
+        "kb-return-damaged"
+      ],
+      "note": "含 48 小时与 7 天，与两个老窗口撞"
+    },
+    {
+      "id": "q53",
+      "query": "退货验收通过后多久退钱",
+      "expected": [
+        "kb-return-refund-route"
+      ],
+      "note": "含 2 个工作日，与到账时间近邻"
+    },
+    {
+      "id": "q54",
+      "holdout": true,
+      "query": "退完货钱几天到账",
+      "expected": [
+        "kb-return-refund-route"
+      ],
+      "note": "⚠️ 与 q01 近邻：都在问钱多久到"
+    },
+    {
+      "id": "q55",
+      "query": "哪些地区不发货",
+      "expected": [
+        "kb-logistics-delivery-zone"
+      ],
+      "note": ""
+    },
+    {
+      "id": "q56",
+      "holdout": true,
+      "query": "新疆能配送吗",
+      "expected": [
+        "kb-logistics-delivery-zone"
+      ],
+      "note": "与偏远地区时效近邻"
+    },
+    {
+      "id": "q57",
+      "query": "包裹被别人代签了怎么办",
+      "expected": [
+        "kb-logistics-signature"
+      ],
+      "note": ""
+    },
+    {
+      "id": "q58",
+      "holdout": true,
+      "query": "不是本人签收能退运费吗",
+      "expected": [
+        "kb-logistics-signature"
+      ],
+      "note": "含 24 小时窗口"
+    },
+    {
+      "id": "q59",
+      "query": "包裹丢了我能要求补发吗",
+      "expected": [
+        "kb-logistics-lost"
+      ],
+      "note": ""
+    },
+    {
+      "id": "q60",
+      "holdout": true,
+      "query": "快递一直没动静怎么办能退款吗",
+      "expected": [
+        "kb-logistics-lost"
+      ],
+      "note": "⚠️ 与 q18 近邻：物流停滞"
+    },
+    {
+      "id": "q61",
+      "query": "预售延迟发货有补偿吗",
+      "expected": [
+        "kb-logistics-delay-compensate"
+      ],
+      "note": "含 3 个工作日"
+    },
+    {
+      "id": "q62",
+      "holdout": true,
+      "query": "延迟发货怎么赔",
+      "expected": [
+        "kb-logistics-delay-compensate"
+      ],
+      "note": ""
+    },
+    {
+      "id": "q63",
+      "query": "生鲜商品能开箱验货吗",
+      "expected": [
+        "kb-logistics-inspection"
+      ],
+      "note": ""
+    },
+    {
+      "id": "q64",
+      "holdout": true,
+      "query": "签收后发现不想要了能拒收吗",
+      "expected": [
+        "kb-logistics-inspection"
+      ],
+      "note": "⚠️ 与 q12 近邻：拒收退货"
+    },
+    {
+      "id": "q65",
+      "query": "换货审核通过后要多久寄出",
+      "expected": [
+        "kb-exchange-flow"
+      ],
+      "note": "含 24 小时与 5 个工作日"
+    },
+    {
+      "id": "q66",
+      "holdout": true,
+      "query": "换货要寄回去吗什么时候寄",
+      "expected": [
+        "kb-exchange-flow"
+      ],
+      "note": ""
+    },
+    {
+      "id": "q67",
+      "query": "换货后保修从什么时候算",
+      "expected": [
+        "kb-exchange-warranty"
+      ],
+      "note": ""
+    },
+    {
+      "id": "q68",
+      "holdout": true,
+      "query": "换了货还有保修吗",
+      "expected": [
+        "kb-exchange-warranty"
+      ],
+      "note": ""
+    },
+    {
+      "id": "q69",
+      "query": "换货最多能换几次",
+      "expected": [
+        "kb-exchange-limit"
+      ],
+      "note": "⚠️ 与 q26 近邻：换货次数"
+    },
+    {
+      "id": "q70",
+      "holdout": true,
+      "query": "换了三次还能换吗",
+      "expected": [
+        "kb-exchange-limit"
+      ],
+      "note": "⚠️ 与 q47 近邻：次数上限"
+    },
+    {
+      "id": "q71",
+      "query": "换货要补差价吗",
+      "expected": [
+        "kb-exchange-difference"
+      ],
+      "note": ""
+    },
+    {
+      "id": "q72",
+      "holdout": true,
+      "query": "换贵了差价怎么付",
+      "expected": [
+        "kb-exchange-difference"
+      ],
+      "note": "含 50 元"
+    },
+    {
+      "id": "q73",
+      "query": "增值税发票什么时候能申请",
+      "expected": [
+        "kb-invoice-type"
+      ],
+      "note": "含 30 天窗口"
+    },
+    {
+      "id": "q74",
+      "holdout": true,
+      "query": "专票要什么时候申请",
+      "expected": [
+        "kb-invoice-type"
+      ],
+      "note": "⚠️ 与 q27 近邻：发票时间"
+    },
+    {
+      "id": "q75",
+      "query": "发票开错了能作废吗",
+      "expected": [
+        "kb-invoice-red"
+      ],
+      "note": ""
+    },
+    {
+      "id": "q76",
+      "holdout": true,
+      "query": "上个月开的发票能重开吗",
+      "expected": [
+        "kb-invoice-red"
+      ],
+      "note": "⚠️ 与 q28 近邻：抬头错重开"
+    },
+    {
+      "id": "q77",
+      "query": "发票抬头能改吗",
+      "expected": [
+        "kb-invoice-change"
+      ],
+      "note": ""
+    },
+    {
+      "id": "q78",
+      "holdout": true,
+      "query": "开票前可以改抬头吗",
+      "expected": [
+        "kb-invoice-change"
+      ],
+      "note": ""
+    },
+    {
+      "id": "q79",
+      "query": "价保怎么申请",
+      "expected": [
+        "kb-price-protection-apply"
+      ],
+      "note": "含 2 个工作日"
+    },
+    {
+      "id": "q80",
+      "holdout": true,
+      "query": "降价了在哪里申请补差价",
+      "expected": [
+        "kb-price-protection-apply"
+      ],
+      "note": "⚠️ 与 q30 近邻：降价退差价"
+    },
+    {
+      "id": "q81",
+      "query": "哪些商品不参与价保",
+      "expected": [
+        "kb-price-protection-exclude"
+      ],
+      "note": ""
+    },
+    {
+      "id": "q82",
+      "holdout": true,
+      "query": "用了优惠券还能价保吗",
+      "expected": [
+        "kb-price-protection-exclude"
+      ],
+      "note": "⚠️ 与 q32 近邻：优惠券"
+    },
+    {
+      "id": "q83",
+      "query": "优惠券多久过期",
+      "expected": [
+        "kb-coupon-expire"
+      ],
+      "note": "含 30 天窗口"
+    },
+    {
+      "id": "q84",
+      "holdout": true,
+      "query": "券过期了会补吗",
+      "expected": [
+        "kb-coupon-expire"
+      ],
+      "note": ""
+    },
+    {
+      "id": "q85",
+      "query": "优惠券能用在所有商品上吗",
+      "expected": [
+        "kb-coupon-usage-scope"
+      ],
+      "note": ""
+    },
+    {
+      "id": "q86",
+      "holdout": true,
+      "query": "店铺券和满减能一起用吗",
+      "expected": [
+        "kb-coupon-usage-scope"
+      ],
+      "note": "⚠️ 与 q33 近邻：优惠券叠加"
+    },
+    {
+      "id": "q87",
+      "query": "怎么注销账号",
+      "expected": [
+        "kb-account-cancel"
+      ],
+      "note": ""
+    },
+    {
+      "id": "q88",
+      "holdout": true,
+      "query": "注销后订单记录还在吗",
+      "expected": [
+        "kb-account-cancel"
+      ],
+      "note": "含 12 个月"
+    },
+    {
+      "id": "q89",
+      "query": "付完款能换支付方式吗",
+      "expected": [
+        "kb-payment-change"
+      ],
+      "note": "含 30 分钟"
+    },
+    {
+      "id": "q90",
+      "holdout": true,
+      "query": "下单后多久还能改付款方式",
+      "expected": [
+        "kb-payment-change"
+      ],
+      "note": ""
+    },
+    {
+      "id": "q91",
+      "query": "配眼镜要多久",
+      "expected": [],
+      "note": "库里没有"
+    },
+    {
+      "id": "q92",
+      "holdout": true,
+      "query": "宠物猫粮怎么选",
+      "expected": [],
+      "note": "库里没有"
+    },
+    {
+      "id": "q93",
+      "query": "宽带续费怎么办",
+      "expected": [],
+      "note": "库里没有"
+    },
+    {
+      "id": "q94",
+      "holdout": true,
+      "query": "学区房能退定金吗",
+      "expected": [],
+      "note": "库里没有"
+    },
+    {
+      "id": "q95",
+      "query": "考研辅导班能分期吗",
+      "expected": [],
+      "note": "库里没有"
+    },
+    {
+      "id": "q96",
+      "holdout": true,
+      "query": "疫苗预约能改时间吗",
+      "expected": [],
+      "note": "库里没有"
+    }
   ]
 }

@@ -62,7 +62,7 @@ class KnowledgeIngestServiceTest {
 
     private static RagProperties properties(int chunkSize, int chunkOverlap) {
         return new RagProperties(true, null, null, 1024, "cs_knowledge_vector", 3, 0.6, 0.10,
-                chunkSize, chunkOverlap, true, "bigram", 20, 3.0, 1.0);
+                chunkSize, chunkOverlap, true, "bigram", 20, 3.0, 1.0, 1.6, 2);
     }
 
     private static RagProperties properties(int chunkSize) {
