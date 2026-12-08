@@ -504,6 +504,37 @@ Spring 不再自动选（4.3 之后只有「恰好一个构造器」才自动注
 
 **测试**：后端 124 → **129 条**（ChatSessionServiceTest 13 条）、前端 32 → **38 条** 全绿。
 
+### 阶段 B5 / B6 / B8 —— 已完成（2026-12-08）
+
+| # | 事项 | 状态 | 说明 |
+|---|---|---|---|
+| B5 | 会话摘要 | ✅ | 压缩留痕表 `cs_agent_context_compaction` 的**最新一条 summary 就是会话摘要**（本项目没单建摘要表）；接口 `GET /api/conversations/{id}/summary` |
+| B6 | 上下文压缩 | ✅ | 自写 core `MiddlewareBase`（`ContextCompactionMiddleware`，order 110），**不换 HarnessAgent** —— 装配层零改动。参照 ragent 的 `AgentContextCompactionMiddleware` 做法 |
+| B8 | 刷新可恢复 | ✅ | 当前会话号按用户分键持久化（`mvp.currentSession.<userId>`），刷新后自动拉回历史 |
+
+**B6 的关键设计（都是踩出来的）**：
+
+1. **默认关闭**（`mvp.memory.compaction-enabled=false`）：压缩要调模型（花钱 + 延迟），
+   短对话不需要 ⇒ 不打开时行为与改造前完全一致。
+2. **摘要落库前必须脱敏**：压缩的是历史消息，里面可能有手机号 ⇒ 复用
+   `RedactionMiddleware.mask`（同一个纯函数，不另写一套规则）。
+3. **压缩后必须真的变小**：压掉的原文很短时，摘要反而更长 ⇒ **放弃压缩**
+   （不改状态、不留痕、不调模型）。这条是单测打红后补的守卫。
+4. **压缩失败要能退回**：摘要失败 ⇒ 退化为「按条截断」（不调模型），而不是让整轮对话失败。
+5. **挂在治理装配器上**：它是 `MiddlewareBase` Bean ⇒ `MvpGovernanceAssembler.applyTo`
+   自动收集并挂上（那个装配器收集容器里所有 `MiddlewareBase` Bean）⇒ 不会漏挂。
+
+**实测（真机 + 浏览器）**：
+
+```
+压缩：上下文 821 → 557 字符，摘要保住了订单号；留痕落库（generation=1，material_msg_count=3）
+摘要接口：GET /api/conversations/{id}/summary → code=0，返回最新摘要
+B8：刷新后回到同一会话 u-4e93b583849946bf-ddd23708，消息数 2，历史正确拉回
+顺带验证了阶段 A 的隔离：a11demo 查 a11_alice 的订单 → 「订单不存在」（真实 UI 表现）
+```
+
+**测试**：后端 129 → **134 条**（压缩 5 条）、前端 38 → **40 条** 全绿。
+
 ### 阶段 C —— 工具治理与可观测
 
 | # | 事项 | 改动点 | 验收标准 | 优先级 |

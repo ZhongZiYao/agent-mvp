@@ -2,17 +2,24 @@ package com.example.mvp.config;
 
 import com.example.mvp.concurrency.SessionLock;
 import com.example.mvp.concurrency.UserConcurrencyGate;
+import com.example.mvp.agent.ContextCompactionMiddleware;
+import com.example.mvp.dao.mapper.ChatCompactionMapper;
 import com.example.mvp.dao.mapper.ChatMessageMapper;
 import com.example.mvp.dao.mapper.ChatSessionMapper;
+import com.example.mvp.service.chatlog.ChatCompactionStore;
 import com.example.mvp.service.chatlog.ChatMessageStore;
 import com.example.mvp.service.chatlog.ChatSessionStore;
+import com.example.mvp.service.chatlog.InMemoryChatCompactionStore;
 import com.example.mvp.service.chatlog.InMemoryChatMessageStore;
 import com.example.mvp.service.chatlog.InMemoryChatSessionStore;
+import com.example.mvp.service.chatlog.MybatisChatCompactionStore;
 import com.example.mvp.service.chatlog.MybatisChatMessageStore;
 import com.example.mvp.service.chatlog.MybatisChatSessionStore;
+import io.agentscope.core.model.Model;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -87,6 +94,44 @@ public class ChatConfig {
         }
         log.info("[session] store=memory（进程内，重启不保留）");
         return new InMemoryChatSessionStore();
+    }
+
+    /**
+     * ★ 站 11 阶段 B6：压缩留痕存储 —— 与会话存储同一套选型口径。
+     */
+    @Bean
+    public ChatCompactionStore chatCompactionStore(ChatProperties properties,
+                                                   ObjectProvider<ChatCompactionMapper> mapperProvider) {
+        String mode = properties.resolvedStore();
+        if ("jdbc".equalsIgnoreCase(mode)) {
+            ChatCompactionMapper mapper = mapperProvider.getIfAvailable();
+            if (mapper == null) {
+                throw new IllegalStateException(
+                        "mvp.chat-log.store=jdbc 需要数据源：请同时设置 mvp.datasource.enabled=true");
+            }
+            return new MybatisChatCompactionStore(mapper);
+        }
+        return new InMemoryChatCompactionStore();
+    }
+
+    /**
+     * ★ 站 11 阶段 B6：上下文压缩中间件。
+     *
+     * <p><b>它是一个 {@code MiddlewareBase} Bean ⇒ 治理装配器会自动把它挂进
+     * {@code MvpGovernanceAssembler.applyTo}</b>（那个装配器收集容器里所有
+     * {@code MiddlewareBase} Bean）—— 不用改工厂，也就不会漏挂。</p>
+     *
+     * <p><b>默认不注册</b>（{@code mvp.memory.compaction.enabled=false}）：
+     * 压缩要调模型（花钱 + 延迟），短对话不需要。</p>
+     */
+    @Bean
+    @ConditionalOnProperty(name = "mvp.memory.compaction.enabled", havingValue = "true")
+    public ContextCompactionMiddleware contextCompactionMiddleware(Model model,
+                                                                   ChatCompactionStore store,
+                                                                   MemoryProperties properties) {
+        log.info("[compaction] 上下文压缩已启用（阈值 {} 字符，保留最近 {} 条）",
+                properties.resolvedCompactionTriggerChars(), properties.resolvedCompactionKeepMessages());
+        return new ContextCompactionMiddleware(model, store, properties);
     }
 
     /**
