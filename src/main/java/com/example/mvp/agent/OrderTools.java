@@ -3,6 +3,7 @@ package com.example.mvp.agent;
 import com.example.mvp.dao.entity.OrderPO;
 import com.example.mvp.exception.AbstractException;
 import com.example.mvp.service.OrderService;
+import io.agentscope.core.agent.RuntimeContext;
 import io.agentscope.core.tool.Tool;
 import io.agentscope.core.tool.ToolParam;
 
@@ -33,6 +34,21 @@ import io.agentscope.core.tool.ToolParam;
  *       假数据时代「按末位猜」是可以接受的（那本来就是 demo），
  *       <b>接了真表之后再编就是数据造假</b>。</li>
  * </ol>
+ *
+ * <h3>★ 站 11：身份从 {@code RuntimeContext} 来，不从参数来</h3>
+ * <p>改造前工具签名里<b>只有订单号</b>，于是「查谁的订单」这个问题根本没有答案：
+ * 任何登录用户报出别人的订单号都能查到别人的订单。</p>
+ *
+ * <p>现在签名多一个 {@link RuntimeContext}（框架在执行工具时注入，
+ * 与 {@code agent.call(msg, contextFor(userId, sessionId))} 是同一个对象），
+ * 工具从里面取 {@code userId} 并交给 {@link OrderService} 做数据范围过滤。</p>
+ *
+ * <p><b>⚠️ 两条纪律</b>：</p>
+ * <ul>
+ *   <li><b>身份绝不能从模型给的参数里来</b> —— 模型是被用户话术影响的，
+ *       让它填 userId 等于让用户自己填；</li>
+ *   <li><b>拿不到身份就拒绝查询</b>（fail-closed），绝不退化成「不带范围的全表查」。</li>
+ * </ul>
  */
 public class OrderTools {
 
@@ -52,13 +68,15 @@ public class OrderTools {
      * 查询订单状态。
      *
      * @param orderId 订单号
+     * @param context 运行时上下文（框架注入）—— <b>userId 只能从这里取</b>
      * @return 订单状态描述
      */
     @Tool(
             name = "query_order_status",
             description = "根据订单号查询订单的当前状态（待付款/已付款/已发货/已完成/已退款）")
     public String queryOrderStatus(
-            @ToolParam(name = "orderId", description = "订单号，形如 SO202611250001") String orderId) {
+            @ToolParam(name = "orderId", description = "订单号，形如 SO202611250001") String orderId,
+            RuntimeContext context) {
 
         if (orderId == null || orderId.isBlank()) {
             return "订单号为空，无法查询";
@@ -71,8 +89,15 @@ public class OrderTools {
                     + "请提示用户稍后再试，或转人工处理。";
         }
 
+        // ★ 站 11：身份只能来自 RuntimeContext；拿不到就拒绝（fail-closed）
+        String userId = context == null ? null : context.getUserId();
+        if (userId == null || userId.isBlank()) {
+            return "无法确认当前用户身份，暂不能查询订单。请提示用户重新登录后再试。";
+        }
+
         try {
-            OrderPO order = orderService.queryByOrderNo(orderId);
+            // ★ 数据范围在 Service 里：按 (orderNo, userId) 一起过滤
+            OrderPO order = orderService.queryByOrderNo(orderId, userId);
             StringBuilder sb = new StringBuilder();
             sb.append("订单 ").append(order.getOrderNo())
                     .append(" 当前状态：").append(orderService.describeStatus(order));
@@ -89,8 +114,9 @@ public class OrderTools {
             //    在这里脱敏会与中间件脱敏叠加，且审计留痕会记下未脱敏的原文。
             return sb.toString();
         } catch (AbstractException e) {
-            // 业务异常（订单不存在 / 数据库不可用）—— 把 message 带回给模型，
+            // 业务异常（订单不存在 / 不属于该用户 / 数据库不可用）—— 把 message 带回给模型，
             // 让它能对用户说人话，而不是抛栈。
+            // ⚠️ 「订单不存在」已经涵盖了「存在但不是你的」—— 不泄露订单是否存在。
             return "查询失败：" + e.getMessage();
         }
     }

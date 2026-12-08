@@ -383,6 +383,39 @@ String tenantNote = String.format(
 | A6 | 会话号由服务端生成 | 后端生成 `${userId}-${uuid}`（或雪花）；前端不再自造 `web-xxxx` | 真机：抓包看请求体里的 sessionId 以 `u-` 开头 | A4 | P1 |
 | A7 | 身份上下文收敛 | 抽 `IdentityContext`（userId，tenantId 预留位）；同步/SSE/工具三条路共用 | 读码检查：不再出现两份 `resolveSessionId` | A4 | P1 |
 
+### 阶段 A —— 已完成（2026-12-08，含真机验收）
+
+| # | 事项 | 状态 | 实测证据 |
+|---|---|---|---|
+| A1 | 工具注入 `RuntimeContext` | ✅ | `OrderTools.queryOrderStatus(orderId, RuntimeContext)`；真机：alice 查自己订单拿到真实状态 ⇒ 框架确实注入了上下文（拿不到会返回「无法确认当前用户身份」） |
+| A2 | 查询按 `user_id` 过滤 | ✅ | `OrderService.queryByOrderNo(orderNo, userId)`；真机：alice 查 bob 的订单 → 「订单不存在」（不区分「无权」与「不存在」） |
+| A3 | 每个用户有自己的订单 | ✅ | 注册时播种 5 条归属该用户的演示订单（`OrderDemoSeeder`）；真机：两个账号各 5 条，订单号互不冲突 |
+| A4 | 写路径归属校验 | ✅ | `ChatSessionService.resolveWritableSession`；真机：alice 往 bob 的会话写（同步 + SSE 两条出口）→ `code=10002 无权访问该会话`，且 bob 会话的消息数不变（2 条） |
+| A5 | `ownsSession` 精确化 | ✅ | SPI 新增 `existsUserMessage`，数据库侧一次 COUNT；单测：自己的消息在第 206 条之前仍判定为拥有 |
+| A6 | 会话号由服务端生成 | ✅ | 真机返回 `u-d3a2d9587a944337-dda6082a`（带用户前缀） |
+| A7 | 两条出口共用一份解析 | ✅ | 两个 Controller 的私有 `resolveSessionId` 都删掉，统一调 Service |
+
+**阶段 A 的真机验收（全部通过）**：
+
+```
+② alice 查自己的订单  SO2026120894433701 → 「已发货，商品为机械键盘（128.00 元），物流单号 SF1234567890」
+③ alice 查 bob 的订单 SO20261208CB435201 → 「订单不存在」（看不出「存在但不属于你」）
+④ alice 查 init 种子单 SO202611250001（user_id='demo'）→ 「订单不存在」
+⑤ alice 往 bob 的会话写（同步）→ 200 code=10002 无权访问该会话
+⑥ 同上走 SSE           → 推 error 帧 + 日志 code=10002
+⑦ 落库：alice 的 3 个会话各 2 条消息、user_id 全是她；bob 的会话仍是 2 条
+```
+
+**顺带加了一道门禁**：`ConstructorInjectionGuardTest` —— 扫编译产物里的 Spring 组件，
+「多个构造器且没有恰好一个 `@Autowired`」即失败。
+这条门禁是被一次**启动失败**换来的：给 `OrderService` 加了包级测试构造后它有了两个构造器，
+Spring 不再自动选（4.3 之后只有「恰好一个构造器」才自动注入）⇒
+`Failed to instantiate [OrderService]: No default constructor found`；
+**单元测试全绿、编译也过，只有真机启动才炸**。变异验证：摘掉 `@Autowired` 后门禁精确报出
+`OrderService（构造器 2 个，@Autowired 0 个）`。
+
+**测试**：后端 124 条（106 + 新增 18）全绿。
+
 ### 阶段 B —— 会话模型 + 记忆分层 + 上下文压缩
 
 | # | 事项 | 改动点 | 验收标准 | 依赖 | 优先级 |

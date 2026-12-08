@@ -72,6 +72,17 @@ public class MybatisChatMessageStore implements ChatMessageStore {
     }
 
     @Override
+    public boolean existsUserMessage(String sessionId, String userId) {
+        if (sessionId == null || userId == null) {
+            return false;
+        }
+        // ★ 精确判定：数据库里一次 COUNT，不再翻页找
+        return mapper.selectCount(new LambdaQueryWrapper<ChatMessageDO>()
+                .eq(ChatMessageDO::getSessionId, sessionId)
+                .eq(ChatMessageDO::getUserId, userId)) > 0;
+    }
+
+    @Override
     public long countBySession(String sessionId) {
         return mapper.selectCount(new LambdaQueryWrapper<ChatMessageDO>()
                 .eq(ChatMessageDO::getSessionId, sessionId));
