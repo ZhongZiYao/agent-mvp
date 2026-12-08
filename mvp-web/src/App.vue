@@ -367,10 +367,6 @@ async function onLogout(): Promise<void> {
           <dd>{{ (assembly.middlewares as string[] | undefined)?.length ?? 0 }} 个</dd>
         </dl>
         <p v-else class="panel-loading">加载中…</p>
-        <p class="right-foot">
-          端点 <code class="mono">GET /api/assembly</code> ·
-          <a href="/api/assembly" target="_blank" rel="noreferrer">原始 JSON</a>
-        </p>
       </section>
     </aside>
   </div>
@@ -708,6 +704,17 @@ async function onLogout(): Promise<void> {
   background: var(--c-surface-2);
   border-left: 1px solid var(--c-border);
   overflow-y: auto;
+  transition: width 220ms var(--ease), flex-basis 220ms var(--ease);
+}
+
+/* ★ 宽屏下的「收起」：宽度归零。
+   ⚠️ 之前只写了窄屏的 transform 规则 ⇒ 宽屏（常驻一栏）点 × 只是去掉 open 类，
+      视觉上毫无变化 —— 这就是「无法收起」的原因。 */
+.right-panel:not(.open) {
+  width: 0;
+  flex: 0 0 0;
+  overflow: hidden;
+  border-left: none;
 }
 
 .right-head {
@@ -727,16 +734,6 @@ async function onLogout(): Promise<void> {
 
 .right-panel .panel-title {
   margin: 0 0 10px;
-}
-
-.right-foot {
-  margin: 12px 0 0;
-  font-size: 11px;
-  color: var(--c-text-faint);
-}
-
-.right-foot code {
-  font-size: 11px;
 }
 
 /* ── 主区 ────────────────────────────────────────────────────────── */
@@ -824,6 +821,15 @@ async function onLogout(): Promise<void> {
 
   .right-panel.open {
     transform: translateX(0);
+  }
+
+  /* 抽屉模式下宽度由 transform 控制 ⇒ 还原上面「:not(.open) 宽度归零」的规则，
+     否则收起的抽屉会直接消失（而不是滑出去）。 */
+  .right-panel:not(.open) {
+    width: min(86vw, 320px);
+    flex: 0 0 auto;
+    overflow-y: auto;
+    border-left: 1px solid var(--c-border);
   }
 
   .right-scrim {
