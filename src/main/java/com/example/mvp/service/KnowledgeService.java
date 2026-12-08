@@ -40,27 +40,49 @@ public class KnowledgeService {
          * @param limit    最多返回几条（1~5）
          */
         List<KnowledgePO> search(String keyword, String category, int limit);
+
+        /**
+         * ★ 站 19：列出全部政策片段 —— <b>向量入库时要用</b>（把整份语料灌进索引）。
+         *
+         * <p>做成 default 方法：站 11 那些 lambda 构造的测试实现不用跟着改
+         * （与 {@code OrderService.OrderQuery#list} 同一个套路）。</p>
+         */
+        default List<KnowledgePO> list() {
+            return List.of();
+        }
     }
 
     private final KnowledgeQuery query;
 
     @Autowired
     public KnowledgeService(KnowledgeMapper mapper) {
-        this((keyword, category, limit) -> {
-            if (mapper == null) {
-                throw new ServiceException(ErrorCode.INTERNAL_ERROR, "知识库服务不可用（数据库未配置）");
+        this(new KnowledgeQuery() {
+            @Override
+            public List<KnowledgePO> search(String keyword, String category, int limit) {
+                if (mapper == null) {
+                    throw new ServiceException(ErrorCode.INTERNAL_ERROR, "知识库服务不可用（数据库未配置）");
+                }
+                LambdaQueryWrapper<KnowledgePO> wrapper = new LambdaQueryWrapper<KnowledgePO>()
+                        .orderByAsc(KnowledgePO::getId)
+                        .last("LIMIT " + limit);
+                if (keyword != null && !keyword.isBlank()) {
+                    wrapper.and(w -> w.like(KnowledgePO::getTitle, keyword)
+                            .or().like(KnowledgePO::getContent, keyword));
+                }
+                if (category != null && !category.isBlank()) {
+                    wrapper.eq(KnowledgePO::getCategory, category);
+                }
+                return mapper.selectList(wrapper);
             }
-            LambdaQueryWrapper<KnowledgePO> wrapper = new LambdaQueryWrapper<KnowledgePO>()
-                    .orderByAsc(KnowledgePO::getId)
-                    .last("LIMIT " + limit);
-            if (keyword != null && !keyword.isBlank()) {
-                wrapper.and(w -> w.like(KnowledgePO::getTitle, keyword)
-                        .or().like(KnowledgePO::getContent, keyword));
+
+            @Override
+            public List<KnowledgePO> list() {
+                if (mapper == null) {
+                    throw new ServiceException(ErrorCode.INTERNAL_ERROR, "知识库服务不可用（数据库未配置）");
+                }
+                return mapper.selectList(new LambdaQueryWrapper<KnowledgePO>()
+                        .orderByAsc(KnowledgePO::getId));
             }
-            if (category != null && !category.isBlank()) {
-                wrapper.eq(KnowledgePO::getCategory, category);
-            }
-            return mapper.selectList(wrapper);
         });
     }
 
@@ -87,5 +109,14 @@ public class KnowledgeService {
         }
         int safeLimit = Math.max(1, Math.min(limit, 5));
         return query.search(k, c, safeLimit);
+    }
+
+    /**
+     * ★ 站 19：<b>列出全部政策片段</b> —— 向量入库时用（把整份语料灌进索引）。
+     *
+     * @return 全部片段（按 id 升序）
+     */
+    public List<KnowledgePO> listAll() {
+        return query.list();
     }
 }

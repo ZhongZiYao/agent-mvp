@@ -115,6 +115,48 @@
     </dependency>
 
     <!--
+      ★ 站 19：RAG（向量检索）—— 用的全是框架扩展件，本项目【不自己写向量库】。
+
+      【实测，javap 核实】这个扩展件里已经有的东西：
+        embedding/EmbeddingModel            —— 嵌入模型接口（3 个方法）
+        embedding/ollama/OllamaTextEmbedding —— 本地嵌入模型实现（零额度、可离线）
+        rag/store/PgVectorStore            —— pgvector 向量库（HNSW + 距离排序 + upsert）
+        rag/store/InMemoryStore 等 5 种向量库
+        rag/knowledge/SimpleKnowledge       —— Knowledge 默认实现（store + embedding 组合）
+        rag/reader/TextChunker              —— 切块器
+      ⇒ 本站要写的只有：装配、入库、切块策略、工具契约、检索增强与测试。
+
+      ⚠️ 版本由 agentscope-bom 统一管理，此处【不写 version】。
+      ⚠️ 【实测】该扩展件会自己 CREATE EXTENSION vector 并按 dimensions 建表 ——
+        所以向量表的维度必须与实际使用的 embedding 模型一致（本站 = 本地 bge-m3 的 1024 维）。
+    -->
+    <dependency>
+      <groupId>io.agentscope</groupId>
+      <artifactId>agentscope-extensions-rag-simple</artifactId>
+      <!--
+        ⚠️ 排除 Tika / POI：它们是这个扩展件里【文档解析器】
+        （TikaReader / WordReader / PDFReader / ImageReader）的传递依赖。
+        【实测】带进来 30 个 jar、28.5 MB（classpath 总共 296 个 jar / 248.6 MB），
+        而本站的知识片段本来就在 cs_knowledge 里（自己入库、自己切块），
+        一个文档解析器都用不到 ⇒ 不进镜像。
+
+        ⚠️ 排除是有风险的（真用到 Reader 会 NoClassDefFoundError）——
+        本站只涉及 PgVectorStore / SimpleKnowledge / TextChunker 三件，
+        站 19 的真机冒烟测（insert + retrieve）就是这条边界的证据。
+      -->
+      <exclusions>
+        <exclusion>
+          <groupId>org.apache.tika</groupId>
+          <artifactId>*</artifactId>
+        </exclusion>
+        <exclusion>
+          <groupId>org.apache.poi</groupId>
+          <artifactId>*</artifactId>
+        </exclusion>
+      </exclusions>
+    </dependency>
+
+    <!--
       ★ Web MVC（不是 WebFlux）—— 站 7 的技术栈调整。
 
       <p><b>为什么从 WebFlux 换成 Spring MVC</b>：WebFlux 的响应式心智模型（Mono/Flux、

@@ -113,7 +113,7 @@ mvp:
     base-url: https://api.minimaxi.com/v1
     # 模型 ID —— 以「你账号实际可用」为准，一键自查：
     #   powershell -ExecutionPolicy Bypass -File scripts\check-minimax.ps1
-    model: MiniMax-M3.1-Flash
+    model: MiniMax-M4
     stream: true
     temperature: 0.3
     # 注意字段名：MiniMax 已弃用 max_tokens，要求用 max_completion_tokens
@@ -209,6 +209,35 @@ mvp:
     #   ⚠️ 默认【关】：实测它会把 delta 缓冲到整轮结束 —— 打字机效果全没了。
     #      需要「只保留最终答复」时再打开（代价：没有逐字效果）。
     final-answer-filter-enabled: ${MVP_FINAL_ANSWER_FILTER_ENABLED:false}
+
+  # ── 站 19：RAG（向量检索）──────────────────────────────────────────────
+  # ⚠️ 这里的每一项都对应【框架给的件】，本站只写装配：
+  #   PgVectorStore（向量库）/ OllamaTextEmbedding（嵌入模型）/ SimpleKnowledge（知识库）
+  #   / TextChunker（切块）—— 全部来自 agentscope-extensions-rag-simple。
+  rag:
+    # 关掉向量检索 ⇒ 政策工具退回关键词直查（不装向量库也能跑）
+    enabled: ${MVP_RAG_ENABLED:true}
+    # 本地 embedding 服务（Ollama）。⚠️ 模型必须已经拉好，别在运行时重下。
+    base-url: ${MVP_RAG_BASE_URL:http://127.0.0.1:11434}
+    model: ${MVP_RAG_MODEL:bge-m3:latest}
+    # ⚠️ 维度必须与向量表的列维度一致（本地 bge-m3 = 1024，实测）
+    #    对不上时 pgvector 会直接拒写 —— 这是好事，比静默错配强。
+    dimensions: ${MVP_RAG_DIMENSIONS:1024}
+    table: cs_knowledge_vector
+    # 召回条数与相似度阈值（低于阈值视为「没命中」）
+    top-k: 3
+    # ⚠️ 框架的默认阈值也是 0.5（实测）；这里显式写出来 ⇒ 行为可控、可测。
+    # ⚠️ 这是【本项目 4 条政策语料】上的测量值：相关问法首位分 ≥ 0.67、无关问法 ≤ 0.39。
+    #    换语料要重新量 —— 阈值不是普适常数。
+    score-threshold: 0.6
+    # ★ 相对阈值：只保留与首名相似度相差在它以内的分块。
+    #   【实测】本项目 4 条政策同属售后域 ⇒ 跨政策的相似度基线就有 0.67，
+    #   绝对阈值分不开「答案」与「主题相邻」，差值（0.15）才分得开。
+    #   ⚠️ 本语料上的测量值，换语料要重新量。
+    score-margin: 0.10
+    # 切块参数（政策是「一段话一条规则」的形状 ⇒ 按段落切）
+    chunk-size: 300
+    chunk-overlap: 50
 
 logging:
   level:
