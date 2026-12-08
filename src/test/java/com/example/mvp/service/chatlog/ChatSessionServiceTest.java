@@ -1,6 +1,7 @@
 package com.example.mvp.service.chatlog;
 
 import com.example.mvp.common.ErrorCode;
+import com.example.mvp.config.ChatConfig;
 import com.example.mvp.concurrency.SessionLock;
 import com.example.mvp.concurrency.UserConcurrencyGate;
 import com.example.mvp.exception.ClientException;
@@ -24,8 +25,15 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class ChatSessionServiceTest {
 
+    /** 阶段 B 之前的三参构造已作废：现在还要给会话存储与标题配置。 */
     private static ChatSessionService service(ChatMessageStore store) {
-        return new ChatSessionService(store, new SessionLock(1), new UserConcurrencyGate(5));
+        return service(store, new InMemoryChatSessionStore());
+    }
+
+    private static ChatSessionService service(ChatMessageStore store, ChatSessionStore sessionStore) {
+        return new ChatSessionService(store, sessionStore,
+                new SessionLock(1), new UserConcurrencyGate(5),
+                new ChatConfig.ChatProperties("memory", 5, 1, 20, "truncate", 30));
     }
 
     @Test
@@ -107,6 +115,92 @@ class ChatSessionServiceTest {
                 "自己的消息在很早的位置时，归属判定必须仍然为 true");
         assertFalse(svc.ownsSession("u-carol", "s-long"));
         assertFalse(svc.ownsSession("u-alice", "s-not-exist"));
+    }
+
+    // ── ★ 阶段 B：会话实体（cs_session）─────────────────────────────────
+
+    @Test
+    @DisplayName("★ 不预创建空会话：会话行在首条消息时才创建，且幂等")
+    void sessionRowIsCreatedOnFirstMessageIdempotently() {
+        ChatSessionService svc = service(new InMemoryChatMessageStore(), new InMemoryChatSessionStore());
+
+        ChatSession first = svc.ensureSession("s-1", "u-alice", "我的订单 SO202611250001 到哪了？");
+        assertEquals("u-alice", first.userId());
+        assertTrue(first.title().startsWith("我的订单"), "标题取首条用户消息，实际: " + first.title());
+
+        // 再调一次（后续消息）：不新建、不改标题、不改归属
+        ChatSession again = svc.ensureSession("s-1", "u-alice", "第二条消息不该改标题");
+        assertEquals(first.sessionId(), again.sessionId());
+        assertEquals(first.title(), again.title(), "标题只取首条消息");
+        assertEquals("u-alice", again.userId());
+    }
+
+    @Test
+    @DisplayName("★ 归属的第一真相是会话行：0 条消息的会话也不许别人认领")
+    void sessionRowIsTheFirstTruthEvenWithoutMessages() {
+        InMemoryChatSessionStore sessions = new InMemoryChatSessionStore();
+        ChatSessionService svc = service(new InMemoryChatMessageStore(), sessions);
+        svc.ensureSession("s-alice", "u-alice", "第一句");
+
+        assertTrue(svc.ownsSession("u-alice", "s-alice"));
+        assertFalse(svc.ownsSession("u-bob", "s-alice"), "有会话行 ⇒ 归属以行为准");
+
+        // 写路径同理：bob 不能往 alice 的会话里写（哪怕它一条消息都没有）
+        assertThrows(ClientException.class, () -> svc.resolveWritableSession("s-alice", "u-bob"));
+    }
+
+    @Test
+    @DisplayName("★ 会话列表只列自己的，且已关闭的不出现")
+    void listConversationsIsScopedToUser() {
+        InMemoryChatSessionStore sessions = new InMemoryChatSessionStore();
+        ChatSessionService svc = service(new InMemoryChatMessageStore(), sessions);
+        svc.ensureSession("s-alice-1", "u-alice", "alice 的会话一");
+        svc.ensureSession("s-alice-2", "u-alice", "alice 的会话二");
+        svc.ensureSession("s-bob-1", "u-bob", "bob 的会话");
+
+        assertEquals(2, svc.listConversations("u-alice", 20).size());
+        assertEquals(1, svc.listConversations("u-bob", 20).size());
+        assertTrue(svc.listConversations("u-carol", 20).isEmpty());
+
+        svc.closeConversation("u-alice", "s-alice-1");
+        assertEquals(1, svc.listConversations("u-alice", 20).size(), "关闭后的会话不再列出");
+    }
+
+    @Test
+    @DisplayName("★ 关闭会话要过归属校验：别人的会话关不掉")
+    void closeRequiresOwnership() {
+        InMemoryChatSessionStore sessions = new InMemoryChatSessionStore();
+        ChatSessionService svc = service(new InMemoryChatMessageStore(), sessions);
+        svc.ensureSession("s-bob", "u-bob", "bob 的会话");
+
+        ClientException e = assertThrows(ClientException.class,
+                () -> svc.closeConversation("u-alice", "s-bob"));
+        assertEquals(ErrorCode.UNAUTHORIZED, e.getCode());
+        assertFalse(e.getMessage().contains("s-bob"), "不泄露会话是否存在");
+        // bob 自己的会话仍然在
+        assertEquals(1, svc.listConversations("u-bob", 20).size());
+    }
+
+    @Test
+    @DisplayName("标题：截断首条消息、压掉换行、不切断代理对")
+    void titleTruncation() {
+        assertEquals("新对话", SessionTitleGenerator.truncate("   ", 30));
+        assertEquals("一句话", SessionTitleGenerator.truncate("一句话", 30));
+
+        String withNewlines = SessionTitleGenerator.truncate("第一行\n第二行\t第三行", 30);
+        assertFalse(withNewlines.contains("\n"), "标题里不该有换行");
+        assertTrue(withNewlines.contains("第一行 第二行"));
+
+        // 30 字上限 + 省略号
+        String long30 = "一".repeat(40);
+        String cut = SessionTitleGenerator.truncate(long30, 30);
+        assertEquals(31, cut.length(), "30 字 + 省略号");
+        assertTrue(cut.endsWith("…"));
+
+        // 不切断代理对：把上限落在 emoji 中间时退一格
+        String emoji = "a".repeat(29) + "😀" + "b".repeat(10);
+        String cutEmoji = SessionTitleGenerator.truncate(emoji, 30);
+        assertFalse(cutEmoji.endsWith("\uD83D"), "不得留下半个代理对");
     }
 
     @Test

@@ -5,8 +5,14 @@ import type { ChatStreamEvent } from '@/types/api'
 
 // vi.mock 会被提升到 import 之上，所以桩函数必须用 vi.hoisted 一起提升，
 // 否则工厂里引用它会撞 TDZ。
-const { chatStream } = vi.hoisted(() => ({ chatStream: vi.fn() }))
+const { chatStream, listConversations, conversationHistory, deleteConversation } = vi.hoisted(() => ({
+  chatStream: vi.fn(),
+  listConversations: vi.fn(),
+  conversationHistory: vi.fn(),
+  deleteConversation: vi.fn(),
+}))
 vi.mock('@/api/chatStream', () => ({ chatStream }))
+vi.mock('@/api/conversation', () => ({ listConversations, conversationHistory, deleteConversation }))
 
 import { useChatStore } from './chat'
 
@@ -19,10 +25,35 @@ function streamOf(...events: ChatStreamEvent[]): AsyncGenerator<ChatStreamEvent>
   })()
 }
 
+/**
+ * 造一个「吐一帧就停住、放开后才收尾」的流 —— 用来把「新建对话 / 切换会话」插进流中间。
+ */
+function gatedStream(
+  tail: ChatStreamEvent,
+): { stream: AsyncGenerator<ChatStreamEvent>; release: () => void } {
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  const stream = (async function* () {
+    yield { type: 'delta', text: '正在打字' } as ChatStreamEvent
+    await gate
+    yield tail
+  })()
+  return { stream, release }
+}
+
 describe('chat store（流式一条路）', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     chatStream.mockReset()
+    listConversations.mockReset()
+    conversationHistory.mockReset()
+    deleteConversation.mockReset()
+    // 默认：列表为空、历史为空 —— 各用例按需覆写
+    listConversations.mockResolvedValue([])
+    conversationHistory.mockResolvedValue({ sessionId: 's-1', messages: [], hasMore: false, nextCursor: null })
+    deleteConversation.mockResolvedValue(undefined)
   })
 
   it('发送时先建两条气泡（用户 + 助手占位），再发请求', async () => {
@@ -66,18 +97,8 @@ describe('chat store（流式一条路）', () => {
 
   it('★ 流式过程中 sending 保持 true（streaming 状态也要算「在飞」）', async () => {
     // 造一个「吐一帧就停住」的流，用它检查中间态
-    let release: (() => void) | undefined
-    const gate = new Promise<void>((resolve) => {
-      release = resolve
-    })
-
-    chatStream.mockReturnValue(
-      (async function* () {
-        yield { type: 'delta', text: '正在打字' }
-        await gate
-        yield { type: 'done', sessionId: 's-1', reply: '正在打字' }
-      })(),
-    )
+    const { stream, release } = gatedStream({ type: 'done', sessionId: 's-1', reply: '正在打字' })
+    chatStream.mockReturnValue(stream)
     const chat = useChatStore()
 
     const pending = chat.send('查询')
@@ -91,7 +112,7 @@ describe('chat store（流式一条路）', () => {
     expect(chat.messages[1].status).toBe('streaming')
     expect(chat.sending).toBe(true)
 
-    release?.()
+    release()
     await pending
     expect(chat.sending).toBe(false)
   })
@@ -127,31 +148,35 @@ describe('chat store（流式一条路）', () => {
     expect(chat.hint).not.toBe('')
   })
 
-  it('会话号沿用后端返回的那一个（首次请求由后端生成）', async () => {
-    chatStream.mockReturnValue(
-      streamOf({ type: 'done', sessionId: 'backend-generated', reply: 'ok' }),
-    )
+  // ── ★ 阶段 B：会话号归服务端 ─────────────────────────────────────────
+
+  it('★ 首条消息不带 sessionId（由后端生成），done 帧回写服务端会话号', async () => {
+    chatStream.mockReturnValue(streamOf({ type: 'done', sessionId: 'u-alice-abcd1234', reply: 'ok' }))
     const chat = useChatStore()
-    const before = chat.sessionId
+
+    expect(chat.sessionId).toBeNull() // 新的空对话窗口
 
     await chat.send('第一句')
 
-    expect(chat.sessionId).toBe('backend-generated')
-    expect(chat.sessionId).not.toBe(before)
+    // ⚠️ chatStream 的第二个参数是 AbortSignal —— 只断言请求体（第一个参数）
+    expect(chatStream.mock.calls[0][0]).toEqual({
+      sessionId: undefined,
+      message: '第一句',
+    })
+    expect(chat.sessionId).toBe('u-alice-abcd1234')
   })
 
-  it('后续请求带上同一个 sessionId，多轮对话命中同一份短期记忆', async () => {
-    chatStream.mockReturnValue(streamOf({ type: 'done', sessionId: 's-1', reply: 'ok' }))
+  it('★ 后续消息带上服务端会话号，多轮对话命中同一份短期记忆', async () => {
+    chatStream.mockReturnValue(streamOf({ type: 'done', sessionId: 'u-alice-abcd1234', reply: 'ok' }))
     const chat = useChatStore()
 
     await chat.send('第一句')
     await chat.send('第二句')
 
-    expect(chatStream).toHaveBeenNthCalledWith(1, {
-      sessionId: expect.any(String),
-      message: '第一句',
+    expect(chatStream.mock.calls[1][0]).toEqual({
+      sessionId: 'u-alice-abcd1234',
+      message: '第二句',
     })
-    expect(chatStream).toHaveBeenNthCalledWith(2, { sessionId: 's-1', message: '第二句' })
   })
 
   it('空白消息不发请求', async () => {
@@ -163,17 +188,206 @@ describe('chat store（流式一条路）', () => {
     expect(chat.messages).toHaveLength(0)
   })
 
-  it('clear 清空气泡并换一个新会话号', async () => {
-    chatStream.mockReturnValue(streamOf({ type: 'done', sessionId: 's-1', reply: 'ok' }))
+  // ── ★ 阶段 B：「新建对话」的 DeepSeek 语义 ────────────────────────────
+
+  it('★ 空窗口里重复点「新建对话」= 原地复用，不产生第二个空窗口', () => {
+    const chat = useChatStore()
+
+    // 初始就是空窗口
+    expect(chat.messages).toHaveLength(0)
+    expect(chat.sessionId).toBeNull()
+
+    chat.newConversation()
+    chat.newConversation()
+
+    // ★ 幂等：什么都没变
+    expect(chat.messages).toHaveLength(0)
+    expect(chat.sessionId).toBeNull()
+    expect(chatStream).not.toHaveBeenCalled()
+  })
+
+  it('★ 有对话时点「新建对话」= 进入新的空窗口（会话号置空）', async () => {
+    chatStream.mockReturnValue(streamOf({ type: 'done', sessionId: 'u-alice-abcd1234', reply: 'ok' }))
     const chat = useChatStore()
     await chat.send('一句')
-    const before = chat.sessionId
+    expect(chat.sessionId).toBe('u-alice-abcd1234')
 
-    chat.clear()
+    chat.newConversation()
 
     expect(chat.messages).toHaveLength(0)
     expect(chat.hint).toBe('')
-    expect(chat.sessionId).not.toBe(before)
+    expect(chat.sessionId).toBeNull()
+  })
+
+  it('★ 流式进行中新建对话：旧 done 帧不得把会话号写回新窗口（代数守卫）', async () => {
+    const { stream, release } = gatedStream({
+      type: 'done',
+      sessionId: 'OLD-SESSION',
+      reply: '正在打字',
+    })
+    chatStream.mockReturnValue(stream)
+    const chat = useChatStore()
+
+    const pending = chat.send('查询')
+    await new Promise((r) => setTimeout(r, 0))
+    expect(chat.sending).toBe(true)
+
+    chat.newConversation()
+    expect(chat.sessionId).toBeNull()
+    expect(chat.messages).toHaveLength(0)
+
+    release()
+    await pending
+
+    // ★ 核心断言：会话号必须还是空（这条流属于旧窗口）
+    expect(chat.sessionId).toBeNull()
+    expect(chat.messages).toHaveLength(0)
+    expect(chat.hint).toBe('')
+  })
+
+  it('★ 首条消息在飞时新建对话：会话号两边都是 null，靠代数而不是会话号判定', async () => {
+    // ⚠️ 这条是「为什么守卫必须用代数」的证明：
+    //    首条消息时 sessionId 是 null，新建对话后它还是 null ——
+    //    用会话号比对会误判成「窗口没换」，旧 done 帧就会把会话号写进新窗口。
+    const { stream, release } = gatedStream({
+      type: 'done',
+      sessionId: 'OLD-SESSION',
+      reply: '正在打字',
+    })
+    chatStream.mockReturnValue(stream)
+    const chat = useChatStore()
+
+    const pending = chat.send('第一句')
+    await new Promise((r) => setTimeout(r, 0))
+    expect(chat.sessionId).toBeNull()
+
+    chat.newConversation()
+    release()
+    await pending
+
+    expect(chat.sessionId).toBeNull()
+  })
+
+  it('★ 流式进行中新建对话：旧流的 error 帧不得污染新窗口的提示条', async () => {
+    const { stream, release } = gatedStream({ type: 'error', message: '上游超时' })
+    chatStream.mockReturnValue(stream)
+    const chat = useChatStore()
+
+    const pending = chat.send('查询')
+    await new Promise((r) => setTimeout(r, 0))
+
+    chat.newConversation()
+    release()
+    await pending
+
+    expect(chat.hint).toBe('')
+    expect(chat.messages).toHaveLength(0)
+  })
+
+  it('正常收尾仍然沿用后端回的会话号（守卫不能误伤）', async () => {
+    chatStream.mockReturnValue(streamOf({ type: 'done', sessionId: 'backend-generated', reply: 'ok' }))
+    const chat = useChatStore()
+
+    await chat.send('第一句')
+
+    expect(chat.sessionId).toBe('backend-generated')
+  })
+
+  // ── ★ 阶段 B：会话列表与切换 ─────────────────────────────────────────
+
+  it('★ 发完消息会刷新会话列表（会话行是首条消息时创建的）', async () => {
+    chatStream.mockReturnValue(streamOf({ type: 'done', sessionId: 'u-alice-1', reply: 'ok' }))
+    listConversations.mockResolvedValue([
+      { sessionId: 'u-alice-1', title: '第一句', status: 'ACTIVE', createdAtMs: 1, lastTimeMs: 2 },
+    ])
+    const chat = useChatStore()
+
+    await chat.send('第一句')
+    // refreshSessions 是「发后即忘」的，等一个微任务让它的 promise 走完
+    await new Promise((r) => setTimeout(r, 0))
+
+    expect(listConversations).toHaveBeenCalled()
+    expect(chat.sessions).toHaveLength(1)
+    expect(chat.sessions[0].title).toBe('第一句')
+  })
+
+  it('★ 切换会话：拉历史并渲染成已完成的消息', async () => {
+    conversationHistory.mockResolvedValue({
+      sessionId: 's-old',
+      messages: [
+        { id: 1, messageId: 'm1', sessionId: 's-old', userId: 'u-alice', role: 'USER', content: '第一句', createdAtMs: 100 },
+        { id: 2, messageId: 'm2', sessionId: 's-old', userId: 'u-alice', role: 'ASSISTANT', content: '答复', createdAtMs: 200 },
+      ],
+      hasMore: false,
+      nextCursor: null,
+    })
+    const chat = useChatStore()
+
+    await chat.openConversation('s-old')
+
+    expect(chat.sessionId).toBe('s-old')
+    expect(chat.messages).toHaveLength(2)
+    expect(chat.messages[0].role).toBe('user')
+    expect(chat.messages[1].role).toBe('assistant')
+    expect(chat.messages[1].status).toBe('done')
+  })
+
+  it('★ 拉历史期间又切走：过期结果被丢弃（不会把 A 会话的消息显示在 B 里）', async () => {
+    let resolveFirst!: (v: unknown) => void
+    conversationHistory.mockImplementationOnce(
+      () => new Promise((resolve) => { resolveFirst = resolve }),
+    )
+    conversationHistory.mockResolvedValue({
+      sessionId: 's-b',
+      messages: [{ id: 9, messageId: 'm9', sessionId: 's-b', userId: 'u', role: 'USER', content: 'B 的话', createdAtMs: 1 }],
+      hasMore: false,
+      nextCursor: null,
+    })
+    const chat = useChatStore()
+
+    const first = chat.openConversation('s-a')
+    const second = chat.openConversation('s-b')
+    // 先让第二次切换完成
+    await second
+    // 再把第一次的慢结果放回来 —— 它必须被丢弃
+    resolveFirst({
+      sessionId: 's-a',
+      messages: [{ id: 1, messageId: 'm1', sessionId: 's-a', userId: 'u', role: 'USER', content: 'A 的话', createdAtMs: 1 }],
+      hasMore: false,
+      nextCursor: null,
+    })
+    await first
+
+    expect(chat.sessionId).toBe('s-b')
+    expect(chat.messages).toHaveLength(1)
+    expect(chat.messages[0].content).toBe('B 的话')
+  })
+
+  it('★ 删除会话：调后端 + 从列表移除；删的是当前会话则回到空窗口', async () => {
+    listConversations.mockResolvedValue([])
+    const chat = useChatStore()
+    chat.sessionId = 's-1'
+
+    await chat.removeConversation('s-1')
+
+    expect(deleteConversation).toHaveBeenCalledWith('s-1')
+    expect(chat.sessionId).toBeNull()
+    expect(chat.messages).toHaveLength(0)
+  })
+
+  it('★ reset（登出/401）：连会话列表一起清 —— 别人的列表不能留在界面上', async () => {
+    listConversations.mockResolvedValue([
+      { sessionId: 's-1', title: '别人的会话', status: 'ACTIVE', createdAtMs: 1, lastTimeMs: 2 },
+    ])
+    const chat = useChatStore()
+    await chat.refreshSessions()
+    expect(chat.sessions).toHaveLength(1)
+
+    chat.reset()
+
+    expect(chat.sessions).toHaveLength(0)
+    expect(chat.messages).toHaveLength(0)
+    expect(chat.sessionId).toBeNull()
   })
 
   it('findById 返回的是响应式句柄 —— 改它会触发依赖更新', async () => {
@@ -234,107 +448,5 @@ describe('chat store（流式一条路）', () => {
     expect(hits).toBeGreaterThanOrEqual(2)
     expect(chat.messages[1].content).toBe('AB')
     stop()
-  })
-
-  // ── ★ 站 9 竞态回归：流式进行中「新建会话」 ─────────────────────────────
-  //
-  // 【实测打红过】改造前：clear() 之后，旧流的 done 帧会把 sessionId 改回旧会话号
-  // （临时探针实测 final=OLD-SESSION，而 clear() 给的是 web-aagn40s0）。
-  // 后果：用户以为开了新会话，下一条消息其实接回旧会话的模型短期记忆与历史。
-  //
-  // 下面三条钉住同一个竞态的三个出口：会话号、提示条、新会话的请求参数。
-
-  /** 造一个「吐一帧就停住、放开后才收尾」的流 —— 用来把 clear() 插进流中间。 */
-  function gatedStream(
-    tail: ChatStreamEvent,
-  ): { stream: AsyncGenerator<ChatStreamEvent>; release: () => void } {
-    let release!: () => void
-    const gate = new Promise<void>((resolve) => {
-      release = resolve
-    })
-    const stream = (async function* () {
-      yield { type: 'delta', text: '正在打字' } as ChatStreamEvent
-      await gate
-      yield tail
-    })()
-    return { stream, release }
-  }
-
-  it('★ 流式进行中 clear()：旧 done 帧不得把新会话号改回旧号', async () => {
-    const { stream, release } = gatedStream({
-      type: 'done',
-      sessionId: 'OLD-SESSION',
-      reply: '正在打字',
-    })
-    chatStream.mockReturnValue(stream)
-    const chat = useChatStore()
-
-    const pending = chat.send('查询')
-    await new Promise((r) => setTimeout(r, 0))
-    expect(chat.sending).toBe(true)
-
-    chat.clear()
-    const fresh = chat.sessionId
-    expect(fresh).not.toBe('OLD-SESSION')
-
-    release()
-    await pending
-
-    // ★ 核心断言：新会话号必须还是 clear() 给的那一个
-    expect(chat.sessionId).toBe(fresh)
-    // 旧流的正文也不许落到新会话里
-    expect(chat.messages).toHaveLength(0)
-    expect(chat.hint).toBe('')
-  })
-
-  it('★ 流式进行中 clear()：旧流的 error 帧不得污染新会话的提示条', async () => {
-    const { stream, release } = gatedStream({ type: 'error', message: '上游超时' })
-    chatStream.mockReturnValue(stream)
-    const chat = useChatStore()
-
-    const pending = chat.send('查询')
-    await new Promise((r) => setTimeout(r, 0))
-
-    chat.clear()
-    release()
-    await pending
-
-    // 错误属于旧会话，新会话的提示条必须是干净的
-    expect(chat.hint).toBe('')
-    expect(chat.messages).toHaveLength(0)
-  })
-
-  it('★ clear() 之后的新消息走新会话号，不会被旧流带回去', async () => {
-    const { stream, release } = gatedStream({
-      type: 'done',
-      sessionId: 'OLD-SESSION',
-      reply: '正在打字',
-    })
-    chatStream.mockReturnValue(stream)
-    const chat = useChatStore()
-
-    const pending = chat.send('第一句')
-    await new Promise((r) => setTimeout(r, 0))
-    chat.clear()
-    const fresh = chat.sessionId
-    release()
-    await pending
-
-    chatStream.mockReturnValue(streamOf({ type: 'done', sessionId: fresh, reply: 'ok' }))
-    await chat.send('第二句')
-
-    // ★ 用户可见的后果：第二条必须发在新会话上，而不是被旧流的 done 帧拖回 OLD-SESSION
-    expect(chatStream).toHaveBeenNthCalledWith(2, { sessionId: fresh, message: '第二句' })
-  })
-
-  it('正常收尾仍然沿用后端回的会话号（守卫不能误伤）', async () => {
-    chatStream.mockReturnValue(
-      streamOf({ type: 'done', sessionId: 'backend-generated', reply: 'ok' }),
-    )
-    const chat = useChatStore()
-
-    await chat.send('第一句')
-
-    expect(chat.sessionId).toBe('backend-generated')
   })
 })

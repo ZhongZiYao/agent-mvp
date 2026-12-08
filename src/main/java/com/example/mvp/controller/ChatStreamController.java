@@ -110,6 +110,9 @@ public class ChatStreamController {
         });
 
         try {
+            // ★ 阶段 B：会话行在首条消息时创建（幂等；不预创建空会话）。
+            //   与同步出口同一处调用 —— 「能力不能只接在一条路上」。
+            chatSessionService.ensureSession(sessionId, userId, request.message());
             chatSessionService.recordUser(sessionId, userId, request.message());
 
             ReActAgent agent = agentFactory.create(userId, sessionId);
