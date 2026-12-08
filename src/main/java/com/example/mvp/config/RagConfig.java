@@ -12,7 +12,11 @@ import com.example.mvp.service.rag.HybridPolicySearch;
 import com.example.mvp.service.rag.KeywordChannel;
 import com.example.mvp.service.rag.PgVectorPolicySearch;
 import com.example.mvp.service.rag.PolicySearch;
+import com.example.mvp.service.rag.RerankedPolicySearch;
 import com.example.mvp.service.rag.UnavailableVectorStore;
+import com.example.mvp.service.rag.rerank.LlmRerankClient;
+import com.example.mvp.service.rag.rerank.NoopRerankClient;
+import com.example.mvp.service.rag.rerank.RerankClient;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -163,10 +167,9 @@ public class RagConfig {
      * 而不是裸的向量路。门禁见 {@code RagWiringGuardTest}。</p>
      */
     @Bean
-    @Primary
-    public PolicySearch policySearch(PgVectorPolicySearch policyVectorSearch,
-                                    KnowledgeService knowledgeService,
-                                    RagProperties properties) {
+    public HybridPolicySearch hybridPolicySearch(PgVectorPolicySearch policyVectorSearch,
+                                                 KnowledgeService knowledgeService,
+                                                 RagProperties properties) {
         KeywordChannel keywordChannel = null;
         if (properties.resolvedHybridEnabled()
                 && !"off".equalsIgnoreCase(properties.resolvedKeywordChannel())) {
@@ -179,5 +182,49 @@ public class RagConfig {
         return new HybridPolicySearch(policyVectorSearch, keywordChannel,
                 properties.resolvedVectorWeight(), properties.resolvedKeywordWeight(),
                 properties.resolvedRrfK());
+    }
+
+    /**
+     * ★ 站 23：<b>精排客户端</b>（本地 LLM 精排 / 降级桩）。
+     *
+     * <p>【实测】本机 Ollama 只有 {@code qwen3:8b}（生成）与 {@code bge-m3:latest}（嵌入），
+     * <b>没有交叉编码器</b>；而 ragent 的精排走百炼 API（本项目没有那个 Key）⇒
+     * 本站用<b>本地 LLM 读正文来判相关性</b>：
+     * 正好补上向量路的短板（站 21 实测：错的那条相似度反比对的那条还高）。</p>
+     *
+     * <p><b>provider=noop / enabled=false ⇒ 恒返回「不可用」</b>，
+     * 检索链路就停在 RRF 融合那一步（行为与站 22 完全一致）。</p>
+     */
+    @Bean
+    public RerankClient rerankClient(RerankProperties properties) {
+        if (!properties.resolvedEnabled()) {
+            log.info("[rerank] 精排已关闭 —— 检索链路停在 RRF 融合");
+            return new NoopRerankClient();
+        }
+        if ("noop".equalsIgnoreCase(properties.resolvedProvider())) {
+            log.info("[rerank] 精排实现 = noop（恒不可用 ⇒ 保持召回顺序）");
+            return new NoopRerankClient();
+        }
+        LlmRerankClient client = new LlmRerankClient(
+                properties.resolvedBaseUrl(), properties.resolvedModel(), properties.resolvedTimeout());
+        log.info("[rerank] 精排就绪：provider={} model={} baseUrl={} 候选池={} 闸门下限={}",
+                client.provider(), properties.resolvedModel(), properties.resolvedBaseUrl(),
+                properties.resolvedCandidateLimit(), properties.resolvedMinScore());
+        return client;
+    }
+
+    /**
+     * ★ 站 22/23：<b>工具层真正拿到的那条检索链路</b>。
+     *
+     * <p>顺序：<b>向量路 + 关键词路 → RRF 融合 → 精排 → 证据闸门 → topK</b>
+     * （漏斗形状照 ragent，换掉的是精排实现）。</p>
+     */
+    @Bean
+    @Primary
+    public PolicySearch policySearch(HybridPolicySearch hybridPolicySearch,
+                                    RerankClient rerankClient,
+                                    RerankProperties rerankProperties) {
+        return new RerankedPolicySearch(hybridPolicySearch, rerankClient,
+                rerankProperties.resolvedCandidateLimit(), rerankProperties.resolvedMinScore());
     }
 }

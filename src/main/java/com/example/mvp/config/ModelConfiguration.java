@@ -38,7 +38,9 @@ import org.springframework.context.annotation.Configuration;
         // 站 13：治理护栏参数（循环守卫 + 工具护栏）
         GuardProperties.class,
         // 站 19：RAG 参数（向量库 / 嵌入模型 / 召回条数 / 阈值 / 切块）
-        RagProperties.class})
+        RagProperties.class,
+        // 站 23：精排 + 证据闸门参数
+        RerankProperties.class})
 public class ModelConfiguration {
 
     /**

@@ -4,6 +4,7 @@ import com.example.mvp.service.KnowledgeService;
 import com.example.mvp.service.rag.HybridPolicySearch;
 import com.example.mvp.service.rag.PgVectorPolicySearch;
 import com.example.mvp.service.rag.PolicySearch;
+import com.example.mvp.service.rag.RerankedPolicySearch;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
@@ -61,8 +62,8 @@ class RagWiringGuardTest {
             //   两个候选且没有 @Primary ⇒ 这里就抛 NoUniqueBeanDefinitionException。
             PolicySearch resolved = context.getBeanProvider(PolicySearch.class).getIfAvailable();
             assertThat(resolved).isNotNull();
-            // 工具层要的是【混合检索】这条链路（向量路 + 关键词路），不是裸向量路
-            assertThat(resolved).isInstanceOf(HybridPolicySearch.class);
+            // 工具层要的是【完整检索链路】（站 23 起是 融合 → 精排 → 闸门），不是裸向量路
+            assertThat(resolved).isInstanceOf(RerankedPolicySearch.class);
         });
     }
 
@@ -72,8 +73,9 @@ class RagWiringGuardTest {
         runner.run(context -> {
             assertThat(context).hasNotFailed();
             assertThat(context.getBean(PgVectorPolicySearch.class)).isNotNull();
-            // 事实记录：PolicySearch 类型下确实有两个候选，靠 @Primary 消歧
-            assertThat(context.getBeanNamesForType(PolicySearch.class)).hasSize(2);
+            // 事实记录：PolicySearch 类型下确实有三个候选（向量路 / 混合路 / 精排路），
+            // 靠 @Primary 消歧 —— 这正是站 22 踩过的坑，候选只会越来越多
+            assertThat(context.getBeanNamesForType(PolicySearch.class)).hasSize(3);
         });
     }
 
@@ -88,9 +90,9 @@ class RagWiringGuardTest {
         });
     }
 
-    /** 只为把 {@link RagProperties} 注册成 Bean（正式环境由 ModelConfiguration 统一注册）。 */
+    /** 只为把 {@link RagProperties} / {@link RerankProperties} 注册成 Bean（正式环境由 ModelConfiguration 统一注册）。 */
     @Configuration(proxyBeanMethods = false)
-    @EnableConfigurationProperties(RagProperties.class)
+    @EnableConfigurationProperties({RagProperties.class, RerankProperties.class})
     static class PropertiesConfig {
     }
 }
