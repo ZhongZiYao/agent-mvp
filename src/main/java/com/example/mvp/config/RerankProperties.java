@@ -10,8 +10,7 @@ import java.time.Duration;
  * <h3>⚠️ 这些参数是【量出来的】，不是拍脑袋</h3>
  * <ul>
  *   <li>{@code candidateLimit} —— 送进精排的候选池上限。
- *       ragent 用 40（它的候选池有几百条）；本站语料只有 24 条 ⇒ 8 条足够，
- *       再多是往提示词里灌噪声。</li>
+ *       ragent 用 40（它的候选池有几百条）；本站语料 51 条 ⇒ 实测 <b>6</b> 最稳。</li>
  *   <li>{@code minScore} —— 证据闸门下限（0~1）。
  *       <b>默认 0（关）</b>：闸门一开就改变「未检索到」的语义 ⇒ 必须先量过才配开
  *       （量法与结果见站 23 文档）。</li>
@@ -43,13 +42,15 @@ public record RerankProperties(
     private static final String DEFAULT_MODEL = "qwen3:8b";
     private static final int DEFAULT_TIMEOUT_SECONDS = 10;
     /**
-     * 候选池上限：<b>4</b>。
+     * 候选池上限：<b>6</b>。
      *
-     * <p>【实测，站 23 扫描】池子越小、精排越准 ——
-     * 4 条 ⇒ 36/36（两次复跑一致）、8 条 ⇒ 35/35/34、12 条 ⇒ 34。
-     * 候选越多，LLM 越容易被「主题相近但不是答案」的干扰项带偏。</p>
+     * <p>【实测，站 25 扫描，51 条语料】3 ⇒ 50/55、4 ⇒ 49/55（三次复跑都一致）、
+     * 6 ⇒ 50/55（三次复跑都一致）、8 ⇒ 50/55 ⇒ 取 <b>6</b>（稳定最优）。</p>
+     *
+     * <p>★ 站 23 在 24 条语料上的结论是「4 最好」（36/36）——
+     * <b>语料一变，结论就得重量</b>，这就是「每次换语料都要重扫」的由来。</p>
      */
-    private static final int DEFAULT_CANDIDATE_LIMIT = 4;
+    private static final int DEFAULT_CANDIDATE_LIMIT = 6;
     private static final double DEFAULT_MIN_SCORE = 0.0;
 
     public boolean resolvedEnabled() {

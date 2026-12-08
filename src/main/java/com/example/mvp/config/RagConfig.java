@@ -173,10 +173,12 @@ public class RagConfig {
         KeywordChannel keywordChannel = null;
         if (properties.resolvedHybridEnabled()
                 && !"off".equalsIgnoreCase(properties.resolvedKeywordChannel())) {
-            keywordChannel = new BigramKeywordChannel(knowledgeService);
+            keywordChannel = new BigramKeywordChannel(knowledgeService,
+                    properties.resolvedKeywordMinScore(), properties.resolvedKeywordMinGrams());
         }
-        log.info("[rag] 混合检索：keywordChannel={} rrfK={} 权重 向量={} 关键词={}",
+        log.info("[rag] 混合检索：keywordChannel={} 命中下限={} 最少gram={} rrfK={} 权重 向量={} 关键词={}",
                 keywordChannel == null ? "off" : properties.resolvedKeywordChannel(),
+                properties.resolvedKeywordMinScore(), properties.resolvedKeywordMinGrams(),
                 properties.resolvedRrfK(),
                 properties.resolvedVectorWeight(), properties.resolvedKeywordWeight());
         return new HybridPolicySearch(policyVectorSearch, keywordChannel,
