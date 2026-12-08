@@ -25,6 +25,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -113,6 +114,44 @@ class GuardIntegrationTest {
             return Flux.just(ChatResponse.builder()
                     .content(List.of(TextBlock.builder().text("抱歉，本次查询没能完成。").build()))
                     .build());
+        }
+    }
+
+    /** 先说一句再调工具的模型：制造「本轮已经流出过正文」的场景。 */
+    private static final class SpeakThenToolModel implements Model {
+        private int callNo = 0;
+        /** 记录第二次模型调用收到的消息（用来验证那段正文去哪了）。 */
+        private List<Msg> secondCallMessages = List.of();
+
+        @Override
+        public Flux<ChatResponse> stream(List<Msg> messages, List<ToolSchema> tools,
+                                         GenerateOptions options) {
+            callNo++;
+            if (callNo == 2) {
+                secondCallMessages = List.copyOf(messages);
+            }
+            if (callNo > 3) {
+                // 轮次耗尽后的收尾回复
+                return Flux.just(ChatResponse.builder()
+                        .content(List.of(TextBlock.builder().text("抱歉，本次查询没能完成。").build()))
+                        .build());
+            }
+            List<io.agentscope.core.message.ContentBlock> blocks = new ArrayList<>();
+            if (callNo == 1) {
+                // 第一轮先说一句 —— 于是本轮「模型说了话」
+                blocks.add(TextBlock.builder().text("好的，我帮您查一下。").build());
+            }
+            blocks.add(ToolUseBlock.builder()
+                    .id("call_" + callNo)
+                    .name("query_order_status")
+                    .input(Map.of("orderId", "SO202611250001"))
+                    .build());
+            return Flux.just(ChatResponse.builder().content(blocks).build());
+        }
+
+        @Override
+        public String getModelName() {
+            return "speak-then-tool";
         }
     }
 
@@ -219,5 +258,52 @@ class GuardIntegrationTest {
 
         assertTrue(reply.getTextContent().contains(NOTICE),
                 "★ 同步出口只看最终结果，说明必须在这里，实际: " + reply.getTextContent());
+    }
+
+    @Test
+    @DisplayName("站13-31：轮次耗尽 —— 流式用户看到的是「收尾回复 + 说明」，说明恰好出现一次")
+    void exhaustedNoticeAppearsExactlyOnceOnTheStreamPath() {
+        RecordingTools tools = new RecordingTools();
+        SpeakThenToolModel model = new SpeakThenToolModel();
+        ReActAgent agent = agent(model, toolkit(tools), 3, guardProps());
+
+        List<String> chunks = OutboundFilter.textDeltas(
+                        agent.streamEvents("查一下订单 SO202611250001 的状态", ctx()))
+                .collectList()
+                .block();
+        assertNotNull(chunks);
+
+        String visible = String.join("", chunks);
+        assertTrue(visible.contains("抱歉，本次查询没能完成。"),
+                "轮次耗尽后框架会再调一次模型生成收尾回复，用户应当看到它，实际: " + visible);
+        assertEquals(1, occurrences(visible, NOTICE),
+                "说明必须恰好出现一次（既不能漏、也不能在两条路上各来一次），实际: " + visible);
+
+        // ★ 站 13 事实 E：模型回复里【同时有正文和工具调用】时，那段正文
+        //    不会作为文本块事件流给用户 —— 它留在 assistant 消息里（模型下一轮看得见）。
+        assertFalse(visible.contains("好的，我帮您查一下。"),
+                "混合回复里的那段正文不会流给用户（框架事实 E），实际可见内容: " + visible);
+        String assistantTurn = model.secondCallMessages.stream()
+                .map(Msg::getTextContent)
+                .filter(t -> t != null && t.contains("好的，我帮您查一下。"))
+                .findFirst()
+                .orElse("");
+        assertTrue(!assistantTurn.isEmpty(),
+                "但它必须留在 assistant 消息里 —— 模型下一轮要看得见它，实际: "
+                        + model.secondCallMessages);
+    }
+
+    /** 子串出现次数。 */
+    private static int occurrences(String text, String needle) {
+        if (text == null || needle == null || needle.isEmpty()) {
+            return 0;
+        }
+        int count = 0;
+        int idx = text.indexOf(needle);
+        while (idx >= 0) {
+            count++;
+            idx = text.indexOf(needle, idx + needle.length());
+        }
+        return count;
     }
 }
