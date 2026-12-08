@@ -34,7 +34,7 @@ customer_work 是「**一个带治理、记忆、审批、评估、风控的客�
 | 2 | 短期记忆 / 会话状态 | state store + 版本 CAS + Harness 记忆水合 | 框架 state store（memory/redis）+ 冲突策略 | 中 |
 | 3 | 长期记忆 | 30 个类：主体键/同意闸门/保留策略/事实召回 | ❌ 无 | **大** |
 | 4 | 上下文管理 | 压缩 + 裁剪 + 工具结果驱逐 + 上下文预算 + 动态选项 | 压缩（阶段 B6 新做） | 中 |
-| 5 | 工具体系 | 主体授权闸门 + 意图收窄 + 工具守卫 + 人工审批 + 退款风险 | deny 规则 + 审计 + 一个业务工具 | **大** |
+| 5 | 工具体系 | 主体授权闸门 + **意图→工具面收窄** + 工具守卫 + 人工审批 + 退款风险（⚠️ **没有字面「意图树」**，最接近的是 intent→专家映射与 intent→工具面收窄） | deny 规则 + 审计 + 一个业务工具 | **大** |
 | 6 | 沙箱与执行环境 | ✅（Harness sandbox + 文件系统 + artifact 交付） | ❌ 无 | 中（demo 不必需） |
 | 7 | MCP / Skill / 插件 | MCP 客户端挂载 + Skill 仓库与策展 | ❌ 无 | 中 |
 | 8 | 多 Agent 编排 | MultiAgentOrchestrator + 子 agent + 循环保护 | ❌ 无 | 小（demo 不必需） |
@@ -236,6 +236,55 @@ ai:
    迁移时改成「连接级 SET」或「事务内 `SET LOCAL`」，并加一条「实际生效值」的断言。
 3. 🟡 **双份向量存储**：`cs_knowledge.embedding JSONB`（`:201`）与 `cs_knowledge_vector.embedding vector(1536)`（`:231`）并存
    ⇒ 必须定唯一权威源，否则两份向量会不一致。
+
+---
+
+## 三·补二：customer_work 逐维度深挖（第二路调研）
+
+> 第二路调研把 customer_work 的 13 个维度逐项读完了，补几条**上面表格没写细的**，以及**一条纠正**。
+
+### 3.6 三条纠正与补充
+
+| 项 | 修正/补充 |
+|---|---|
+| **中间件数量** | `MiddlewareOrders` 声明 **26 个 order 常量**，但装配器 `AgentGovernanceAssembler#applyTo` 实际挂 **22 个**（`…/cw/core/agent/AgentGovernanceAssembler.java:85-114`）—— 有些是按配置开关挂的（如 `HumanApprovalMiddleware` 只在 `humanApproval.enabled` 时挂） |
+| **⚠️ 没有字面「意图树」** | `grep "intentTree\|IntentTree\|意图树"` 在 customer-work-starter **零命中**。最接近的是 ① intent→**专家**映射（`MultiAgentOrchestrator.java:431`）② intent→**工具面收窄**（`JevToolScopeMiddleware.java:56`）—— 两者都不是树形结构，**别在简历/文档里写「意图树」** |
+| **上下文管理是三套并存** | ① **Compaction**（仅 Harness 形态，3 个阈值）② **确定性预算裁剪**（全路径都走）③ **工具结果驱逐**（超大结果落盘、上下文只留占位符）—— 不是「一套压缩」，是三套不同形态的机制 |
+
+### 3.7 长期记忆是「双轨」
+
+```
+轨道 A：主体级 LTM（4 张表 + 同意闸门 + 保留策略 + 游标增量整理）
+轨道 B：Harness 分层记忆（MEMORY.md —— MySQL 是权威副本，工作区文件是可落盘副本）
+```
+
+### 3.8 customer_work 的 RAG 是两条路（都值得抄）
+
+| 路径 | 机制 | 价值 |
+|---|---|---|
+| ① 工具路径 | `KnowledgeBaseTools`（AGENTIC 模式） | 模型自己决定要不要查 |
+| ② 每轮瞬态注入 | `KnowledgeInjectionMiddleware` + `ContentSpotlighter.wrap` + 在系统提示追加**隔离规则** | 「RAG 投毒是真实面」——检索到的内容当作**不可信数据**处理 |
+
+### 3.9 可直接抄的 10 件事（按「成本低 + 收益高」排序）
+
+| # | 抄什么 | 出处 | 为什么值（原文的判断） |
+|---|---|---|---|
+| 1 | **循环守卫** | `LoopGuardMiddleware.java:83`：① 消费 `ExceedMaxItersEvent` ② 同名同参工具重复调用计数（阈值 3）③ 耗尽时补去向说明 + 自动转人工 | 成本最低、收益最高。⚠️ 代码注释警告「只改 `AgentResultEvent` 在流式路径上是假性生效」⇒ agent-mvp 有 SSE，**必须同时补增量** |
+| 2 | **工具入参护栏** | `ToolGuardMiddleware.java:41`：公共参数注入 + 数值上限钳制 + 破坏性字符串改写为 `[BLOCKED_BY_TOOL_GUARD]` | 危险指令正则表照抄 `HooksProperties.java:160-164`（递归强制删除 / 删工作区目录 / 删根目录 / 格式化磁盘）—— 约 150 行 |
+| 3 | **工具超时 + 显式串行** | `ToolkitConfigs#sequentialWith`（`:59`）：框架默认 **5 分钟**超时 → 改 15s，并显式 `parallel(false)` | 同时抄「**重试默认 1**」这个决定（`ToolExecutionProperties.java:29-38`）：框架重试对整个工具集统一生效、不区分幂等性 ⇒ **退款类工具重试一次就退两次** |
+| 4 | **状态并发写冲突计数指标** | `AgentStateConflictMetrics.java:39`：Agent 释放那一刻读 `getStateConflictCount()` 打点 | 约 60 行，能把「乐观并发到底冲突了多少次」变成可见数字 |
+| 5 | **HITL 审批闭环** | `PendingApprovalService#executeApproval`（`:114-137`）：claimExecution 带**租约** → 执行 → completeExecution 带 **fencing token** 校验 | 约 200 行。fencing token 是防「审批期间进程重启、别人抢先执行」的关键 |
+| 6 | **转人工 = 工单状态机** | `HandoffService.java:40`：`create → claim → resolve` 三态 | 原文判断：「`transferToHuman` 若只是打日志 + 随机串，用户侧听到『已为您转接』但后台无人可接、无人可查」。**并抄「观察窗口」**（`:104-112`）—— 那是语义缓存准入判断「本轮转过人工」的唯一信号源 |
+| 7 | **死信队列** | `DeadLetterService.java:30`：`record` 永抛异常 + `retryDue` 租约 claim + 按 `type` 分发 handler | 「工具调用失败当前只落一行日志；量一上来就是丢单（用户以为退款提交了，下游根本没收到）」。⚠️ 必须抄「无 handler 直接记 error 不空转」（`:80-83`） |
+| 8 | **评测基线自动对比 + 提示词指纹** | `EvalService#persistAndCompare`（`:169-177`）+ `capturePrompt()`（`:137-140`） | 「改提示词/换模型有据可依」的唯一支点：指标掉了先比指纹 —— 变了看那两版差异，没变就别对着提示词逐字找原因。⚠️ 基线**按写入顺序取、不按时间戳**（`:163-167` 记了同毫秒连跑取不到基线的坑）。建议**先只做离线意图评测**（不调模型、可进 CI） |
+| 9 | **Badcase 回流双出口** | `BadcaseService.java:41`：`record` + `adoptToKnowledge` + `adoptToEvalCase` | ⚠️ **刻意不做自动回流**（`:28-31`）：自动把用户负反馈灌进知识库 = 让最不满的那批用户改写知识 = **投毒面** |
+| 10 | **长期记忆主体键 + 同意闸门** | `MemorySubjectResolver#resolve`（`:18-29`）四维主体键 + `GovernedLongTermMemory` 同意装饰器（`:24-38`） | 原文判断：「**把会话 ID 直接当 userId 是最常见的踩坑** —— 会话 ID 是客户端可控字符串，形如 `u123:conv-*` 就当身份凭据，等于任何人都能读到别人的记忆」。⚠️ 与 agent-mvp 阶段 A/C 做的隔离**直接相关**：我们现在是「userId 来自 JWT 验签」⇒ 主体可信，但**长期记忆的主体键仍要按这个四维设计**，否则跨会话共享记忆时会把会话号当身份 |
+
+**次优先（同样值得，但没进 10 条）**：
+- **RAG 瞬态注入 + 内容隔离**（`KnowledgeInjectionMiddleware.java:171-197`）—— `ContentSpotlighter.wrap` + 系统提示追加隔离规则这一对，直接对应 RAG 投毒面；
+- **MCP 客户端生命周期托管**（`ManagedToolkit.java:30`）—— 框架 `Toolkit` 持 MCP 客户端却无关闭入口 ⇒ 丢引用不会关 SSE 连接；
+- **工具组可停用 + 转人工组不可停用**（`ToolRegistrar.java:185-190`）—— 「配置项不该有的权力」用硬性忽略实现，而不是靠文档提醒；
+- **多 Agent 编排**（`MultiAgentOrchestrator`）—— 成本最高（600 行 + 三级降级），**最后考虑**。
 
 ---
 
