@@ -89,7 +89,7 @@ Set-Location '<到 agent-mvp 的路径>'
 $env:JAVA_HOME='D:\Program Files\JAVA\jdk-21'
 $env:Path="$env:JAVA_HOME\bin;$env:Path"
 
-mvn -B clean test          # 84 条，全用假模型，不联网
+mvn -B clean test          # 296 条，单测全用假模型，不联网、不烧 token
 mvn -B clean package       # 产出 target/agent-mvp-0.1.0-SNAPSHOT.jar
 
 # 接真模型：项目根目录建 .env（从 .env.example 复制）
@@ -111,6 +111,7 @@ mvn -B spring-boot:run
 
 > 本地端点允许没有 Key（本地模型服务不鉴权）；**云端端点漏配 Key 仍然启动即失败**。
 > 代价：CPU 上 8B 模型每轮 12~13 s —— 适合离线自测与演示，不是生产延迟方案。
+> ⚠️ **MiniMax 额度恢复前，yml 默认的云端端点是不通的** ⇒ 要跑通就带上上面那两个 env。
 
 接口：
 

@@ -154,12 +154,33 @@ public class KnowledgeService {
      * 通用词「申请」一个 gram 就能命中 9 条政策 ⇒ 会把一堆不相干的政策当政策答出去。
      * ⇒ 现在按 <b>IDF 加权</b>（BM25 的核心思想）：通用词权重低、专有词权重高。</p>
      */
+    /**
+     * ★ 站 25：<b>这条旧降级路必须与 RAG 的关键词路用同一套阈值</b>。
+     *
+     * <p>否则会出现「工具走 {@code PolicySearch}（≥2 gram）、而直接调
+     * {@code KnowledgeService#search}（1 gram）」的分裂 ——
+     * 同一条问句在两条路上拒答行为不一样。<b>两处共用同一份代码是站 21 的纪律</b>，
+     * 阈值也要共用。</p>
+     */
     private List<KnowledgePO> approximateByBigrams(String question, String category, int limit) {
         List<KnowledgePO> all = this.query.list();
         if (all.isEmpty()) {
             return List.of();
         }
-        return BigramMatcher.match(question, all, category, limit);
+        double minScore = ragProperties == null
+                ? BigramMatcher.MIN_SCORE : ragProperties.resolvedKeywordMinScore();
+        int minGrams = ragProperties == null
+                ? BigramMatcher.MIN_GRAMS : ragProperties.resolvedKeywordMinGrams();
+        return BigramMatcher.match(question, all, category, limit, minScore, minGrams);
+    }
+
+    /** RAG 参数（可选注入：没有 RAG 装配时退回 BigramMatcher 的默认值）。 */
+    private com.example.mvp.config.RagProperties ragProperties;
+
+    /** ★ 站 25：把 RAG 的阈值同步给旧降级路（可选依赖，缺失也不影响启动）。 */
+    @Autowired(required = false)
+    public void setRagProperties(com.example.mvp.config.RagProperties ragProperties) {
+        this.ragProperties = ragProperties;
     }
 
     /**
