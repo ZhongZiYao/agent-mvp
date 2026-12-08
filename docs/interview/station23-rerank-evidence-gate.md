@@ -339,3 +339,8 @@ RAG_RERANK_CANDIDATE_LIMIT=4 java -cp ... com.example.mvp.verify.RagEvalRealChec
 评测（`candidate-limit=4`）
 `向量 32/36、关键词 28/36、混合 32/36、池 33/36、**精排 36/36**、误召回 0/4`，
 其中 **holdout 6 条 6/6**。
+
+> ⚠️ **站 25 把这些数字全推翻了**：语料扩到 51 条、用例扩到 96 条之后，
+> 精排路是 **78/86（91%）**，不是 36/36（100%）——
+> 详见 `station25-corpus-doubling-and-remeasurement.md`。
+> **本页的数字只在那份语料上成立。**
