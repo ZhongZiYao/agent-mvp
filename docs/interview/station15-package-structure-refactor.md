@@ -113,7 +113,96 @@ com.example.mvp
 
 ---
 
-## 7. 后续可做（不急）
+## 7. 分层约定：接口什么时候该写（这一站顺手定的一条纪律）
+
+> 起因：站 15 有人问「service 层是不是该写 interface + impl 类」。
+> 查了两个参照项目 + 本项目的现状，结论是：**不该默认写**。
+
+### 7.1 三个项目的实测对照
+
+| 项目 | Service 是否 interface + impl |
+|---|---|
+| **customer_work**（901 类，生产项目） | ❌ 几乎不用。`grep "^public interface .*Service"` 全仓**只命中 1 个**：`VisionOcrService` —— 那是**外部 OCR 能力的适配点** |
+| **ragent** | ◐ 只有 2 个（`AgentChatService` / `AgentConversationService`），其余业务在 `service/handler` |
+| **agent-mvp** | ❌ Service 都是具体类；**接口只出现在真正需要它的地方**：`ChatSessionStore` / `ChatMessageStore` / `ChatCompactionStore`（memory / jdbc **双实现**） |
+
+### 7.2 结论与理由
+
+**接口的真实价值只有一个：有第二个实现，或它是外部系统的适配点。**
+
+- 加 `XxxService` 接口 + `XxxServiceImpl` 的成本：类数翻倍、Spring 注入要靠 `@Qualifier` 消歧义、
+  IDE 跳转多一跳、**而收益是 0**（只有一个实现，接口只是把同一段逻辑挪个位置）。
+- 本项目的测试替身用的是**窄查询端口**（`OrderQuery` / `TraceQuery` / `RefundQuery` / `KnowledgeQuery`）——
+  它只在「被测的那一个方法」上开一个缝，比在整个 Service 前面套一层 interface **更省、更贴切**，
+  而且不会把「实现细节」也暴露成公共 API。
+- **但真有两套实现时，接口是必需的** —— 本项目的 `ChatSessionStore`（memory / jdbc）就是样板：
+  换存储实现不碰业务代码。
+
+### 7.3 什么时候本项目应当加接口
+
+| 场景 | 做法 |
+|---|---|
+| 换一个外部系统/框架（VectorStore、MCP 客户端、支付网关、OCR） | **加接口**（照 `VisionOcrService` 与 `ChatSessionStore` 的形态） |
+| 一个能力有 ≥2 个实现（memory / jdbc / redis） | **加接口**（已经是这样） |
+| 只是「想符合传统三层写法」 | **不加** —— 多一个类、少一层间接、零收益 |
+
+---
+
+## 9. 附：为什么「几乎看不到 SQL 与 XML」——这是刻意的（实测）
+
+> 起因：站 15 有人问「mapper 里几乎没看到 sql 语句或 xml 文件」。
+
+### 9.1 事实
+
+`dao/mapper/` 下 8 个 Mapper **全是空的**，只有一行：
+
+```java
+@Mapper
+public interface OrderMapper extends BaseMapper<OrderPO> { }
+```
+
+SQL 由 **MyBatis-Plus 的 `BaseMapper` + `LambdaQueryWrapper` 在运行期生成**：
+
+```java
+// OrderService#queryByOrderNo
+orderMapper.selectOne(new LambdaQueryWrapper<OrderPO>()
+        .eq(OrderPO::getOrderNo, orderNo)   // 显式过滤
+        .eq(OrderPO::getUserId, userId));    // 显式过滤（站 11 的第一道保险）
+```
+
+### 9.2 实测：真正执行的 SQL（MyBatis DEBUG 日志）
+
+```
+==> Preparing: SELECT id, session_id, user_id, title, ... FROM cs_session
+                WHERE (session_id = ?) AND user_id = 'u-f453ab5d960d4b0d'
+==> Parameters: u-f453ab5d960d4b0d-11bc71e4(String)
+```
+
+⚠️ **注意那个 `AND user_id = 'u-...'`：它不是代码写的。**
+它是 `UserScopeLineHandler`（MyBatis-Plus 的 `TenantLineHandler`）
+在 **SQL 解析层自动注入**的 —— 站 11 阶段 C 的用户范围过滤。
+⇒ **业务代码忘了写 `where user_id` 也越不了权**，这是第二道保险；
+⇒ 也正因为 SQL 是运行时被改写的，**从代码里读 mapper 是读不出隔离逻辑的**，
+必须去日志里看（站 11 的隔离验收就是靠这两行日志做的）。
+
+### 9.3 什么时候才该写 XML
+
+| 场景 | 本项目现状 |
+|---|---|
+| 多表 join / 聚合 / 子查询 / 窗口函数 | 没有 |
+| 批量 upsert、复杂动态条件、存储过程 | 没有 |
+| ⇒ 结论 | **`BaseMapper` + `LambdaQueryWrapper` 覆盖 99% 场景，XML 一条都不需要** |
+
+`OrderMapper` 的注释写着这句纪律：**「只有复杂查询才值得写 XML —— 那时候再写，别一开始就上。」**
+
+### 9.4 想看 SQL 怎么办
+
+`application.yml` 里 MyBatis 的日志实现是 `Slf4jImpl`，开发期默认打：
+`==> Preparing:`（带占位符的 SQL）+ `==> Parameters:`（参数值）两行。
+
+---
+
+## 10. 后续可做（不急）
 
 | 候选 | 价值 | 成本 |
 |---|---|---|
