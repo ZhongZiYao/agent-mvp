@@ -80,6 +80,8 @@ public final class RagEvalRealCheck {
     private static final double PASS_RECALL3 = 0.99;
     /** 判据：向量检索原始 top-3 的命中至少这么高（基线 1.000）。 */
     private static final double PASS_RAW_RECALL3 = 0.99;
+    /** 判据：工具实际返回的第一条命中至少这么高（基线 = 与向量路一致）。 */
+    private static final double PASS_TOOL_HIT1 = 0.88;
 
     public static void main(String[] args) {
         String pgUrl = env("PG_URL", "jdbc:postgresql://127.0.0.1:5432/customer_service");
@@ -103,6 +105,8 @@ public final class RagEvalRealCheck {
             System.out.println("语料：" + corpus.size() + " 条政策");
 
             List<Case> cases = readGoldenSet(Path.of(goldenPath));
+            System.out.println("黄金集版本 = " + goldenSetVersion(Path.of(goldenPath))
+                    + "（★ 阈值是量在这个语料版本上的，扩语料必须重新量）");
             System.out.println("黄金集：" + cases.size() + " 条用例（"
                     + cases.stream().filter(c -> c.expected().isEmpty()).count() + " 条不该召回）");
 
@@ -126,11 +130,13 @@ public final class RagEvalRealCheck {
                         .build();
                 PgVectorPolicySearch search = new PgVectorPolicySearch(knowledge, properties);
 
+                int topK = properties.resolvedTopK();
                 int answerable = 0;
                 int hit1 = 0;
                 int hit3 = 0;
                 int rawHit3 = 0;
                 int keywordHit1 = 0;
+                int toolHit1 = 0;
                 int falsePositives = 0;
                 List<String> misses = new ArrayList<>();
                 List<String> nearMisses = new ArrayList<>();
@@ -142,8 +148,8 @@ public final class RagEvalRealCheck {
                     //   chunks    = 裁剪后【用户真正看到】的那一份
                     //   混在一起量 ⇒ 指标会随 margin 变义（margin=0 时退化成 Recall@1），
                     //   调 margin 时读数就不可比了。
-                    List<RagChunk> rawChunks = search.searchRaw(testCase.query(), 3);
-                    List<RagChunk> chunks = search.search(testCase.query(), 3);
+                    List<RagChunk> rawChunks = search.searchRaw(testCase.query(), topK);
+                    List<RagChunk> chunks = search.search(testCase.query(), topK);
                     if (testCase.expected().isEmpty()) {
                         // ★ 关键词降级路也要查：向量路没召回还不够 ——
                         //   降级路（2-gram 近似匹配）若硬凑出一条，工具就会拿它当政策答。
@@ -200,19 +206,27 @@ public final class RagEvalRealCheck {
                     if (keywordTop1) {
                         keywordHit1++;
                     }
+                    // ★【工具实际返回】= 向量路非空就用它，空了才走关键词路 —— 这才是用户真正看到的
+                    String toolTop1 = !docIds.isEmpty() ? docIds.get(0)
+                            : (keywordHits.isEmpty() ? null : keywordHits.get(0).docId());
+                    if (expected.equals(toolTop1)) {
+                        toolHit1++;
+                    }
                 }
 
                 double recall1 = answerable == 0 ? 0 : (double) hit1 / answerable;
                 double recall3 = answerable == 0 ? 0 : (double) hit3 / answerable;
                 double rawRecall3 = answerable == 0 ? 0 : (double) rawHit3 / answerable;
-                System.out.printf("%n【用户看到的那一份】Recall@1 = %.3f（%d/%d）%n"
-                                + "【用户看到的那一份】命中在返回列表内 = %.3f（%d/%d）%n"
-                                + "【向量检索原始 top-3】rawRecall@3 = %.3f（%d/%d）%n"
+                System.out.printf("%n【向量路（裁剪后）】Recall@1 = %.3f（%d/%d）%n"
+                                + "【向量路（裁剪后）】命中在返回列表内 = %.3f（%d/%d）%n"
+                                + "【向量路（未裁剪）】rawRecall@top-k = %.3f（%d/%d）%n"
                                 + "【降级路（关键词近似）】降级命中 = %.3f（%d/%d）%n"
+                                + "★【工具实际返回（向量优先、空了才降级）】命中 = %.3f（%d/%d）%n"
                                 + "不该召回的误召回 = %d 条%n",
                         recall1, hit1, answerable, recall3, hit3, answerable,
                         rawRecall3, rawHit3, answerable,
-                        (double) keywordHit1 / answerable, keywordHit1, answerable, falsePositives);
+                        (double) keywordHit1 / answerable, keywordHit1, answerable,
+                        (double) toolHit1 / answerable, toolHit1, answerable, falsePositives);
                 if (!misses.isEmpty()) {
                     System.out.println("★ 完全没召回的用例（标准答案不在返回列表里）：");
                     misses.forEach(m -> System.out.println("  - " + m));
@@ -234,7 +248,12 @@ public final class RagEvalRealCheck {
                     failures++;
                 }
                 if (rawRecall3 < PASS_RAW_RECALL3) {
-                    System.out.println("✗ rawRecall@3 低于判据 " + PASS_RAW_RECALL3);
+                    System.out.println("✗ rawRecall@top-k 低于判据 " + PASS_RAW_RECALL3);
+                    failures++;
+                }
+                double toolRecall = answerable == 0 ? 0 : (double) toolHit1 / answerable;
+                if (toolRecall < PASS_TOOL_HIT1) {
+                    System.out.println("✗ 工具实际返回的命中低于判据 " + PASS_TOOL_HIT1);
                     failures++;
                 }
                 if (falsePositives > 0) {
@@ -400,6 +419,14 @@ public final class RagEvalRealCheck {
             System.out.println("读语料失败：" + e);
         }
         return corpus;
+    }
+
+    /** 黄金集的版本号（语料版本 —— 阈值是量在它上面的）。 */
+    @SuppressWarnings("unchecked")
+    private static String goldenSetVersion(Path path) throws Exception {
+        Map<String, Object> root = new com.fasterxml.jackson.databind.ObjectMapper()
+                .readValue(Files.readString(path, StandardCharsets.UTF_8), Map.class);
+        return String.valueOf(root.getOrDefault("version", "?"));
     }
 
     /** 语料条数。 */
