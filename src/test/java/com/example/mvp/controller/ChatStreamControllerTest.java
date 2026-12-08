@@ -135,7 +135,8 @@ class ChatStreamControllerTest {
 
         Object result = controller.stream(
                 new ChatStreamController.ChatRequest("s-1", "你好"),
-                mockRequest("demo"));
+                mockRequest("demo"),
+                mockResponse());
 
         assertTrue(result instanceof SseEmitter,
                 "MVC 版的 SSE 端点必须返回 SseEmitter，实际: " + result.getClass());
@@ -166,6 +167,15 @@ class ChatStreamControllerTest {
         request.setAttribute(
                 com.example.mvp.security.AuthInterceptor.ATTR_USERNAME, userId);
         return request;
+    }
+
+    /**
+     * ★ 站 16：SSE 端点现在多收一个 {@code HttpServletResponse} ——
+     * 用来在每帧之后 {@code flushBuffer()}（否则数据卡在容器的响应缓冲里，
+     * 打字机效果消失）。
+     */
+    private static jakarta.servlet.http.HttpServletResponse mockResponse() {
+        return new org.springframework.mock.web.MockHttpServletResponse();
     }
 
     @Test
@@ -218,7 +228,7 @@ class ChatStreamControllerTest {
 
         // 端点方法本身不抛异常，且返回的 emitter 非空 —— 证明「缺省会话号」这条路是通的。
         SseEmitter emitter = controller.stream(
-                new ChatStreamController.ChatRequest(null, "你好"), mockRequest("demo"));
+                new ChatStreamController.ChatRequest(null, "你好"), mockRequest("demo"), mockResponse());
         assertNotNull(emitter);
     }
 

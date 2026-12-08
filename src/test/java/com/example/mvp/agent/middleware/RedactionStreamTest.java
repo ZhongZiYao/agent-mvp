@@ -273,7 +273,24 @@ class RedactionStreamTest {
                 .map(e -> (TextBlockDeltaEvent) e)
                 .toList();
 
-        assertEquals(2, deltas.size(), "两个来源的块应当各放出一个 delta，实际: " + deltas.size());
+        // ⚠️ 站 16：放行粒度变了（尾部保持 ⇒ 一个块会放行多次），
+        //    所以这里断言的是【意图】——两个来源各放自己的正文、互不串台，
+        //    而不是「恰好两个 delta」。
+        //    ⚠️ 拼接必须【按来源分组】再拼：两个来源的 delta 是交错到达的，
+        //    全局拼起来会把「主智能体…」和「子智能体…」接成一句。
+        assertTrue(deltas.size() >= 2, "两个来源的块都应当有正文放出，实际: " + deltas.size());
+        String mainText = deltas.stream()
+                .filter(d -> d.getSource() == null)
+                .map(TextBlockDeltaEvent::getDelta)
+                .reduce("", String::concat);
+        String subText = deltas.stream()
+                .filter(d -> "sub-1".equals(d.getSource()))
+                .map(TextBlockDeltaEvent::getDelta)
+                .reduce("", String::concat);
+        assertTrue(mainText.contains("主智能体手机号"), "主智能体的正文必须在，实际: " + mainText);
+        assertFalse(mainText.contains("子智能体"), "主智能体的块里不能混进子智能体的正文，实际: " + mainText);
+        assertTrue(subText.contains("子智能体手机号"), "子智能体的正文必须在，实际: " + subText);
+        assertFalse(subText.contains("主智能体"), "子智能体的块里不能混进主智能体的正文，实际: " + subText);
         for (TextBlockDeltaEvent d : deltas) {
             assertFalse(d.getDelta().contains(PHONE), "每个块都要脱敏，实际: " + d.getDelta());
         }

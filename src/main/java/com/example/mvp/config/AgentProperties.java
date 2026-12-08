@@ -36,7 +36,8 @@ public record AgentProperties(
         Boolean useModelExecutionConfig,
         String conflictPolicy,
         String permissionMode,
-        List<String> deniedTools) {
+        List<String> deniedTools,
+        Boolean finalAnswerFilterEnabled) {
 
     /** 缺省迭代上限。 */
     private static final int DEFAULT_MAX_ITERS = 5;
@@ -122,5 +123,25 @@ public record AgentProperties(
 
     public List<String> resolvedDeniedTools() {
         return deniedTools == null ? List.of() : deniedTools;
+    }
+
+    /**
+     * ★ 站 16：是否挂框架自带的 {@code FinalAnswerFilterMiddleware}。
+     *
+     * <p><b>默认关（false）</b>，理由是实测（8093，脚本化慢模型）：</p>
+     * <pre>
+     *   裸 agent                        ：delta 在 468ms / 784ms / 1087ms 逐片到达
+     *   挂 FinalAnswerFilterMiddleware  ：3 个 delta 全部在 931ms 到达（一次性）
+     * </pre>
+     * <p>它只覆写 {@code onReasoning}（站 4 的结论没错），但它<b>缓冲的正是推理阶段产生的
+     * 文本块事件</b>，整轮结束时才一次性放出来 ⇒ <b>打字机效果被它整个吃掉</b>。
+     * 站 3 当时的注释（「这会吃掉流式打字机效果」）是对的，站 4 的结论只对了一半。</p>
+     *
+     * <p>它换来的收益是「丢掉模型调用工具前的中间叙述」（例如「好的，我来帮你查一下」）。
+     * 我们的提示词已经要求「先结论后细节」，而那段中间叙述<b>流式展示给用户其实是加分的</b>
+     * ⇒ 默认不挂；真需要「只留最终答复」时再打开。</p>
+     */
+    public boolean resolvedFinalAnswerFilterEnabled() {
+        return finalAnswerFilterEnabled != null && finalAnswerFilterEnabled;
     }
 }

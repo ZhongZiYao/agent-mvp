@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -70,15 +71,17 @@ class MvpAgentFactoryTest {
         assertNotNull(middlewares, "中间件列表应存在");
         assertTrue(middlewares.stream().anyMatch(m -> m instanceof ToolAuditMiddleware),
                 "自建的工具审计中间件应装上");
-        assertTrue(middlewares.stream().anyMatch(m -> m instanceof FinalAnswerFilterMiddleware),
-                "框架自带的 FinalAnswerFilterMiddleware 应装上");
+        // ★ 站 16：框架自带的 FinalAnswerFilterMiddleware **默认不挂** ——
+        //   它会把 delta 缓冲到整轮结束，打字机效果全没了（实测见 AgentProperties 的 javadoc）。
+        assertFalse(middlewares.stream().anyMatch(m -> m instanceof FinalAnswerFilterMiddleware),
+                "默认不应挂 FinalAnswerFilterMiddleware —— 它会吃掉打字机效果");
     }
 
     @Test
     @DisplayName("站2-2：deny 规则装上后，框架的 PermissionContextState 能看到")
     void denyRulesAreVisible() {
         AgentProperties properties = new AgentProperties(
-                5, 2, 5, 60, 500, 2.0d, false, "OVERWRITE", "DEFAULT", List.of("submit_refund"));
+                5, 2, 5, 60, 500, 2.0d, false, "OVERWRITE", "DEFAULT", List.of("submit_refund"), null);
         MvpAgentFactory f = factory(properties, new MvpTestFixtures.CapturingModel(),
                 new InMemoryAgentStateStore());
 

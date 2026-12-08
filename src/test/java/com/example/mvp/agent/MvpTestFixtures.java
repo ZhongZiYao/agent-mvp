@@ -48,7 +48,7 @@ public final class MvpTestFixtures {
                 false,  // useModelExecutionConfig
                 "OVERWRITE",
                 "DEFAULT",
-                List.of());
+                List.of(), null);
     }
 
     /** 打开 {@code modelExecutionConfig} 的装配参数。 */
@@ -57,7 +57,7 @@ public final class MvpTestFixtures {
                 5, 2, 5, 60, 500, 2.0d,
                 true,                "OVERWRITE",
                 "DEFAULT",
-                List.of());
+                List.of(), null);
     }
 
     /** 治理装配器（无可插拔中间件）。 */

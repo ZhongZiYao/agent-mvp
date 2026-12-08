@@ -205,6 +205,10 @@ mvp:
     permission-mode: DEFAULT
     # 禁止调用的工具名清单（框架给引擎，规则语义自己写）
     denied-tools: []
+    # ★ 站 16：框架自带的 FinalAnswerFilterMiddleware（丢工具调用前的中间叙述）
+    #   ⚠️ 默认【关】：实测它会把 delta 缓冲到整轮结束 —— 打字机效果全没了。
+    #      需要「只保留最终答复」时再打开（代价：没有逐字效果）。
+    final-answer-filter-enabled: ${MVP_FINAL_ANSWER_FILTER_ENABLED:false}
 
 logging:
   level:

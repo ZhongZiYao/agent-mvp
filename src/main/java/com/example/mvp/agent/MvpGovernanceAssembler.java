@@ -114,10 +114,11 @@ public class MvpGovernanceAssembler {
         builder.middleware(toolAudit);       // order 100：工具调用审计
 
         // 框架自带中间件：最终答复过滤。
-        // ⚠️ 它的 order 取框架默认值 1，比本 demo 的治理件（100~150）都小 ⇒ 稳定落在【最内层】。
-        // ⚠️ 它的语义是「丢弃模型调用工具前的中间叙述，缓冲到 ModelCallEnd 再一次性放出」——
-        //    这会吃掉流式打字机效果。本 demo 只挂它做对照，不依赖它的行为。
-        builder.middleware(finalAnswerFilter);
+        // ⚠️ 站 16：**默认不挂** —— 实测它会把 delta 缓冲到整轮结束，打字机效果全没了。
+        //   需要「只保留最终答复、丢掉工具调用前的中间叙述」时再打开。
+        if (properties.resolvedFinalAnswerFilterEnabled()) {
+            builder.middleware(finalAnswerFilter);
+        }
 
         // 可插拔中间件：外部容器里的所有 MiddlewareBase Bean。
         // ⚠️ 这里【刻意不做预排序】：框架 build() 里会按 order() 降序重排一次，
