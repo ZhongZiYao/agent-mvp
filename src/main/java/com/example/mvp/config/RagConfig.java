@@ -34,12 +34,19 @@ import org.springframework.context.annotation.Configuration;
  * <b>每次操作开一条连接</b>（不是连接池，也不是共享一条）⇒ 并发上是安全的，
  * 代价是每次召回多一次连接建立（本地库可忽略）。</p>
  *
- * <h3>为什么整层按 {@code mvp.rag.enabled} 门控</h3>
- * <p>没有向量库 / 没有本地 embedding 服务时，应用要能<b>照常起来</b>
+ * <h3>为什么整层按 {@code mvp.rag.enabled} + {@code mvp.datasource.enabled} 门控</h3>
+ * <p>向量检索<b>离不开数据库</b>（向量表在那儿）⇒ 两个开关都得开。</p>
+ * <p>⚠️ <b>刻意不用 {@code matchIfMissing=true}</b>：
+ * 那会让「属性缺失」被当成「开关打开」——
+ * 而 {@code mvp.datasource.enabled} 缺失时 {@code KnowledgeService}（另一个门控，
+ * 默认不匹配）是<b>不存在</b>的 ⇒ 入库 Runner 会因为注入不到 Bean 而让应用启动失败。
+ * 两个属性在 {@code application.yml} 里都有默认值 ⇒ 属性永远存在 ⇒ 条件按值判定即可。</p>
+ *
+ * <p>没有数据库 / 关掉 RAG 时，应用要能<b>照常起来</b>
  * —— 「不装数据库也能跑」这条便利同样适用于「不装向量检索也能跑」。</p>
  */
 @Configuration(proxyBeanMethods = false)
-@ConditionalOnProperty(name = "mvp.rag.enabled", havingValue = "true", matchIfMissing = true)
+@ConditionalOnProperty(name = {"mvp.rag.enabled", "mvp.datasource.enabled"}, havingValue = "true")
 public class RagConfig {
 
     private static final Logger log = LoggerFactory.getLogger(RagConfig.class);
