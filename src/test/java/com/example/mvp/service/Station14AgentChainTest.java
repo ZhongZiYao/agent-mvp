@@ -118,7 +118,7 @@ class Station14AgentChainTest {
                         return List.of();
                     }
                 })));
-        toolkit.registerTool(new KnowledgeTools(new KnowledgeService((k, c, l) -> List.of())));
+        toolkit.registerTool(new KnowledgeTools((query, topK) -> List.of()));
         return toolkit;
     }
 

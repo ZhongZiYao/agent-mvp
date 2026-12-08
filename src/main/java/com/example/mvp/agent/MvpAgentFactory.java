@@ -207,7 +207,7 @@ public class MvpAgentFactory {
         // ★ 站 19：向量召回是【可选依赖】—— mvp.rag.enabled=false 时它不存在，
         //   工具就只剩关键词直查那条路（降级而不是启动失败）。
         PolicySearch policySearch = policySearchProvider == null ? null : policySearchProvider.getIfAvailable();
-        this.knowledgeTools = new KnowledgeTools(knowledgeService, policySearch);
+        this.knowledgeTools = new KnowledgeTools(policySearch);
     }
 
     /**

@@ -66,7 +66,7 @@ class PgVectorPolicySearchTest {
 
     private static RagProperties properties(double margin) {
         return new RagProperties(true, null, null, 1024, "cs_knowledge_vector", 3, 0.6, margin,
-                300, 50);
+                300, 50, true, "bigram", 20, 3.0, 1.0);
     }
 
     @Test

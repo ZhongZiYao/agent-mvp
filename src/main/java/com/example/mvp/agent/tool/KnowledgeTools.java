@@ -1,8 +1,6 @@
 package com.example.mvp.agent.tool;
 
-import com.example.mvp.dao.entity.KnowledgePO;
 import com.example.mvp.exception.AbstractException;
-import com.example.mvp.service.KnowledgeService;
 import com.example.mvp.service.rag.PolicySearch;
 import com.example.mvp.service.rag.RagChunk;
 import io.agentscope.core.tool.Tool;
@@ -50,24 +48,14 @@ import java.util.List;
  */
 public class KnowledgeTools {
 
-    private final KnowledgeService knowledgeService;
-    /** ★ 站 19：向量召回（可为 null ⇒ 只剩关键词直查）。 */
+    /** ★ 站 19/22：检索层（向量路 + 关键词路，RRF 融合；可为 null ⇒ 没有政策能力）。 */
     private final PolicySearch policySearch;
 
-    public KnowledgeTools(KnowledgeService knowledgeService, PolicySearch policySearch) {
-        this.knowledgeService = knowledgeService;
+    public KnowledgeTools(PolicySearch policySearch) {
         this.policySearch = policySearch;
     }
 
-    /**
-     * ★ 站 19：<b>只有关键词直查</b>的构造（向量检索没装 / 被关掉时的形态）。
-     *
-     * <p>与 {@code mvp.rag.enabled=false} 时的运行形态一致：
-     * 工具照样能用，只是检索退化成站 14 的那条 LIKE 路。</p>
-     */
-    public KnowledgeTools(KnowledgeService knowledgeService) {
-        this(knowledgeService, null);
-    }
+
 
     /**
      * 检索平台售后政策。
@@ -119,42 +107,37 @@ public class KnowledgeTools {
                     + "category 可选值 退款 / 退货 / 物流 / 换货）";
         }
 
-        // ── 主路：向量召回 ─────────────────────────────────────────────
-        String degraded = null;
-        if (policySearch != null) {
-            try {
-                List<RagChunk> chunks = policySearch.search(
-                        safeQuery == null ? safeCategory : safeQuery, safeTopK);
-                if (!chunks.isEmpty()) {
-                    return formatChunks(chunks);
-                }
-                // 没命中 ⇒ 继续走辅路（混合检索：精确名词会被向量稀释，LIKE 更准）
-            } catch (RuntimeException e) {
-                // ⚠️ 检索不可用（向量库/embedding 服务故障）——
-                //    说「暂时查不了」并降级，【不】说成「平台没这条政策」（把故障说成事实是最坏的错）。
-                degraded = "（向量检索暂时不可用：" + e.getMessage() + "，已退回关键词直查）";
-            }
-        }
-
-        // ── 辅路：关键词直查（站 14 的那条路）──────────────────────────
-        if (knowledgeService == null) {
+        if (policySearch == null) {
             return "当前未接入知识库，无法查询平台政策。请建议用户联系人工客服确认。";
         }
+
+        // ★ 站 22：检索层现在是【混合检索】（向量路 + 关键词路，RRF 融合）。
+        //   ⇒ 降级语义变了：关键词路是<b>常驻的一路</b>，不是「向量挂了才走的兜底」，
+        //   所以这里不再有「已退回关键词直查」那句话 ——
+        //   「检索不可用」只在<b>整条链都不可用</b>时出现（两路都挂）。
         try {
-            List<KnowledgePO> hits = knowledgeService.searchPolicy(safeQuery, safeCategory, safeTopK);
-            if (hits.isEmpty()) {
+            List<RagChunk> chunks = policySearch.search(
+                    safeQuery == null ? safeCategory : safeQuery, safeTopK);
+            if (chunks.isEmpty()) {
                 // ⚠️ 查不到就说查不到 —— 规则类问题最忌讳凭印象回答
-                return (degraded == null ? "" : degraded)
-                        + "未检索到相关政策。"
+                return "未检索到相关政策。"
                         + "请不要凭印象回答规则问题，建议用户联系人工客服确认。";
             }
-            return (degraded == null ? "" : degraded + "\n") + formatPolicies(hits);
-        } catch (AbstractException e) {
-            return "查询失败：" + e.getMessage();
+            return formatChunks(chunks);
+        } catch (RuntimeException e) {
+            // ★ 检索不可用 ≠ 没有这条政策 —— 说「暂时查不了」，别把故障说成事实
+            return "政策检索服务暂时不可用（" + e.getMessage() + "）。"
+                    + "请建议用户稍后再试或联系人工客服确认，不要凭印象回答规则问题。";
         }
     }
 
-    /** 向量召回结果的格式化（带来源与相似度）。 */
+    /**
+     * 召回结果的格式化（带来源、命中通道与相似度）。
+     *
+     * <p>★ 站 22：<b>分数语义必须分清</b> ——
+     * 相似度是<b>向量路</b>的 cosine（关键词路命中时<b>没有</b>相似度），
+     * RRF 融合分是名次型分数、不可跨问句比较 ⇒ <b>不把它当相似度给模型看</b>。</p>
+     */
     private static String formatChunks(List<RagChunk> chunks) {
         StringBuilder sb = new StringBuilder();
         sb.append("检索到 ").append(chunks.size()).append(" 条平台政策：\n");
@@ -167,21 +150,7 @@ public class KnowledgeTools {
             if (chunk.score() != null) {
                 sb.append(String.format("，相似度 %.2f", chunk.score()));
             }
-            sb.append("）\n");
-        }
-        return sb.toString().trim();
-    }
-
-    /** 关键词直查结果的格式化（与向量路径同一形状，模型读起来一致）。 */
-    private static String formatPolicies(List<KnowledgePO> hits) {
-        StringBuilder sb = new StringBuilder();
-        sb.append("检索到 ").append(hits.size()).append(" 条平台政策：\n");
-        for (KnowledgePO hit : hits) {
-            sb.append("- 【").append(hit.getTitle()).append("】").append(hit.getContent());
-            sb.append("（来源：").append(blankTo(hit.getSource(), "平台规则"));
-            if (hit.getCategory() != null) {
-                sb.append("，分类：").append(hit.getCategory());
-            }
+            sb.append("，命中：").append(blankTo(chunk.origin(), "检索"));
             sb.append("）\n");
         }
         return sb.toString().trim();

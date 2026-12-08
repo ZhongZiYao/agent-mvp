@@ -1,40 +1,32 @@
 package com.example.mvp.service;
 
 import com.example.mvp.agent.tool.KnowledgeTools;
-import com.example.mvp.dao.entity.KnowledgePO;
 import com.example.mvp.service.rag.PolicySearch;
 import com.example.mvp.service.rag.RagChunk;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * ★ 站 19：<b>政策工具的三条检索路径</b>。
+ * ★ 站 19/22：<b>政策工具的检索契约</b>的用例（离线）。
  *
- * <h3>为什么这三条路径都要有用例</h3>
+ * <h3>★ 站 22 的语义变化</h3>
+ * <p>站 19 时关键词路是<b>降级兜底</b>（只有向量服务不可用时才走，输出会标
+ * 「已退回关键词直查」）。站 22 起它是<b>常驻的一路</b>（混合检索的一部分）
+ * ⇒ 工具的契约变成：
  * <ul>
- *   <li><b>向量命中</b> —— 主路；</li>
- *   <li><b>向量不可用</b> ⇒ 降级到关键词直查，<b>而且降级要看得见</b>
- *       （模型得知道这条政策是「退而求其次」查到的）；</li>
- *   <li><b>两路都没命中</b> ⇒ 明确说「未检索到」，
- *       让模型别凭印象答规则（规则类问题最忌讳编造）。</li>
+ *   <li>检索层返回什么就按什么输出，<b>带来源、带命中通道</b>；</li>
+ *   <li><b>「没命中」与「检索不可用」必须分开</b>：前者说「未检索到…不要凭印象」，
+ *       后者说「暂时不可用…稍后再试」—— <b>把故障说成「平台没这条政策」是最坏的一种错</b>。</li>
  * </ul>
- *
- * <p><b>零外部依赖</b>：检索给假实现、知识库给假实现 ⇒
- * 不连库、不联网、不依赖本地 embedding 服务（这是本项目一贯的纪律）。</p>
- *
- * <p>⚠️ 本类放在 {@code com.example.mvp.service} 包里：
- * {@code KnowledgeService} 的查询端口是<b>包级</b>的（单测替身只能在本包构造），
- * 与 {@code Station14ToolsTest} 同一处。</p>
  */
 class PolicyToolsRagTest {
 
-    /** 假检索：可设成命中 / 空 / 抛异常。 */
+    /** 假检索端口：可设成命中 / 空 / 抛异常。 */
     private static final class FakeSearch implements PolicySearch {
 
         private final List<RagChunk> chunks;
@@ -59,47 +51,34 @@ class PolicyToolsRagTest {
         }
     }
 
-    private static RagChunk chunk() {
+    private static RagChunk vectorHit() {
         return new RagChunk("kb-refund-arrival", "c0", "退款到账时间", "退款",
-                "after-sales-policy.md", "退款审核通过后，款项将在 3 个工作日内原路返回至原支付账户。", 0.82);
+                "after-sales-policy.md", "退款审核通过后，款项将在 3 个工作日内原路返回至原支付账户。",
+                0.82, "向量", 0.0161);
     }
 
-    private static KnowledgePO policy() {
-        KnowledgePO po = new KnowledgePO();
-        po.setDocId("kb-refund-arrival");
-        po.setTitle("退款到账时间");
-        po.setContent("退款审核通过后，款项将在 3 个工作日内原路返回至原支付账户。");
-        po.setSource("after-sales-policy.md");
-        po.setCategory("退款");
-        return po;
-    }
-
-    /** 关键词直查的假实现（命中与否由入参决定）。 */
-    private static KnowledgeService keywordService(KnowledgePO hit) {
-        return new KnowledgeService(new KnowledgeService.KnowledgeQuery() {
-            @Override
-            public List<KnowledgePO> search(String keyword, String category, int limit) {
-                return hit == null ? List.of() : List.of(hit);
-            }
-        });
+    private static RagChunk keywordHit() {
+        // ★ 关键词路命中：<b>没有向量相似度</b>（score 必须是 null）
+        return new RagChunk("kb-invoice-timing", "c0", "发票开具时间", "发票",
+                "billing-policy.md", "电子发票在订单完成后 24 小时内开具。",
+                null, "关键词", 0.0081);
     }
 
     @Test
-    @DisplayName("站19-01：向量命中 —— 返回带来源与相似度的政策原文")
-    void vectorHitCarriesSourceAndScore() {
-        KnowledgeTools tools = new KnowledgeTools(keywordService(null), new FakeSearch(List.of(chunk())));
+    @DisplayName("站19-01：命中要带来源（模型才能说「依据平台规则」）")
+    void hitCarriesSource() {
+        KnowledgeTools tools = new KnowledgeTools(new FakeSearch(List.of(vectorHit())));
 
         String out = tools.searchPolicy("到账", null, null);
 
         assertTrue(out.contains("退款到账时间"), "实际: " + out);
         assertTrue(out.contains("after-sales-policy.md"), "必须带来源文件，实际: " + out);
-        assertTrue(out.contains("0.82"), "必须带相似度 —— 模型据此判断这条贴不贴题，实际: " + out);
     }
 
     @Test
     @DisplayName("站19-02：两路都没命中 —— 明确说「未检索到」，不许模型凭印象答规则")
-    void bothPathsMissIsHonest() {
-        KnowledgeTools tools = new KnowledgeTools(keywordService(null), new FakeSearch(List.of()));
+    void missIsHonest() {
+        KnowledgeTools tools = new KnowledgeTools(new FakeSearch(List.of()));
 
         String out = tools.searchPolicy("七天", null, null);
 
@@ -108,33 +87,22 @@ class PolicyToolsRagTest {
     }
 
     @Test
-    @DisplayName("站19-03：向量不可用 ⇒ 降级到关键词直查，而且降级要看得见")
-    void vectorUnavailableFallsBackToKeyword() {
-        KnowledgeTools tools = new KnowledgeTools(keywordService(policy()),
+    @DisplayName("站22-01：检索不可用 ≠ 没有这条政策 —— 要说「暂时不可用」，不是「未检索到」")
+    void unavailableIsNotTheSameAsMiss() {
+        KnowledgeTools tools = new KnowledgeTools(
                 new FakeSearch(new IllegalStateException("向量库不可用：连接被拒")));
 
         String out = tools.searchPolicy("到账", null, null);
 
-        assertTrue(out.contains("退款到账时间"), "降级后仍要给出政策原文，实际: " + out);
-        assertTrue(out.contains("已退回关键词直查"), "降级必须可见 —— 模型要知道自己拿到的不是主路结果，实际: " + out);
+        assertTrue(out.contains("暂时不可用"), "检索故障要说「暂时不可用」，实际: " + out);
+        assertFalse(out.contains("未检索到"),
+                "不能把故障说成「库里没这条」—— 那是把故障说成事实，实际: " + out);
     }
 
     @Test
-    @DisplayName("站19-04：向量不可用且关键词也没有 ⇒ 说「未检索到」而不是说「服务不可用」")
-    void vectorUnavailableAndKeywordMiss() {
-        KnowledgeTools tools = new KnowledgeTools(keywordService(null),
-                new FakeSearch(new IllegalStateException("向量库不可用：连接被拒")));
-
-        String out = tools.searchPolicy("七天", null, null);
-
-        assertTrue(out.contains("未检索到"), "实际: " + out);
-        assertTrue(out.contains("已退回关键词直查"), "降级标记要在，实际: " + out);
-    }
-
-    @Test
-    @DisplayName("站19-05：query 与 category 同时为空要拒绝（那不叫检索）")
+    @DisplayName("站22-02：query 与 category 同时为空要拒绝（那不叫检索）")
     void requiresQueryOrCategory() {
-        KnowledgeTools tools = new KnowledgeTools(keywordService(policy()), new FakeSearch(List.of()));
+        KnowledgeTools tools = new KnowledgeTools(new FakeSearch(List.of(vectorHit())));
 
         String out = tools.searchPolicy(null, null, null);
 
@@ -142,30 +110,15 @@ class PolicyToolsRagTest {
     }
 
     @Test
-    @DisplayName("站19-06：向量召回的入参用 query（没有 query 时才用 category）")
-    void vectorSearchUsesQueryThenCategory() {
-        List<String> seen = new ArrayList<>();
-        PolicySearch recorder = (query, topK) -> {
-            seen.add(query);
-            return List.of();
-        };
-        KnowledgeTools tools = new KnowledgeTools(keywordService(null), recorder);
-
-        tools.searchPolicy("到账", "退款", 3);
-        tools.searchPolicy(null, "退款", 3);
-
-        assertTrue(seen.get(0).equals("到账"), "有 query 时用 query，实际: " + seen);
-        assertTrue(seen.get(1).equals("退款"), "没有 query 时才用 category，实际: " + seen);
-    }
-
-    @Test
-    @DisplayName("站19-07：没装向量检索时（policySearch=null）工具照样能用 —— 关键词直查那条路没死")
-    void worksWithoutVectorSearch() {
-        KnowledgeTools tools = new KnowledgeTools(keywordService(policy()));
+    @DisplayName("站22-03：向量命中的条目带相似度；关键词命中的【没有】相似度（不能拿别的分冒充）")
+    void scoresAreLabeledTruthfully() {
+        KnowledgeTools tools = new KnowledgeTools(new FakeSearch(List.of(vectorHit(), keywordHit())));
 
         String out = tools.searchPolicy("到账", null, null);
 
-        assertTrue(out.contains("退款到账时间"), "实际: " + out);
-        assertFalse(out.contains("向量检索"), "没装向量检索时不该出现降级标记，实际: " + out);
+        assertTrue(out.contains("相似度 0.82"), "向量命中那条要给相似度，实际: " + out);
+        assertTrue(out.contains("命中：关键词"), "要标出命中通道，实际: " + out);
+        assertTrue(out.contains("命中：向量"), "要标出命中通道，实际: " + out);
+        assertFalse(out.contains("0.0161"), "RRF 融合分是名次型分数，不可当相似度给模型看，实际: " + out);
     }
 }

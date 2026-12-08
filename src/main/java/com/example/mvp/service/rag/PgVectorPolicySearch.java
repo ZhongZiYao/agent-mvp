@@ -6,9 +6,6 @@ import io.agentscope.core.rag.model.Document;
 import io.agentscope.core.rag.model.RetrieveConfig;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.stereotype.Component;
-
 import java.util.ArrayList;
 import java.util.List;
 
@@ -30,8 +27,6 @@ import java.util.List;
  * 「相关问题能召回、无关问题召不回」这条性质就不可控。
  * ⇒ 本站把它提到配置里，并且<b>在单测里显式断言</b>。</p>
  */
-@Component
-@ConditionalOnProperty(name = {"mvp.rag.enabled", "mvp.datasource.enabled"}, havingValue = "true")
 public class PgVectorPolicySearch implements PolicySearch {
 
     private static final Logger log = LoggerFactory.getLogger(PgVectorPolicySearch.class);
