@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import AppIcon from './AppIcon.vue'
+import MarkdownContent from './MarkdownContent.vue'
 import type { ChatMessage } from '@/types/api'
 
 /**
@@ -18,11 +19,15 @@ import type { ChatMessage } from '@/types/api'
  *       1920px 屏上不铺满，让行长可控。</li>
  * </ol>
  *
- * <p><b>⚠️ 流式光标的诚实说明</b>：本项目的流式是<b>整块到达</b>
- * （脱敏中间件按 text block 缓冲，块结束才整段放出 ——
- * 这是「绝不漏 PII」的代价，站 4 已定论）。
- * <b>所以打字机光标只在 {@code streaming} 状态出现一瞬间</b>，
- * 不会像 ChatGPT 那样逐字跳动。</p>
+ * <h3>★ 站 17：两阶段渲染</h3>
+ * <p><b>流式期间用纯文本</b>（打字机逐字出现，格式符号先不管）；
+ * <b>结束后</b>再整体渲染成 Markdown（{@link MarkdownContent}）。
+ * 理由：流式中间态的 Markdown 必然是半成品（{@code **} 没闭合、表格只出一半），
+ * 边流边渲染会一直跳 —— 这是社区的<b>两阶段渲染</b>标准做法。</p>
+ *
+ * <p><b>⚠️ 流式光标的诚实说明</b>：本站的流式<b>是逐片到达</b>（站 16 改的：
+ * 脱敏中间件改成「尾部保持」，不再整块缓冲），
+ * 所以光标会像 ChatGPT 那样跟着文字跳动。</p>
  *
  * <p><b>⚠️ 不伪造的能力</b>：后端没有「重新生成」「点赞点踩」「引用来源」的帧，
  * 所以这些按钮<b>不画</b> —— 画了就是点了没反应的假控件。</p>
@@ -34,6 +39,12 @@ const props = defineProps<{
 const isUser = computed(() => props.message.role === 'user')
 const isStreaming = computed(() => props.message.status === 'streaming')
 const isError = computed(() => props.message.status === 'error')
+
+/**
+ * ★ 站 17：流式期间不渲染 Markdown（半成品 Markdown 会跳），
+ * 结束后才渲染 —— 两阶段。
+ */
+const useMarkdown = computed(() => !isUser.value && props.message.status !== 'pending' && props.message.status !== 'streaming')
 
 /** 状态 → 文案。 */
 const statusText = computed(() => {
@@ -88,11 +99,13 @@ async function copyContent(): Promise<void> {
     <div class="content-wrap">
       <!-- 用户消息：有底色的气泡；AI 消息：无底色，文字直接落在页面上 -->
       <div class="bubble" :class="isUser ? 'bubble-user' : 'bubble-assistant'">
-        <p class="text">
+        <!-- ★ 站 17 两阶段：流式期间纯文本（打字机），结束后渲染 Markdown -->
+        <p v-if="!useMarkdown" class="text">
           {{ message.content }}
           <!-- 流式光标：只在 streaming 状态出现 -->
           <span v-if="isStreaming" class="caret" aria-hidden="true"></span>
         </p>
+        <MarkdownContent v-else :text="message.content" />
       </div>
 
       <!-- 元信息行：状态 + 复制（放正文下方，而不是挤在右边） -->

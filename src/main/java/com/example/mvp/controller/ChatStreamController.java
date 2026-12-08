@@ -51,6 +51,11 @@ public class ChatStreamController {
     /** SSE 连接超时（毫秒）。0 = 不超时（Agent 推理时长不可预估）。 */
     static final long SSE_TIMEOUT_MILLIS = 0L;
 
+    /** ★ 站 17：结束原因 —— 正常收尾。 */
+    static final String FINISH_COMPLETED = "COMPLETED";
+    /** ★ 站 17：结束原因 —— 流式中途出错/断开（用户已看到的那半截会照常落库）。 */
+    static final String FINISH_ERROR = "ERROR";
+
     private final MvpAgentFactory agentFactory;
     private final ChatSessionService chatSessionService;
 
@@ -86,7 +91,7 @@ public class ChatStreamController {
         try {
             sessionId = chatSessionService.resolveWritableSession(request.sessionId(), userId);
         } catch (RuntimeException e) {
-            sendError(emitter, httpResponse, e, finished, null, null);
+            sendError(emitter, httpResponse, e, finished, null, null, null);
             return emitter;
         }
 
@@ -101,7 +106,7 @@ public class ChatStreamController {
             lease = chatSessionService.open(userId, sessionId);
         } catch (RuntimeException e) {
             // 并发超限 / 等锁超时 —— 直接把错误推给前端，不让它干等超时
-            sendError(emitter, httpResponse, e, finished, sessionId, null);
+            sendError(emitter, httpResponse, e, finished, sessionId, null, null);
             return emitter;
         }
 
@@ -142,11 +147,11 @@ public class ChatStreamController {
                     .contextWrite(ctx -> ctx.put(CurrentUserContext.CONTEXT_KEY, userId))
                     .subscribe(
                             delta -> send(emitter, httpResponse, SseFrame.delta(delta), accumulated, finished),
-                            error -> sendError(emitter, httpResponse, error, finished, sessionId, lease),
+                            error -> sendError(emitter, httpResponse, error, finished, sessionId, lease, accumulated),
                             () -> sendDone(emitter, httpResponse, accumulated, finished, sessionId, lease));
         } catch (Exception e) {
             // 装配阶段就失败（例如模型没配好）—— 也要把错误送出去并释放租约
-            sendError(emitter, httpResponse, e, finished, sessionId, lease);
+            sendError(emitter, httpResponse, e, finished, sessionId, lease, accumulated);
         }
 
         return emitter;
@@ -205,9 +210,11 @@ public class ChatStreamController {
         String reply = accumulated.toString();
         // 落库：正文是【脱敏后】的（治理链在 Agent 内部）。
         // ★ userId 从租约里取 —— 回调跑在订阅线程上，拿不到 HttpServletRequest。
+        // ★ 站 17：finish_reason 记「正常收尾」—— 之前一直传 null，
+        //   结果库里分不清「正常答完」与「中途断了」。
         if (lease != null) {
             try {
-                chatSessionService.recordAssistant(lease.sessionId(), lease.userId(), reply, null);
+                chatSessionService.recordAssistant(lease.sessionId(), lease.userId(), reply, FINISH_COMPLETED);
             } catch (RuntimeException e) {
                 log.warn("[sse] 落库失败 sessionId={}: {}", sessionId, e.getMessage());
             }
@@ -229,18 +236,39 @@ public class ChatStreamController {
         }
     }
 
-    /** 错误帧。 */
+    /**
+     * 错误帧。
+     *
+     * <p><b>★ 站 17：出错/中断时也要把【用户已经看到的那半截】落库</b>——
+     * 否则库里没有这次对话的任何痕迹，回看与审计都缺一段。
+     * 已出网的字节无法撤回（这是流式的固有性质），
+     * 所以能做的只有：<b>如实留痕 + 标记结束原因</b>，
+     * 让「这轮没答完」这件事在数据上可见。</p>
+     */
     private void sendError(SseEmitter emitter, HttpServletResponse httpResponse, Throwable error,
-                           AtomicBoolean finished, String sessionId, ChatSessionService.Lease lease) {
+                           AtomicBoolean finished, String sessionId, ChatSessionService.Lease lease,
+                           StringBuilder accumulated) {
         log.error("[sse] stream failed, sessionId={}", sessionId, error);
         if (!finished.compareAndSet(false, true)) {
             return;
         }
+        // ★ 已出网的部分落库（finish_reason=ERROR ⇒ 「这轮中途断了」）
+        if (lease != null) {
+            try {
+                String partial = accumulated == null ? "" : accumulated.toString();
+                chatSessionService.recordAssistant(lease.sessionId(), lease.userId(), partial, FINISH_ERROR);
+            } catch (RuntimeException e) {
+                log.warn("[sse] 中断落库失败 sessionId={}: {}", sessionId, e.getMessage());
+            }
+        }
         try {
-            String message = error.getMessage() == null ? "流式请求失败" : error.getMessage();
+            // ★ 站 17：流式错误对用户只给一句话，技术细节只进日志。
+            //   （同步出口的 GlobalExceptionHandler 早就是这么做的，SSE 路径此前是漏的。）
+            String message = userFacingMessage(error);
             emitter.send(SseEmitter.event()
                     .name(SseFrame.EVENT_ERROR)
                     .data(new SseFrame.ErrorPayload(message)));
+            flush(httpResponse);
         } catch (IOException | IllegalStateException e) {
             log.debug("[sse] send error failed: {}", e.getMessage());
         } finally {
@@ -249,6 +277,30 @@ public class ChatStreamController {
                 lease.close();
             }
         }
+    }
+
+    /**
+     * ★ 站 17：把技术异常收敛成一句用户看得懂的话。
+     *
+     * <p><b>为什么需要</b>：实测撞到过一次 —— 模型 API 返回 401 时，
+     * 前端气泡里直接显示了整段
+     * {@code HTTP transport error during streaming: ... {"type":"error",...}}。
+     * 三个问题：① 用户看不懂 ② 界面被原始报文撑得很难看
+     * ③ <b>把内部实现细节泄露给了终端用户</b>。</p>
+     *
+     * <p>判定方式：消息里出现 HTTP 状态码 / JSON / URL / 异常类名 ⇒ 判定为技术细节 ⇒ 收敛；
+     * 业务异常（「并发已达上限」这类）原样保留 —— 它对用户是有意义的。</p>
+     */
+    static String userFacingMessage(Throwable error) {
+        String raw = error == null ? null : error.getMessage();
+        if (raw == null || raw.isBlank()) {
+            return "服务暂时不可用，请稍后重试";
+        }
+        boolean technical = raw.contains("HTTP") || raw.contains("{\"")
+                || raw.contains("http://") || raw.contains("https://")
+                || raw.contains("Exception") || raw.contains("at io.")
+                || raw.contains("at java.") || raw.contains("Response body");
+        return technical ? "服务暂时不可用，请稍后重试" : raw;
     }
 
     /** 请求体 —— 与同步出口同名字段，便于前端复用同一个类型。 */
