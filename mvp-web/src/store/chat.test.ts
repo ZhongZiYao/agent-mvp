@@ -235,4 +235,106 @@ describe('chat store（流式一条路）', () => {
     expect(chat.messages[1].content).toBe('AB')
     stop()
   })
+
+  // ── ★ 站 9 竞态回归：流式进行中「新建会话」 ─────────────────────────────
+  //
+  // 【实测打红过】改造前：clear() 之后，旧流的 done 帧会把 sessionId 改回旧会话号
+  // （临时探针实测 final=OLD-SESSION，而 clear() 给的是 web-aagn40s0）。
+  // 后果：用户以为开了新会话，下一条消息其实接回旧会话的模型短期记忆与历史。
+  //
+  // 下面三条钉住同一个竞态的三个出口：会话号、提示条、新会话的请求参数。
+
+  /** 造一个「吐一帧就停住、放开后才收尾」的流 —— 用来把 clear() 插进流中间。 */
+  function gatedStream(
+    tail: ChatStreamEvent,
+  ): { stream: AsyncGenerator<ChatStreamEvent>; release: () => void } {
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const stream = (async function* () {
+      yield { type: 'delta', text: '正在打字' } as ChatStreamEvent
+      await gate
+      yield tail
+    })()
+    return { stream, release }
+  }
+
+  it('★ 流式进行中 clear()：旧 done 帧不得把新会话号改回旧号', async () => {
+    const { stream, release } = gatedStream({
+      type: 'done',
+      sessionId: 'OLD-SESSION',
+      reply: '正在打字',
+    })
+    chatStream.mockReturnValue(stream)
+    const chat = useChatStore()
+
+    const pending = chat.send('查询')
+    await new Promise((r) => setTimeout(r, 0))
+    expect(chat.sending).toBe(true)
+
+    chat.clear()
+    const fresh = chat.sessionId
+    expect(fresh).not.toBe('OLD-SESSION')
+
+    release()
+    await pending
+
+    // ★ 核心断言：新会话号必须还是 clear() 给的那一个
+    expect(chat.sessionId).toBe(fresh)
+    // 旧流的正文也不许落到新会话里
+    expect(chat.messages).toHaveLength(0)
+    expect(chat.hint).toBe('')
+  })
+
+  it('★ 流式进行中 clear()：旧流的 error 帧不得污染新会话的提示条', async () => {
+    const { stream, release } = gatedStream({ type: 'error', message: '上游超时' })
+    chatStream.mockReturnValue(stream)
+    const chat = useChatStore()
+
+    const pending = chat.send('查询')
+    await new Promise((r) => setTimeout(r, 0))
+
+    chat.clear()
+    release()
+    await pending
+
+    // 错误属于旧会话，新会话的提示条必须是干净的
+    expect(chat.hint).toBe('')
+    expect(chat.messages).toHaveLength(0)
+  })
+
+  it('★ clear() 之后的新消息走新会话号，不会被旧流带回去', async () => {
+    const { stream, release } = gatedStream({
+      type: 'done',
+      sessionId: 'OLD-SESSION',
+      reply: '正在打字',
+    })
+    chatStream.mockReturnValue(stream)
+    const chat = useChatStore()
+
+    const pending = chat.send('第一句')
+    await new Promise((r) => setTimeout(r, 0))
+    chat.clear()
+    const fresh = chat.sessionId
+    release()
+    await pending
+
+    chatStream.mockReturnValue(streamOf({ type: 'done', sessionId: fresh, reply: 'ok' }))
+    await chat.send('第二句')
+
+    // ★ 用户可见的后果：第二条必须发在新会话上，而不是被旧流的 done 帧拖回 OLD-SESSION
+    expect(chatStream).toHaveBeenNthCalledWith(2, { sessionId: fresh, message: '第二句' })
+  })
+
+  it('正常收尾仍然沿用后端回的会话号（守卫不能误伤）', async () => {
+    chatStream.mockReturnValue(
+      streamOf({ type: 'done', sessionId: 'backend-generated', reply: 'ok' }),
+    )
+    const chat = useChatStore()
+
+    await chat.send('第一句')
+
+    expect(chat.sessionId).toBe('backend-generated')
+  })
 })
