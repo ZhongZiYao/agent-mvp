@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { chatStream } from '@/api/chatStream'
 import {
   conversationHistory,
@@ -9,6 +9,7 @@ import {
 } from '@/api/conversation'
 import type { HistoryMessage } from '@/api/session'
 import type { ChatMessage, MessageRole, MessageStatus } from '@/types/api'
+import { useAuthStore } from './auth'
 
 /**
  * 聊天状态机 —— <b>流式一条路</b>（站 6）。
@@ -61,6 +62,43 @@ export const useChatStore = defineStore('chat', () => {
 
   /** 当前在飞的流 —— 「新建对话」时用它 abort（顺带让后端早点释放并发槽位）。 */
   let inflight: AbortController | null = null
+
+  /**
+   * ★ 阶段 B8：当前会话号持久化 —— <b>刷新后回到同一个会话</b>。
+   *
+   * <p>按用户分键存放（{@code mvp.currentSession.<userId>}）：
+   * 换人登录时不会串到别人的会话。</p>
+   */
+  const STORAGE_PREFIX = 'mvp.currentSession.'
+
+  function storageKey(): string | null {
+    const userId = useAuthStore().user?.userId
+    return userId ? STORAGE_PREFIX + userId : null
+  }
+
+  /** 记住当前会话号（sessionId 为 null 时清掉）。 */
+  function persistCurrentSession(): void {
+    const key = storageKey()
+    if (!key) {
+      return
+    }
+    if (sessionId.value) {
+      localStorage.setItem(key, sessionId.value)
+    } else {
+      localStorage.removeItem(key)
+    }
+  }
+
+  /** 读回上次停留的会话号（启动时用）。 */
+  function savedSessionId(): string | null {
+    const key = storageKey()
+    return key ? localStorage.getItem(key) : null
+  }
+
+  // 会话号一变就落盘（新建对话 ⇒ null ⇒ 清掉）。
+  // ⚠️ flush 必须同步：默认的 'pre' 要等下一个 tick 才跑，
+  //    用户「改完会话立刻关标签页」就会丢 —— 持久化必须【当场】生效。
+  watch(sessionId, persistCurrentSession, { flush: 'sync' })
 
   /**
    * 是否还有请求在飞。
@@ -284,6 +322,8 @@ export const useChatStore = defineStore('chat', () => {
     refreshSessions,
     removeConversation,
     reset,
+    // ★ 阶段 B8：刷新后恢复当前会话
+    savedSessionId,
     // 导出给测试用：状态机是纯逻辑，测它比测整条链路精确得多
     findById,
   }

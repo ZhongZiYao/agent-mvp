@@ -15,6 +15,7 @@ vi.mock('@/api/chatStream', () => ({ chatStream }))
 vi.mock('@/api/conversation', () => ({ listConversations, conversationHistory, deleteConversation }))
 
 import { useChatStore } from './chat'
+import { useAuthStore } from './auth'
 
 /** 造一个逐帧吐出事件的假流。 */
 function streamOf(...events: ChatStreamEvent[]): AsyncGenerator<ChatStreamEvent> {
@@ -373,6 +374,31 @@ describe('chat store（流式一条路）', () => {
     expect(deleteConversation).toHaveBeenCalledWith('s-1')
     expect(chat.sessionId).toBeNull()
     expect(chat.messages).toHaveLength(0)
+  })
+
+  it('★ B8：当前会话号按用户持久化；新建对话会清掉', async () => {
+    const auth = useAuthStore()
+    auth.user = { userId: 'u-alice', username: 'alice' }
+    chatStream.mockReturnValue(streamOf({ type: 'done', sessionId: 'u-alice-s1', reply: 'ok' }))
+    const chat = useChatStore()
+
+    await chat.send('一句')
+
+    expect(chat.sessionId).toBe('u-alice-s1')
+    // ★ 按用户分键 ⇒ 换人登录不会串到别人的会话
+    expect(localStorage.getItem('mvp.currentSession.u-alice')).toBe('u-alice-s1')
+
+    chat.newConversation()
+    expect(localStorage.getItem('mvp.currentSession.u-alice')).toBeNull()
+  })
+
+  it('★ B8：重启后能读回上次停留的会话号', () => {
+    const auth = useAuthStore()
+    auth.user = { userId: 'u-alice', username: 'alice' }
+    localStorage.setItem('mvp.currentSession.u-alice', 'u-alice-s9')
+    const chat = useChatStore()
+
+    expect(chat.savedSessionId()).toBe('u-alice-s9')
   })
 
   it('★ reset（登出/401）：连会话列表一起清 —— 别人的列表不能留在界面上', async () => {

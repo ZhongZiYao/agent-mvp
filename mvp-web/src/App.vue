@@ -142,9 +142,17 @@ onMounted(async () => {
 watch(
   () => auth.authenticated,
   (authed) => {
-    if (authed) {
-      void loadAssembly()
-      void chat.refreshSessions()
+    if (!authed) {
+      return
+    }
+    void loadAssembly()
+    void chat.refreshSessions()
+    // ★ 阶段 B8：刷新后回到上次停留的会话。
+    //   ⚠️ 同样必须放在 watch 里而不是 onMounted —— 刷新时通常【还没登录】，
+    //   登录发生在挂载之后；写在 onMounted 里这段恢复逻辑永远不会执行。
+    const saved = chat.savedSessionId()
+    if (saved) {
+      void chat.openConversation(saved)
     }
   },
   { immediate: true },
