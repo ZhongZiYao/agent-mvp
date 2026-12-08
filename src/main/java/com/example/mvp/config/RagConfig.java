@@ -6,6 +6,12 @@ import io.agentscope.core.rag.Knowledge;
 import io.agentscope.core.rag.knowledge.SimpleKnowledge;
 import io.agentscope.core.rag.store.PgVectorStore;
 import io.agentscope.core.rag.store.VDBStoreBase;
+import com.example.mvp.service.KnowledgeService;
+import com.example.mvp.service.rag.BigramKeywordChannel;
+import com.example.mvp.service.rag.HybridPolicySearch;
+import com.example.mvp.service.rag.KeywordChannel;
+import com.example.mvp.service.rag.PgVectorPolicySearch;
+import com.example.mvp.service.rag.PolicySearch;
 import com.example.mvp.service.rag.UnavailableVectorStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -13,6 +19,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Primary;
 
 /**
  * ★ 站 19：<b>RAG 的装配</b> —— 向量库、嵌入模型、知识库三件套。
@@ -116,5 +123,61 @@ public class RagConfig {
                 .embeddingModel(embeddingModel)
                 .embeddingStore(policyVectorStore)
                 .build();
+    }
+
+    /**
+     * ★ 站 22：<b>向量路</b>（框架的 {@code Knowledge} + 阈值裁剪）。
+     *
+     * <p>⚠️ <b>它是 {@code PolicySearch} 的一个实现</b> ⇒ 按类型注入 {@code PolicySearch}
+     * 时它和下面的「混合检索」<b>同时是候选</b>。
+     * <b>「声明成具体类型就不会有歧义」是错的</b> —— Spring 按类型匹配时
+     * 看的是<b>实例</b>能不能赋值给 {@code PolicySearch}，不是看 Bean 方法的返回类型。
+     * 【实测，2026-12-09】这个误解让应用启动直接失败：
+     * <pre>
+     *   A component required a single bean, but 2 were found:
+     *     - policyVectorSearch: defined by ... RagConfig
+     *     - policySearch: defined by ... RagConfig
+     * </pre>
+     * ⇒ 下面那个 Bean 标了 {@code @Primary}；本 Bean 只能靠<b>具体类型</b>注入
+     * （{@code PgVectorPolicySearch} 全局唯一）。</p>
+     */
+    @Bean
+    public PgVectorPolicySearch policyVectorSearch(Knowledge policyKnowledge,
+                                                    RagProperties properties) {
+        return new PgVectorPolicySearch(policyKnowledge, properties);
+    }
+
+    /**
+     * ★ 站 22：<b>混合检索</b> —— 向量路 + 关键词路，RRF 融合。
+     *
+     * <p>⚠️ 关键词路的实现是【应用侧的 IDF 加权 2-gram】而不是 PG 原生全文：
+     * 【实测】PG 原生 {@code pg_trgm} 的 top1 命中是 25/36（比 bigram 的 28/36 差），
+     * 而且 4 条「库里没有」的用例<b>全部被误召回</b>（相似度 0.0000 也照样排第一，
+     * 没有拒答机制）；PG 默认的 {@code to_tsvector('simple')} 对中文更是不可用
+     * （整句切成词块，且本机没有 {@code zhparser}）⇒ 详见站 22 文档。</p>
+     *
+     * <p><b>⚠️ 必须标 {@code @Primary}</b>：本 Bean 与上面的 {@code policyVectorSearch}
+     * <b>都是 {@code PolicySearch}</b> ⇒ 按类型注入会有两个候选
+     * （【实测】不标时应用启动即失败：{@code A component required a single bean,
+     * but 2 were found}）。标了之后，工具层拿到的就是这条混合链路，
+     * 而不是裸的向量路。门禁见 {@code RagWiringGuardTest}。</p>
+     */
+    @Bean
+    @Primary
+    public PolicySearch policySearch(PgVectorPolicySearch policyVectorSearch,
+                                    KnowledgeService knowledgeService,
+                                    RagProperties properties) {
+        KeywordChannel keywordChannel = null;
+        if (properties.resolvedHybridEnabled()
+                && !"off".equalsIgnoreCase(properties.resolvedKeywordChannel())) {
+            keywordChannel = new BigramKeywordChannel(knowledgeService);
+        }
+        log.info("[rag] 混合检索：keywordChannel={} rrfK={} 权重 向量={} 关键词={}",
+                keywordChannel == null ? "off" : properties.resolvedKeywordChannel(),
+                properties.resolvedRrfK(),
+                properties.resolvedVectorWeight(), properties.resolvedKeywordWeight());
+        return new HybridPolicySearch(policyVectorSearch, keywordChannel,
+                properties.resolvedVectorWeight(), properties.resolvedKeywordWeight(),
+                properties.resolvedRrfK());
     }
 }

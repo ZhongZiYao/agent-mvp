@@ -6,24 +6,24 @@
     { "id": "q02", "query": "退款一般几个工作日", "expected": ["kb-refund-arrival"], "note": "同义改写：测语义鲁棒性" },
     { "id": "q03", "query": "能不能只退一部分钱", "expected": ["kb-refund-partial"], "note": "" },
     { "id": "q04", "query": "部分退款多久退回来", "expected": ["kb-refund-partial"], "note": "含 24 小时窗口" },
-    { "id": "q05", "query": "退款能退到别的银行卡吗", "expected": ["kb-refund-account-change"], "note": "" },
+    { "id": "q05", "holdout": true, "query": "退款能退到别的银行卡吗", "expected": ["kb-refund-account-change"], "note": "" },
     { "id": "q06", "query": "退款一直没到账怎么办", "expected": ["kb-refund-overdue"], "note": "⚠️ 与 q01 近邻：都谈退款时间窗" },
     { "id": "q07", "query": "退款超过多久没到账可以申诉", "expected": ["kb-refund-overdue"], "note": "同义改写" },
     { "id": "q08", "query": "银行卡被风控拦了导致退款失败怎么办", "expected": ["kb-refund-frozen"], "note": "" },
 
     { "id": "q09", "query": "签收后几天内可以无理由退货", "expected": ["kb-return-window"], "note": "" },
-    { "id": "q10", "query": "定制类商品能无理由退货吗", "expected": ["kb-return-window"], "note": "同一条规则的反面问法" },
+    { "id": "q10", "holdout": true, "query": "定制类商品能无理由退货吗", "expected": ["kb-return-window"], "note": "同一条规则的反面问法" },
     { "id": "q11", "query": "商品有质量问题想退货", "expected": ["kb-return-quality"], "note": "⚠️ 与 q09 近邻：都出现 7 天" },
     { "id": "q12", "query": "快递送到了但我不想要能退吗", "expected": ["kb-return-refuse"], "note": "" },
     { "id": "q13", "query": "退货能退多少钱", "expected": ["kb-return-amount"], "note": "" },
-    { "id": "q14", "query": "退货退款金额算不算优惠券", "expected": ["kb-return-amount"], "note": "同义改写" },
+    { "id": "q14", "holdout": true, "query": "退货退款金额算不算优惠券", "expected": ["kb-return-amount"], "note": "同义改写" },
 
     { "id": "q15", "query": "退货运费谁出", "expected": ["kb-logistics-insurance"], "note": "⚠️ 与 q22 近邻：换货也是「运费谁承担」" },
     { "id": "q16", "query": "运费险没用过能退吗", "expected": ["kb-logistics-insurance"], "note": "" },
     { "id": "q17", "query": "什么时候发货", "expected": ["kb-logistics-shipping"], "note": "" },
     { "id": "q18", "query": "物流一直不动能催吗", "expected": ["kb-logistics-delayed"], "note": "" },
     { "id": "q19", "query": "物流几天没更新算停滞", "expected": ["kb-logistics-delayed"], "note": "同义改写" },
-    { "id": "q20", "query": "门店自提能保留几天", "expected": ["kb-logistics-pickup"], "note": "⚠️ 与 q09 近邻：都是 7 天" },
+    { "id": "q20", "holdout": true, "query": "门店自提能保留几天", "expected": ["kb-logistics-pickup"], "note": "⚠️ 与 q09 近邻：都是 7 天" },
     { "id": "q21", "query": "偏远地区发货慢几天", "expected": ["kb-logistics-remote"], "note": "" },
 
     { "id": "q22", "query": "换货运费谁承担", "expected": ["kb-exchange-freight"], "note": "⚠️ 与 q15 近邻：只差「退货/换货」" },
@@ -33,7 +33,7 @@
     { "id": "q26", "query": "一个订单能换几次货", "expected": ["kb-exchange-freight"], "note": "" },
 
     { "id": "q27", "query": "发票什么时候开", "expected": ["kb-invoice-timing"], "note": "含 24 小时窗口" },
-    { "id": "q28", "query": "发票抬头错了能重开吗", "expected": ["kb-invoice-timing"], "note": "同义改写" },
+    { "id": "q28", "holdout": true, "query": "发票抬头错了能重开吗", "expected": ["kb-invoice-timing"], "note": "同义改写" },
     { "id": "q29", "query": "公司抬头的发票要提供什么", "expected": ["kb-invoice-company"], "note": "" },
 
     { "id": "q30", "query": "降价了能退差价吗", "expected": ["kb-price-protection"], "note": "" },
@@ -42,7 +42,7 @@
     { "id": "q33", "query": "最多能用几张优惠券", "expected": ["kb-coupon-stack"], "note": "⚠️ 与 q32 近邻：同一分类两条规则" },
 
     { "id": "q34", "query": "退款后订单什么时候变成已退款", "expected": ["kb-account-order-status"], "note": "含 24 小时窗口" },
-    { "id": "q35", "query": "重复提交退款会重复打款吗", "expected": ["kb-account-order-status"], "note": "" },
+    { "id": "q35", "holdout": true, "query": "重复提交退款会重复打款吗", "expected": ["kb-account-order-status"], "note": "" },
     { "id": "q36", "query": "第三方店铺的售后按谁的规则", "expected": ["kb-policy-scope"], "note": "" },
 
     { "id": "q37", "query": "今天天气怎么样", "expected": [], "note": "库里没有 ⇒ 应当说未检索到" },

@@ -20,6 +20,11 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * @param scoreMargin     相对阈值（只保留与首名相差在它以内的分块）
  * @param chunkSize       切块长度（字符）
  * @param chunkOverlap    相邻分块的重叠长度（字符）
+ * @param hybridEnabled   是否启用混合检索（关掉则只有向量路）
+ * @param keywordChannel  关键词路实现（bigram / off）
+ * @param rrfK            RRF 平滑常数（★ 站 22 实测扫描定，不拍脑袋）
+ * @param vectorWeight    向量路在 RRF 里的权重
+ * @param keywordWeight   关键词路在 RRF 里的权重
  */
 @ConfigurationProperties(prefix = "mvp.rag")
 public record RagProperties(
@@ -32,7 +37,13 @@ public record RagProperties(
         Double scoreThreshold,
         Double scoreMargin,
         Integer chunkSize,
-        Integer chunkOverlap) {
+        Integer chunkOverlap,
+        // ★ 站 22：混合检索（向量路 + 关键词路 + RRF 融合）
+        Boolean hybridEnabled,
+        String keywordChannel,
+        Integer rrfK,
+        Double vectorWeight,
+        Double keywordWeight) {
 
     private static final boolean DEFAULT_ENABLED = true;
     private static final String DEFAULT_BASE_URL = "http://127.0.0.1:11434";
@@ -43,27 +54,48 @@ public record RagProperties(
     /**
      * 默认相似度阈值。
      *
-     * <p>【实测，本项目 4 条政策的语料】相关问法的首位相似度 ≥ 0.67
-     * （最弱的「到账」0.673，最强的「退款的钱多久能到账」0.820），
-     * 无关问法（今天天气怎么样）最高只有 0.382 ⇒ 0.5~0.65 都是干净的。
-     * 取 0.6 留一点余量。</p>
+     * <p>【实测，站 21，24 条语料】相关问法的首位相似度 ≥ 0.67、无关问法 ≤ 0.39；
+     * 阈值扫描 0.45/0.55/0.60/0.65 的 Recall@1 <b>完全一样（0.889 = 32/36）</b>，
+     * 0.70 起变差、0.75 崩到 0.611 ⇒ 取 0.6。</p>
      *
-     * <p>⚠️ 这是<b>本语料</b>上的测量值，换语料要重新量 —— 阈值不是普适常数。</p>
+     * <p>⚠️ 这是<b>本语料</b>上的测量值，换语料要重新量 —— 阈值不是普适常数。
+     * （站 19 时语料只有 4 条，阈值是在那上面量的；站 21 扩到 24 条后
+     * <b>重新量过并沿用</b> —— 不是「没量过就留着」。）</p>
      */
     private static final double DEFAULT_SCORE_THRESHOLD = 0.6;
     /**
      * 默认相对阈值（score margin）：<b>只保留与首名相似度相差在它以内的分块</b>。
      *
-     * <p>【实测，本项目 4 条政策的语料】问「退款的钱多久能到账」时：
-     * 首名（退款到账时间）0.82，而退货时限/运费险规则也有 0.67 ——
-     * <b>跨政策的相似度基线就有 0.67</b>（同属售后域）⇒ 绝对阈值分不开「答案」与
-     * 「主题相邻」，<b>差值（0.15）才分得开</b>。</p>
+     * <p>【实测，站 21，24 条语料】跨政策的相似度基线就有 0.67（同属售后域）⇒
+     * 绝对阈值分不开「答案」与「主题相邻」，<b>差值（0.10）才分得开</b>；
+     * 相对阈值 0.05~0.30 结果一致，<b>0.0 反而把正确答案砍掉</b>。</p>
      *
      * <p>⚠️ 这是<b>本语料</b>上的测量值，换语料要重新量 —— 它不是普适常数。</p>
      */
     private static final double DEFAULT_SCORE_MARGIN = 0.10;
 
     private static final int DEFAULT_CHUNK_SIZE = 300;
+    private static final boolean DEFAULT_HYBRID_ENABLED = true;
+    private static final String DEFAULT_KEYWORD_CHANNEL = "bigram";
+    /**
+     * RRF 平滑常数：教科书取 60；本站按候选池量级实测扫描后取 <b>20</b>
+     * （理由同 ragent：候选池只有 20~40 条，k=60 会把头尾名次的分数差拉平；
+     *   【实测】k 取 10/20/60 在向量权重 ≥3 时结果完全一样）。
+     */
+    private static final int DEFAULT_RRF_K = 20;
+    /**
+     * 向量路权重。
+     *
+     * <p>【实测，站 22 扫描】等权（1:1）时关键词路会<b>帮倒忙</b>：混合 31/36 &lt; 纯向量 32/36；
+     * 向量权重 ≥2 时回到 32/36（2 / 3 / 5 三档结果完全一样）。</p>
+     *
+     * <p>⚠️ <b>「回到 32/36」不等于「变好了」</b>：逐条比对是
+     * <b>修好 1 条（q15 退货运费谁出）、退化 1 条（q05 退款能退到别的银行卡吗）</b>
+     * ⇒ <b>净 0</b>。混合检索在本语料上<b>没有提升召回</b>，
+     * 它的价值在「向量路挂掉时顶上」与「给下一站精排提供更全的候选池」。</p>
+     */
+    private static final double DEFAULT_VECTOR_WEIGHT = 3.0;
+    private static final double DEFAULT_KEYWORD_WEIGHT = 1.0;
     private static final int DEFAULT_CHUNK_OVERLAP = 50;
 
     public boolean resolvedEnabled() {
@@ -96,6 +128,26 @@ public record RagProperties(
 
     public double resolvedScoreMargin() {
         return scoreMargin == null || scoreMargin < 0 ? DEFAULT_SCORE_MARGIN : scoreMargin;
+    }
+
+    public boolean resolvedHybridEnabled() {
+        return hybridEnabled == null || hybridEnabled;
+    }
+
+    public String resolvedKeywordChannel() {
+        return keywordChannel == null || keywordChannel.isBlank() ? DEFAULT_KEYWORD_CHANNEL : keywordChannel;
+    }
+
+    public int resolvedRrfK() {
+        return rrfK == null || rrfK <= 0 ? DEFAULT_RRF_K : rrfK;
+    }
+
+    public double resolvedVectorWeight() {
+        return vectorWeight == null ? DEFAULT_VECTOR_WEIGHT : vectorWeight;
+    }
+
+    public double resolvedKeywordWeight() {
+        return keywordWeight == null ? DEFAULT_KEYWORD_WEIGHT : keywordWeight;
     }
 
     public int resolvedChunkSize() {

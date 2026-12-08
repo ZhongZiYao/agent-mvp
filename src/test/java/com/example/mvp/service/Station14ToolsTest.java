@@ -1,6 +1,8 @@
 package com.example.mvp.service;
 
 import com.example.mvp.agent.tool.KnowledgeTools;
+import com.example.mvp.service.rag.PolicySearch;
+import com.example.mvp.service.rag.RagChunk;
 import com.example.mvp.agent.tool.LogisticsTools;
 import com.example.mvp.agent.tool.OrderTools;
 import com.example.mvp.agent.tool.RefundTools;
@@ -236,26 +238,25 @@ class Station14ToolsTest {
         assertTrue(out.contains("人工"), "没有退款单时不能假装能办理，要指向人工");
     }
 
-    // ================= 政策直查 =================
+    // ================= 政策检索 =================
 
-    private static KnowledgeTools knowledgeToolsWith(KnowledgePO hit) {
-        KnowledgeService service = new KnowledgeService((keyword, category, limit) ->
-                hit == null ? List.of() : List.of(hit));
-        return new KnowledgeTools(service);
+    /**
+     * ★ 站 22：政策工具的检索层换成了【混合检索】（向量路 + 关键词路，RRF 融合），
+     * 工具不再自己调关键词服务 ⇒ 这里给一个假的检索端口。
+     */
+    private static KnowledgeTools knowledgeToolsWith(RagChunk hit) {
+        PolicySearch search = (query, topK) -> hit == null ? List.of() : List.of(hit);
+        return new KnowledgeTools(search);
     }
 
-    private static KnowledgePO policy() {
-        KnowledgePO po = new KnowledgePO();
-        po.setDocId("kb-refund-arrival");
-        po.setTitle("退款到账时间");
-        po.setContent("退款审核通过后，款项将在 3 个工作日内原路返回至原支付账户。");
-        po.setSource("after-sales-policy.md");
-        po.setCategory("退款");
-        return po;
+    private static RagChunk policy() {
+        return new RagChunk("kb-refund-arrival", "c0", "退款到账时间", "退款",
+                "after-sales-policy.md", "退款审核通过后，款项将在 3 个工作日内原路返回至原支付账户。",
+                0.82, "向量", null);
     }
 
     @Test
-    @DisplayName("站14-20：政策直查 —— 命中要带来源（模型才能说「依据平台规则」）")
+    @DisplayName("站14-20：政策检索 —— 命中要带来源（模型才能说「依据平台规则」）")
     void policyHitCarriesSource() {
         KnowledgeTools tools = knowledgeToolsWith(policy());
 
@@ -266,7 +267,7 @@ class Station14ToolsTest {
     }
 
     @Test
-    @DisplayName("站14-21：政策直查 —— 查不到就说查不到，不许模型凭印象答规则")
+    @DisplayName("站14-21：政策检索 —— 查不到就说查不到，不许模型凭印象答规则")
     void policyMissIsHonest() {
         KnowledgeTools tools = knowledgeToolsWith(null);
 
@@ -277,7 +278,7 @@ class Station14ToolsTest {
     }
 
     @Test
-    @DisplayName("站14-22：政策直查 —— 关键词与分类同时为空要拒绝（那不叫检索）")
+    @DisplayName("站14-22：政策检索 —— query 与 category 同时为空要拒绝（那不叫检索）")
     void policyRequiresKeywordOrCategory() {
         KnowledgeTools tools = knowledgeToolsWith(policy());
 
