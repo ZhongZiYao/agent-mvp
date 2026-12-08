@@ -118,6 +118,12 @@ mvp:
     temperature: 0.3
     # 注意字段名：MiniMax 已弃用 max_tokens，要求用 max_completion_tokens
     max-completion-tokens: 1024
+  # ── 站 11 阶段 C：DAO 层用户范围过滤 ───────────────────────────
+  # 兜底机制：DAO 层自动补 where user_id = 当前用户（阶段 A 的显式过滤是第一道）
+  # 临时排查 SQL 时可以关掉：MVP_SCOPE_USER_FILTER_ENABLED=false
+  scope:
+    user-filter-enabled: ${MVP_SCOPE_USER_FILTER_ENABLED:true}
+
   # ── 站 11 阶段 B6：记忆与上下文压缩 ─────────────────────────
   # ⚠️ 压缩【默认关闭】：它要调一次模型做摘要（花钱 + 延迟），
   #    短对话完全不需要。真有长对话时再打开。

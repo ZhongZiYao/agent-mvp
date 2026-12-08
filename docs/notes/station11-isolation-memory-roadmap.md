@@ -585,6 +585,46 @@ B8：刷新后回到同一会话 u-4e93b583849946bf-ddd23708，消息数 2，历
 | D3 | 召回挂 Agent | 走 `KnowledgeRetrievalTools` + `RAGMode.AGENTIC`（绕开已标 `forRemoval` 的 `rag.Knowledge`） | 真机：问「退款多久到账」→ 答复含知识库原文 | P2 |
 | D4 | 引用来源 | 答复带来源，`cs_message.answer_evidence` 存引用（`TEXT`→`jsonb` 需 TypeHandler 或 `stringtype=unspecified`） | 库里有引用 JSON | P2 |
 
+### 阶段 C —— 已完成（2026-12-08，ThreadLocal 隔离层）
+
+| # | 事项 | 状态 | 落点 |
+|---|---|---|---|
+| C4 | 当前身份上下文 | ✅ | `security/CurrentUserContext`：ThreadLocal + `set/get/require/clear/callWith/callWithMono`；入口写（`AuthInterceptor.preHandle`）、出口清（`afterCompletion`） |
+| C5 | 跨线程还原 | ✅ | `security/CurrentUserContextConfig`：注册 accessor + `Hooks.enableAutomaticContextPropagation()` |
+| C6 | DAO 层自动过滤 | ✅ | `dao/UserScopeLineHandler`（实现 MP 的 `TenantLineHandler`）+ `dao/UserScopeConfig`（挂 `TenantLineInnerInterceptor`） |
+| C7 | 表白名单 | ✅ | `cs_user`（身份表：按身份查而非按身份过滤）/ `cs_knowledge` / `cs_knowledge_vector`（全局，无 user_id 列） |
+| C8 | 双真相规则 | ✅ | 显式参数与 ThreadLocal **同时**出现在 SQL 里（AND 关系）⇒ 显式参数为准；缺身份时 `require()` 抛异常（fail-closed） |
+
+**⚠️ 三个「工程问题不能搞错」的坑（都踩了）**：
+
+1. **Reactor 3.8 把 `ThreadLocalAccessor` 搬到了 micrometer** ——
+   customer_work（Reactor 3.7）用的是 `reactor.util.context.ThreadLocalAccessor`，
+   **照抄在这里编译不过**。现在用 `io.micrometer.context.ContextRegistry`
+   的便利重载 `registerThreadLocalAccessor(String, ThreadLocal)`，并新增依赖
+   `io.micrometer:context-propagation`（⚠️ Boot 的 BOM **不管理**它，版本要自己钉；
+   本地仓库里 1.1.3 的下载记录是坏的，用 1.1.1）。
+2. **MyBatis-Plus 3.5.9+ 把 JSqlParser 拆成了独立模块** ——
+   `TenantLineInnerInterceptor` 需要 `com.baomidou:mybatis-plus-jsqlparser`（版本必须与 MP 对齐）。
+3. **注册请求时还没有身份** —— 注册路径要播种该用户的订单，但那一刻 ThreadLocal 是空的
+   ⇒ DAO 层会 fail-closed ⇒ 播种用 `CurrentUserContext.callWith(userId, ...)` 包起来。
+
+**实测证据（真机，SQL 来自 MyBatis 日志）**：
+
+```
+-- 新账号查自己的订单（工具跑在 boundedElastic-4 线程上）
+SELECT ... FROM cs_order WHERE (order_no = ? AND user_id = ?) AND user_id = 'u-c838a14ec127417b'
+Parameters: SO2026120827417B01, u-c838a14ec127417b
+→ 两层过滤同时成立才查得到；且 ThreadLocal 跨线程还原成功（worker 线程上带对了身份）
+
+-- alice 查别人的订单
+WHERE (order_no = ? AND user_id = ?) AND user_id = 'u-d3a2d9587a944337'
+→ 查不到 ⇒ 助手回答「系统中不存在该订单」
+
+-- 登录 / 注册未受影响（cs_user 在白名单；播种用 callWith）
+```
+
+**测试**：后端 134 → **144 条** 全绿（新增 10 条：上下文 6 + 过滤 handler 4）。
+
 ### 阶段 D —— RAG（详细计划；地基已就绪，代码还没写）
 
 **已就绪的地基**（站 10 建好的）：

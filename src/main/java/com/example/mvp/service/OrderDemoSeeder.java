@@ -2,6 +2,7 @@ package com.example.mvp.service;
 
 import com.example.mvp.dao.entity.OrderPO;
 import com.example.mvp.dao.mapper.OrderMapper;
+import com.example.mvp.security.CurrentUserContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -57,19 +58,24 @@ public class OrderDemoSeeder {
             return;
         }
         try {
-            String prefix = "SO" + LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE);
-            String tail = userId.length() > 6
-                    ? userId.substring(userId.length() - 6).toUpperCase(Locale.ROOT)
-                    : "000000";
+            // ★ 阶段 C6：这段操作明确属于该用户 ⇒ 以它的身份执行
+            //   （注册请求此刻还没有身份上下文，DAO 层补 where user_id 时会 fail-closed）
+            CurrentUserContext.callWith(userId, () -> {
+                String prefix = "SO" + LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE);
+                String tail = userId.length() > 6
+                        ? userId.substring(userId.length() - 6).toUpperCase(Locale.ROOT)
+                        : "000000";
 
-            List<OrderPO> templates = templates();
-            int seq = 1;
-            for (OrderPO order : templates) {
-                order.setUserId(userId);
-                order.setOrderNo(prefix + tail + String.format("%02d", seq++));
-                orderMapper.insert(order);
-            }
-            log.info("[demo] 已为 userId={} 播种 {} 条演示订单", userId, templates.size());
+                List<OrderPO> templates = templates();
+                int seq = 1;
+                for (OrderPO order : templates) {
+                    order.setUserId(userId);
+                    order.setOrderNo(prefix + tail + String.format("%02d", seq++));
+                    orderMapper.insert(order);
+                }
+                log.info("[demo] 已为 userId={} 播种 {} 条演示订单", userId, templates.size());
+                return null;
+            });
         } catch (RuntimeException e) {
             log.warn("[demo] 播种演示订单失败 userId={}: {}", userId, e.getMessage());
         }
