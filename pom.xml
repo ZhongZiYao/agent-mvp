@@ -43,6 +43,12 @@
     <mybatis-plus.version>3.5.17</mybatis-plus.version>
 
     <!--
+      Micrometer Context Propagation 版本（Reactor 3.8 的 ThreadLocalAccessor 所在包）。
+      ⚠️ Spring Boot 的 BOM 不管理它 ⇒ 必须自己钉版本。
+    -->
+    <micrometer-context.version>1.1.1</micrometer-context.version>
+
+    <!--
       JWT 库：0.13.x 是当前 0.x 线的新版（与 customer_work 用的 jjwt 同族）。
       ⚠️ 三个坐标（api / impl / jackson）必须同版本，版本不一致会在运行期炸。
     -->
@@ -164,6 +170,28 @@
       <groupId>com.baomidou</groupId>
       <artifactId>mybatis-plus-spring-boot4-starter</artifactId>
       <version>${mybatis-plus.version}</version>
+    </dependency>
+
+    <!--
+      ★ 站 11 阶段 C：DAO 层用户范围过滤要用 MyBatis-Plus 的 TenantLineInnerInterceptor，
+      而它依赖 JSqlParser —— MyBatis-Plus 3.5.9 起把 JSqlParser 支持拆成了独立模块，
+      不再由 extension 传递进来。版本必须与 mybatis-plus 对齐（${mybatis-plus.version}）。
+    -->
+    <dependency>
+      <groupId>com.baomidou</groupId>
+      <artifactId>mybatis-plus-jsqlparser</artifactId>
+      <version>${mybatis-plus.version}</version>
+    </dependency>
+
+    <!--
+      ★ 站 11 阶段 C5：Reactor 3.8（Spring Boot 4.1）把 ThreadLocalAccessor
+      从 reactor.util.context 搬到了 io.micrometer.context（Micrometer Context Propagation），
+      跨线程还原 ThreadLocal 依赖它。⚠️ Spring Boot 的 BOM 不管理这个 artifact ⇒ 版本要自己钉。
+    -->
+    <dependency>
+      <groupId>io.micrometer</groupId>
+      <artifactId>context-propagation</artifactId>
+      <version>${micrometer-context.version}</version>
     </dependency>
 
     <!--
