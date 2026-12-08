@@ -5,7 +5,7 @@ import AuthView from '@/views/AuthView.vue'
 import AppIcon from '@/components/AppIcon.vue'
 import { useChatStore } from '@/store/chat'
 import { useAuthStore } from '@/store/auth'
-import { EVENT_UNAUTHORIZED } from '@/api/http'
+import { EVENT_UNAUTHORIZED, get } from '@/api/http'
 
 /**
  * 应用外壳 —— <b>侧栏 + 主对话区</b>。
@@ -59,13 +59,17 @@ const sidebarOpen = ref(false)
 const assembly = ref<Record<string, unknown> | null>(null)
 const assemblyError = ref('')
 
+/**
+ * ★ 站 11：改走统一 HTTP 层。
+ *
+ * <p>改造前是裸 {@code fetch('/api/assembly')} —— 不带 token、
+ * 也不处理 401。站 9 之后 {@code /api/**} 全部要鉴权，于是这个面板必然报
+ * 「HTTP 401」。<b>这正是「能力只接在一条路上」的形状</b>：
+ * 鉴权只加在了走 {@code api/http} 的那些请求上，漏了这条裸 fetch。
+ */
 async function loadAssembly(): Promise<void> {
   try {
-    const response = await fetch('/api/assembly')
-    if (!response.ok) {
-      throw new Error(`HTTP ${response.status}`)
-    }
-    assembly.value = (await response.json()) as Record<string, unknown>
+    assembly.value = await get<Record<string, unknown>>('/api/assembly')
   } catch (e) {
     assemblyError.value = e instanceof Error ? e.message : String(e)
   }
