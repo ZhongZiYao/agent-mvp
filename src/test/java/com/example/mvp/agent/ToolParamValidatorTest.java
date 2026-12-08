@@ -35,10 +35,40 @@ class ToolParamValidatorTest {
         assertThrows(ClientException.class, () -> ToolParamValidator.requireOrderNo("  "));
     }
 
+    /**
+     * ★ 回归门禁：<b>播种器生成的订单号必须能通过校验</b>。
+     *
+     * <p>站 14 第一版把正则写成 {@code ^SO\d{12}$}，而播种器生成的是
+     * {@code SO + yyyyMMdd + 用户尾段(6) + 序号(2)} —— 尾段可能含字母
+     * （实测形如 {@code SO202612084649E401}）。
+     * 结果是「校验器会把自己人造的演示订单判成非法」，而<b>测试全绿也照不出来</b>，
+     * 只有真机才暴露。</p>
+     */
     @Test
-    @DisplayName("站14-02：退款单号格式")
+    @DisplayName("站14-01b：播种器生成的订单号（16 位、含字母）必须通过校验")
+    void seederGeneratedOrderNoPasses() {
+        // 实测形态：SO + 20261208(日期) + 4649E4(用户尾段，含字母) + 01(序号)
+        assertEquals("SO202612084649E401", ToolParamValidator.requireOrderNo("SO202612084649E401"),
+                "★ 自己人造的演示订单必须能通过校验，否则真机一查就回「参数不合法」");
+        assertEquals("SO202612080D47BF05", ToolParamValidator.requireOrderNo("SO202612080D47BF05"));
+
+        // 该挡的仍然要挡住：放宽到 12~20 位数字/大写字母，不等于什么都放
+        assertThrows(ClientException.class, () -> ToolParamValidator.requireOrderNo("SO2026"),
+                "太短");
+        assertThrows(ClientException.class, () -> ToolParamValidator.requireOrderNo("SO202612084649e401"),
+                "小写不放（播种器统一大写）");
+        assertThrows(ClientException.class, () -> ToolParamValidator.requireOrderNo("SO2026'; DROP TABLE cs_order; --"),
+                "带引号/分号的注入串必须挡住");
+        assertThrows(ClientException.class, () -> ToolParamValidator.requireOrderNo("我的订单 SO202611250001"),
+                "中文描述不是订单号");
+    }
+
+    @Test
+    @DisplayName("站14-02：退款单号格式（含播种器把 SO 换成 RF 的形态）")
     void refundNoFormat() {
         assertEquals("RF202611250001", ToolParamValidator.requireRefundNo("RF202611250001"));
+        assertEquals("RF202612084649E404", ToolParamValidator.requireRefundNo("RF202612084649E404"),
+                "播种器的退款单号 = 订单号把 SO 换成 RF，必须能通过");
         assertThrows(ClientException.class, () -> ToolParamValidator.requireRefundNo("SO202611250001"),
                 "订单号与退款单号不能混");
         assertThrows(ClientException.class, () -> ToolParamValidator.requireRefundNo(""));

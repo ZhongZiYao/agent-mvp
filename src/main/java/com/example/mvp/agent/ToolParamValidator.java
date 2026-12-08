@@ -26,11 +26,28 @@ import java.util.regex.Pattern;
  */
 public final class ToolParamValidator {
 
-    /** 订单号格式：SO + 12 位数字（与种子数据、演示数据同构）。 */
-    public static final Pattern ORDER_NO = Pattern.compile("^SO\\d{12}$");
+    /**
+     * 订单号格式：SO + 12~20 位<b>数字或大写字母</b>。
+     *
+     * <p><b>⚠️ 为什么不是「SO + 12 位数字」</b>：站 14 第一版写成了 {@code ^SO\d{12}$}，
+     * 但 {@code OrderDemoSeeder} 给新用户生成的订单号是
+     * {@code SO + yyyyMMdd(8) + 用户尾段(6) + 序号(2)} ——
+     * 尾段取自 userId，<b>可能含字母</b>（实测形如 {@code SO202612084649E401}）。
+     * 结果是「校验器会把自己人造的演示订单判成非法」——
+     * 工具对着演示数据回「参数不合法」，而这个错<b>测试全绿也照不出来</b>，
+     * 只有真机才暴露。<b>校验规则必须覆盖真实存在的格式，而不只是 init 脚本里那批。</b></p>
+     *
+     * <p>放宽到 12~20 位数字/大写字母，仍然挡得住真正该挡的东西：
+     * 中文、空格、小写、带引号或分号的注入串、长度明显不对的值。</p>
+     */
+    public static final Pattern ORDER_NO = Pattern.compile("^SO[0-9A-Z]{12,20}$");
 
-    /** 退款单号格式：RF + 12 位数字。 */
-    public static final Pattern REFUND_NO = Pattern.compile("^RF\\d{12}$");
+    /**
+     * 退款单号格式：RF + 12~20 位数字或大写字母（与订单号同一口径）。
+     *
+     * <p>播种器是用「订单号把 SO 换成 RF」造退款单号的 ⇒ 订单号放宽到多少位，退款单号就放宽到多少位。</p>
+     */
+    public static final Pattern REFUND_NO = Pattern.compile("^RF[0-9A-Z]{12,20}$");
 
     /** 订单状态枚举（与 {@code cs_order.status} 一致）。 */
     public static final Set<String> ORDER_STATUSES = Set.of(
@@ -52,11 +69,11 @@ public final class ToolParamValidator {
         String v = raw == null ? "" : raw.trim();
         if (v.isEmpty()) {
             throw new ClientException(ErrorCode.INVALID_PARAM,
-                    "订单号为空。订单号形如 SO202611250001（SO + 12 位数字），请向用户确认后重试");
+                    "订单号为空。订单号形如 SO202611250001（SO 开头 + 12~20 位数字或大写字母），请向用户确认后重试");
         }
         if (!ORDER_NO.matcher(v).matches()) {
             throw new ClientException(ErrorCode.INVALID_PARAM,
-                    "订单号格式不对：「" + v + "」。订单号形如 SO202611250001（SO + 12 位数字），请向用户确认后重试");
+                    "订单号格式不对：「" + v + "」。订单号形如 SO202611250001（SO 开头 + 12~20 位数字或大写字母），请向用户确认后重试");
         }
         return v;
     }
@@ -66,11 +83,11 @@ public final class ToolParamValidator {
         String v = raw == null ? "" : raw.trim();
         if (v.isEmpty()) {
             throw new ClientException(ErrorCode.INVALID_PARAM,
-                    "退款单号为空。退款单号形如 RF202611250001（RF + 12 位数字）");
+                    "退款单号为空。退款单号形如 RF202611250001（RF 开头 + 12~20 位数字或大写字母）");
         }
         if (!REFUND_NO.matcher(v).matches()) {
             throw new ClientException(ErrorCode.INVALID_PARAM,
-                    "退款单号格式不对：「" + v + "」。退款单号形如 RF202611250001（RF + 12 位数字）");
+                    "退款单号格式不对：「" + v + "」。退款单号形如 RF202611250001（RF 开头 + 12~20 位数字或大写字母）");
         }
         return v;
     }
