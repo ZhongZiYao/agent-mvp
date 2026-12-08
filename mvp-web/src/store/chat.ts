@@ -1,19 +1,17 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { chatStream } from '@/api/chatStream'
+import {
+  conversationHistory,
+  deleteConversation,
+  listConversations,
+  type ConversationSummary,
+} from '@/api/conversation'
+import type { HistoryMessage } from '@/api/session'
 import type { ChatMessage, MessageRole, MessageStatus } from '@/types/api'
 
 /**
  * 聊天状态机 —— <b>流式一条路</b>（站 6）。
- *
- * <h3>流式与同步的差异</h3>
- * <table border="1">
- *   <caption>两条出口的差异</caption>
- *   <tr><th></th><th>同步</th><th>流式</th></tr>
- *   <tr><td>答复来源</td><td>一次性拿到完整字符串</td><td>逐片增量拼接</td></tr>
- *   <tr><td>中间状态</td><td>pending → done</td><td>pending → <b>streaming</b> → done</td></tr>
- *   <tr><td>失败</td><td>抛错</td><td>可能已吐了半截 ⇒ <b>保留已收到的内容并标 error</b></td></tr>
- * </table>
  *
  * <h3>⚠️ 流式独有的两个坑</h3>
  * <ol>
@@ -24,23 +22,45 @@ import type { ChatMessage, MessageRole, MessageStatus } from '@/types/api'
  *       清空会让界面「闪回空白」。正确做法是保留内容 + 追加错误说明 + 标 error。</li>
  * </ol>
  *
- * <p><b>保留下来的两条纪律</b>（与接入方式无关）：
- * <ol>
- *   <li>先建两条气泡再发请求（乐观更新，界面零延迟）；</li>
- *   <li>只改响应式代理，不改原始对象（见 {@link send} 的注释，踩过的真坑）。</li>
- * </ol>
+ * <h3>★ 站 11 阶段 B：会话模型</h3>
+ * <ul>
+ *   <li><b>不预创建空会话</b>：{@code sessionId === null} 表示「新的空对话窗口」，
+ *       会话由后端在第一条消息到达时创建，done 帧把服务端生成的会话号回写进来；</li>
+ *   <li><b>「新建对话」幂等</b>：已经在空窗口时再点，什么都不做（DeepSeek 语义）；</li>
+ *   <li><b>竞态守卫用代数（generation）而不是会话号</b>：首条消息时两者都是 null，
+ *       比会话号会误判成「没变」⇒ 旧流的 done 帧会把会话号写回这个空窗口。</li>
+ * </ul>
  */
 export const useChatStore = defineStore('chat', () => {
   const messages = ref<ChatMessage[]>([])
   /** 顶部提示条：放「整轮请求失败」这类需要被看见、但不属于某一条消息的事实。 */
   const hint = ref('')
   /**
-   * 会话号：一次页面一个。
+   * 当前会话号 —— <b>{@code null} = 新的空对话窗口</b>（不预创建空会话）。
    *
    * <p>⚠️ <b>不能写死常量</b> —— 框架按 {@code (userId, sessionId)} 缓存对话状态，
-   * 写死等于所有访客共用一份历史。
+   * 写死等于所有访客共用一份历史。也不能由前端自造（站 11 之前就是自造
+   * {@code web-xxxx}）：会话号归服务端管，前端只在 done 帧里接收它。</p>
    */
-  const sessionId = ref(newSessionId())
+  const sessionId = ref<string | null>(null)
+  /** 侧栏会话列表（按最近活跃倒序）。 */
+  const sessions = ref<ConversationSummary[]>([])
+  const sessionsLoading = ref(false)
+
+  /**
+   * ★ 竞态守卫：单调递增的代数。
+   *
+   * <p>每次「本轮请求属于谁」发生变化（发消息 / 新建对话 / 切换会话）就加一。
+   * 在飞的流回来时先比对代数，不一致就整帧丢弃 —— 不改会话号、不写提示条、不进气泡。</p>
+   *
+   * <p><b>为什么不用会话号比对</b>：首条消息时 {@code sessionId} 是 null，
+   * 用户在这时点「新建对话」它<b>还是</b> null ⇒ 会话号比对误判为「没变」，
+   * 旧流的 done 帧就会把旧会话号写进这个新的空窗口。</p>
+   */
+  let generation = 0
+
+  /** 当前在飞的流 —— 「新建对话」时用它 abort（顺带让后端早点释放并发槽位）。 */
+  let inflight: AbortController | null = null
 
   /**
    * 是否还有请求在飞。
@@ -66,7 +86,7 @@ export const useChatStore = defineStore('chat', () => {
    * 直接改原始对象 → <b>值变了但不触发更新</b>（探针实测：改代理 watch 响，改原对象不响）。
    *
    * <p>所以落库之后<b>必须用 {@link findById} 从 {@code messages.value} 里重新取一次</b>
-   * —— 拿到的是代理，改它才会触发重渲染。
+   * —— 拿到的是代理，改它才会触发重渲染。</p>
    */
   async function send(text: string): Promise<void> {
     const content = text.trim()
@@ -75,22 +95,22 @@ export const useChatStore = defineStore('chat', () => {
     }
     hint.value = ''
 
-    // ★ 站 9 竞态守卫：本轮请求「属于哪个会话」在发起那一刻就定死。
-    // 流式是异步的，clear() 可能在流还没收尾时把会话号换掉 ——
-    // 之后到达的帧一律按「过期」处理：不改会话号、不写提示条、不进气泡。
-    // 【实测】改造前旧流的 done 帧会把新会话号改回旧号（回归用例见 chat.test.ts）。
-    const requestSessionId = sessionId.value
-    const stale = (): boolean => sessionId.value !== requestSessionId
+    // ★ 本轮代数在发起那刻定死；之后任何「换窗口」的操作都会让它失效
+    const myGeneration = ++generation
+    const controller = new AbortController()
+    inflight = controller
 
     append('user', content, 'done')
     const placeholder = append('assistant', '', 'pending')
 
     try {
-      for await (const event of chatStream({ sessionId: requestSessionId, message: content })) {
-        // 会话号已经被 clear() 换掉 ⇒ 这条流属于旧会话，整帧丢弃。
-        // 用 continue 而不是 break：让流读完、正常收尾，不留半开连接。
-        if (stale()) {
-          continue
+      // ★ 首条消息不带 sessionId（null ⇒ 后端生成），后续消息带上一轮回写的服务端 id
+      for await (const event of chatStream(
+        { sessionId: sessionId.value ?? undefined, message: content },
+        controller.signal,
+      )) {
+        if (generation !== myGeneration) {
+          continue // 窗口已被换掉 ⇒ 这条流属于旧窗口，整帧丢弃
         }
         if (event.type === 'delta') {
           const target = findById(placeholder.id)
@@ -100,7 +120,7 @@ export const useChatStore = defineStore('chat', () => {
             target.status = 'streaming'
           }
         } else if (event.type === 'done') {
-          // 后端回话里带着生效的会话号（首次请求时后端生成的），以后续用它
+          // ★ 后端回话里带着生效的会话号（首条消息时后端生成的），以后续用它
           if (event.sessionId) {
             sessionId.value = event.sessionId
           }
@@ -114,6 +134,8 @@ export const useChatStore = defineStore('chat', () => {
               target.content = event.reply
             }
           }
+          // 会话行是首条消息时创建的 ⇒ 刷新侧栏列表
+          void refreshSessions()
         } else if (event.type === 'error') {
           const target = findById(placeholder.id)
           if (target) {
@@ -125,33 +147,110 @@ export const useChatStore = defineStore('chat', () => {
         }
       }
     } catch (e) {
+      if (generation !== myGeneration) {
+        return // 窗口已换掉 ⇒ 旧窗口的错误不该出现在新窗口
+      }
       const target = findById(placeholder.id)
       if (target) {
         target.status = 'error'
         target.content +=
           (target.content ? '\n' : '') + `[请求失败] ${e instanceof Error ? e.message : String(e)}`
       }
-      // ★ 同样要守卫：catch 在循环之外，continue 管不到它
-      if (!stale()) {
-        hint.value = '请求失败，见上方气泡'
+      hint.value = '请求失败，见上方气泡'
+    } finally {
+      if (inflight === controller) {
+        inflight = null
       }
     }
   }
 
   /**
-   * 清空会话（只清界面，不动后端状态）。
+   * ★ 阶段 B：「新建对话」—— <b>空窗口里重复点 = 原地复用</b>（DeepSeek 语义）。
    *
-   * <p>★ 站 9：<b>允许在流式进行中调用</b> —— 换号之后，旧流到达的帧会被
-   * {@link send} 里的竞态守卫整帧丢弃（不改会话号、不写提示条）。
-   * 改造前旧流的 done 帧会把新会话号改回旧号（实测打红，见 chat.test.ts）。
-   *
-   * <p>⚠️ <b>旧流在后端仍然占着并发槽位</b>：前端没有取消机制，
-   * 要等模型自己收尾（{@code /api/chat/stream} 的租约在流结束时才释放）。
+   * <p>三种情形：</p>
+   * <ol>
+   *   <li>已经在空窗口（没有消息、也没有会话号）⇒ <b>什么都不做</b>，
+   *       不会产生第二个空窗口（ragent 的 {@code createSession} 就是这么写的）；</li>
+   *   <li>有在飞的流 ⇒ 先 abort（顺带让后端早点释放并发槽位）；</li>
+   *   <li>否则 ⇒ 清空消息与提示条，会话号置 null（= 进入新的空对话窗口）。</li>
+   * </ol>
    */
-  function clear(): void {
+  function newConversation(): void {
+    if (messages.value.length === 0 && sessionId.value === null) {
+      // ★ 幂等：已经是空窗口，原地复用
+      hint.value = ''
+      return
+    }
+    generation += 1 // 作废在飞的流
+    inflight?.abort()
+    inflight = null
     messages.value = []
     hint.value = ''
-    sessionId.value = newSessionId()
+    sessionId.value = null
+  }
+
+  /** ★ 阶段 B：切换到某个已有会话（拉历史）。 */
+  async function openConversation(id: string): Promise<void> {
+    if (id === sessionId.value) {
+      return
+    }
+    // ★ 本次切换的代数：拉取期间用户可能又切走 / 新建了对话
+    const myGeneration = ++generation
+    inflight?.abort()
+    inflight = null
+    messages.value = []
+    hint.value = ''
+    sessionId.value = id
+    try {
+      const page = await conversationHistory(id)
+      // ⚠️ 拉取期间窗口已换 ⇒ 丢弃过期结果（否则会把 A 会话的消息显示在 B 会话里）
+      if (generation !== myGeneration) {
+        return
+      }
+      messages.value = page.messages.map(toChatMessage)
+    } catch (e) {
+      if (generation === myGeneration) {
+        hint.value = `加载会话失败：${e instanceof Error ? e.message : String(e)}`
+      }
+    }
+  }
+
+  /** ★ 阶段 B：刷新侧栏会话列表。 */
+  async function refreshSessions(): Promise<void> {
+    sessionsLoading.value = true
+    try {
+      sessions.value = await listConversations()
+    } catch {
+      // 列表拉不到不影响当前对话 —— 侧栏显示空即可
+      sessions.value = []
+    } finally {
+      sessionsLoading.value = false
+    }
+  }
+
+  /** ★ 阶段 B：关闭会话（后端软删），并把它从侧栏移除。 */
+  async function removeConversation(id: string): Promise<void> {
+    await deleteConversation(id)
+    if (sessionId.value === id) {
+      newConversation()
+    }
+    await refreshSessions()
+  }
+
+  /**
+   * 清空一切（登出 / 401 时用）—— <b>包括会话列表</b>。
+   *
+   * <p>与 {@link newConversation} 的区别：那个只换窗口，列表保留；这个是「换人」，
+   * 别人的会话列表绝不能留在界面上。</p>
+   */
+  function reset(): void {
+    generation += 1
+    inflight?.abort()
+    inflight = null
+    messages.value = []
+    hint.value = ''
+    sessionId.value = null
+    sessions.value = []
   }
 
   /** 按 id 从响应式数组里取 —— <b>拿到的是代理</b>，改它才触发重渲染。 */
@@ -176,14 +275,27 @@ export const useChatStore = defineStore('chat', () => {
     messages,
     hint,
     sessionId,
+    sessions,
+    sessionsLoading,
     sending,
     send,
-    clear,
+    newConversation,
+    openConversation,
+    refreshSessions,
+    removeConversation,
+    reset,
     // 导出给测试用：状态机是纯逻辑，测它比测整条链路精确得多
     findById,
   }
 })
 
-function newSessionId(): string {
-  return `web-${Math.random().toString(36).slice(2, 10)}`
+/** 后端历史消息 → 前端内部模型（历史消息一律是「已完成」态）。 */
+function toChatMessage(m: HistoryMessage): ChatMessage {
+  return {
+    id: `hist-${m.id}`,
+    role: m.role.toLowerCase() === 'assistant' ? 'assistant' : 'user',
+    content: m.content,
+    status: 'done',
+    createdAt: m.createdAtMs ?? Date.now(),
+  }
 }

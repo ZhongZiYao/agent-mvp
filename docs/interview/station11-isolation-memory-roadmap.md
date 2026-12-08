@@ -471,6 +471,39 @@ Spring 不再自动选（4.3 之后只有「恰好一个构造器」才自动注
 | B7 | 长期记忆（L2） | 加 `cs_agent_memory`（`user_id` + `content` + `invalid_at` + 部分索引）+ 游标表；写入用框架 `LongTermMemoryTools` | 真机：说「我住杭州」→ 下一轮 agent 能说出「杭州」 | B6 | P2 |
 | B8 | 刷新可恢复 | 会话 id 落 URL/localStorage；刷新后恢复当前会话与消息 | 浏览器：刷新后回到同一会话且消息完整 | B3 | P1 |
 
+### 阶段 B1-B4 —— 已完成（2026-12-08，含浏览器核对）
+
+| # | 事项 | 状态 | 证据 |
+|---|---|---|---|
+| B1 | 会话落库 | ✅ | `ChatSessionStore` SPI + memory/jdbc 双实现；`ChatSessionService.ensureSession` 在首条消息时建行（幂等）；标题取首条消息截断（`SessionTitleGenerator`，`model` 模式留开关） |
+| B2 | 会话列表接口 | ✅ | `ConversationController`：`GET /api/conversations`（按 userId + 最近活跃倒序）、`GET /api/conversations/{id}/messages`（归属校验 + 游标）、`DELETE /api/conversations/{id}`（软删 + 归属校验）；旧 `/api/sessions/{id}/messages` 保留并委托同一实现 |
+| B3 | 前端会话列表 | ✅ | `api/conversation.ts` + store（列表/切换/删除）+ 侧栏按「今天/昨天/7 天内/更早」分组 |
+| B4 | 「新建对话」正确语义 | ✅ | 空窗口重复点原地复用；流式中先 abort；竞态守卫从「比会话号」换成**单调代数**（首条消息时两边都是 null，比会话号会误判） |
+| B8 | 刷新可恢复 | 🔶 部分 | 切换会话后刷新会回到空窗口（当前会话 id 未持久化）—— 留给后续 |
+
+**浏览器核对（真实点击，账号 a11_alice）**：
+
+```
+① 登录后侧栏「对话」列出已有会话（今天 / 我的订单 SO2026120894433701 到哪了？）
+② 点击会话 → 拉历史并渲染（会话号 u-d3a2d9587a944337-f5236449，消息数 2）
+③ 点「开启新对话」→ 会话号变「新对话（未创建）」、消息数 0、列表仍 1 条
+④ 在空窗口再点一次 → 状态完全不变（幂等成立，不产生空会话）
+⑤ 发一条消息 → 新会话出现在列表（2 条），会话号由服务端生成
+   u-d3a2d9587a944337-2977632e，标题 = 首条消息
+⑥ AGENT 装配快照正常加载（不再 401）
+```
+
+**浏览器核对抓到两个单测测不到的 bug**（都修了）：
+
+1. **登录后侧栏与装配快照都不加载** —— `App.vue` 把加载写在 `onMounted` 里，
+   而登录发生在挂载**之后**，`onMounted` 不会重跑 ⇒ 永远不加载。
+   改成 `watch(() => auth.authenticated, …, { immediate: true })`。
+2. **装配快照 401** —— 裸 `fetch` 不带 token（站 9 之后 `/api/**` 全要鉴权）；
+   后端该端点还裸返回 Map、且用硬编码 `DEMO_USER_ID`。改成走统一 `get()` +
+   后端包 `Result` + 取已鉴权身份。
+
+**测试**：后端 124 → **129 条**（ChatSessionServiceTest 13 条）、前端 32 → **38 条** 全绿。
+
 ### 阶段 C —— 工具治理与可观测
 
 | # | 事项 | 改动点 | 验收标准 | 优先级 |

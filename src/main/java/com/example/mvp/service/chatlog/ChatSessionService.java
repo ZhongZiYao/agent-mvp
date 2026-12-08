@@ -1,16 +1,20 @@
 package com.example.mvp.service.chatlog;
 
 import com.example.mvp.common.ErrorCode;
+import com.example.mvp.config.ChatConfig.ChatProperties;
 import com.example.mvp.concurrency.SessionLock;
 import com.example.mvp.concurrency.UserConcurrencyGate;
 import com.example.mvp.exception.ClientException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
- * 会话服务 —— <b>把「存储 + 两个门」串成业务可用的一把</b>。
+ * 会话服务 —— <b>把「存储 + 两个门 + 会话归属」串成业务可用的一把</b>。
  *
  * <h3>★ 为什么锁和门要在这里而不是在 Controller</h3>
  * <p>Controller 有两条出口（同步 / SSE），<b>两条都要走同一套并发控制</b>。
@@ -22,20 +26,39 @@ import java.util.UUID;
  * 再过「会话串行锁」（慢，排队）。
  * <b>释放时必须逆序</b> —— 否则会先放掉锁让别人进来、而门还没放，
  * 造成「短暂超限」。</p>
+ *
+ * <h3>★ 站 11 阶段 B：会话实体接上 {@code cs_session}</h3>
+ * <ul>
+ *   <li><b>不预创建空会话</b>：会话行在第一条用户消息到达时由
+ *       {@link #ensureSession} 创建（参考 ragent）；</li>
+ *   <li><b>归属的第一真相是 {@code cs_session.user_id}</b>：只要会话行存在，
+ *       归属就以它为准，<b>哪怕一条消息都没有</b>；没有会话行时（存量数据）才回退消息判定；</li>
+ *   <li><b>会话列表</b>按 {@code user_id} 过滤 + 最近活跃倒序。</li>
+ * </ul>
  */
 @Service
 public class ChatSessionService {
 
+    private static final Logger log = LoggerFactory.getLogger(ChatSessionService.class);
+
     private final ChatMessageStore store;
+    private final ChatSessionStore sessionStore;
     private final SessionLock sessionLock;
     private final UserConcurrencyGate concurrencyGate;
 
+    /** 标题最大字数（由装配层注入）。 */
+    private final int titleMaxLength;
+
     public ChatSessionService(ChatMessageStore store,
+                              ChatSessionStore sessionStore,
                               SessionLock sessionLock,
-                              UserConcurrencyGate concurrencyGate) {
+                              UserConcurrencyGate concurrencyGate,
+                              ChatProperties properties) {
         this.store = store;
+        this.sessionStore = sessionStore;
         this.sessionLock = sessionLock;
         this.concurrencyGate = concurrencyGate;
+        this.titleMaxLength = properties == null ? 30 : properties.resolvedTitleMaxLength();
     }
 
     /**
@@ -66,20 +89,91 @@ public class ChatSessionService {
         return new Lease(userId, sessionId, gate, acquiredLock);
     }
 
+    // ── 会话实体（阶段 B）────────────────────────────────────────────────
+
+    /**
+     * ★ 阶段 B：确保会话存在 —— <b>幂等</b>。
+     *
+     * <p>会话行在<b>第一条用户消息</b>到达时创建（不预创建空会话）；
+     * 已存在则只更新活跃时间。<b>必须在会话锁内调用</b>
+     * （两个并发首条消息都发现「会话不存在」时会撞唯一键）。</p>
+     *
+     * @param sessionId        会话号
+     * @param userId           归属用户
+     * @param firstUserMessage 首条用户消息（用来生成标题；后续调用可传 null）
+     * @return 会话（已落库）
+     */
+    public ChatSession ensureSession(String sessionId, String userId, String firstUserMessage) {
+        if (sessionId == null || sessionId.isBlank() || userId == null || userId.isBlank()) {
+            throw new ClientException(ErrorCode.INVALID_PARAM, "会话号或用户标识为空");
+        }
+        Optional<ChatSession> existing = sessionStore.find(sessionId);
+        if (existing.isPresent()) {
+            sessionStore.touch(sessionId);
+            return existing.get();
+        }
+        String title = SessionTitleGenerator.truncate(firstUserMessage, titleMaxLength);
+        ChatSession created = sessionStore.save(ChatSession.open(sessionId, userId, title));
+        log.debug("[session] 新建会话 sessionId={} userId={} title={}", sessionId, userId, title);
+        return created;
+    }
+
+    /** 该用户的会话列表（最近活跃倒序）。 */
+    public List<ChatSession> listConversations(String userId, int limit) {
+        return sessionStore.listByUser(userId, limit);
+    }
+
+    /**
+     * 关闭会话（软删）。
+     *
+     * @throws ClientException 会话不存在或不属于该用户（<b>两者返回同一句</b>，不泄露「存在」）
+     */
+    public void closeConversation(String userId, String sessionId) {
+        if (userId == null || userId.isBlank() || sessionId == null || sessionId.isBlank()) {
+            throw new ClientException(ErrorCode.UNAUTHORIZED, "无权访问该会话");
+        }
+        if (!sessionStore.close(sessionId, userId)) {
+            throw new ClientException(ErrorCode.UNAUTHORIZED, "无权访问该会话");
+        }
+    }
+
     /** 记一条用户消息。 */
     public ChatMessage recordUser(String sessionId, String userId, String content) {
-        return store.append(ChatMessage.user(sessionId, userId, content));
+        ChatMessage stored = store.append(ChatMessage.user(sessionId, userId, content));
+        sessionStore.touch(sessionId);
+        return stored;
     }
 
     /** 记一条助手消息（<b>正文必须已脱敏</b>）。 */
     public ChatMessage recordAssistant(String sessionId, String userId,
                                        String content, String finishReason) {
-        return store.append(ChatMessage.assistant(sessionId, userId, content, finishReason));
+        ChatMessage stored = store.append(ChatMessage.assistant(sessionId, userId, content, finishReason));
+        sessionStore.touch(sessionId);
+        return stored;
     }
 
     /** 查会话历史（游标翻页）。 */
     public List<ChatMessage> history(String sessionId, Long beforeId, int limit) {
         return store.findBySession(sessionId, beforeId, limit);
+    }
+
+    /**
+     * 历史的一页（含翻页游标）—— <b>两个历史端点共用这一份组装</b>。
+     *
+     * @param sessionId 会话号
+     * @param beforeId  游标：只取比它更早的；不传取最新一页
+     * @param limit     本页条数（不传用默认值；上限 200）
+     */
+    public HistoryPage historyPage(String sessionId, Long beforeId, Integer limit) {
+        int pageSize = limit == null || limit <= 0 ? 20 : Math.min(limit, 200);
+        List<ChatMessage> messages = store.findBySession(sessionId, beforeId, pageSize);
+        long total = store.countBySession(sessionId);
+
+        // 还有更早的？—— 看本页最小 id 之前是否还有消息
+        Long nextCursor = messages.isEmpty() ? null : messages.get(0).id();
+        boolean hasMore = nextCursor != null && total > messages.size()
+                && hasOlderThan(sessionId, nextCursor);
+        return new HistoryPage(sessionId, messages, hasMore, nextCursor);
     }
 
     /** 会话消息总数。 */
@@ -90,16 +184,21 @@ public class ChatSessionService {
     /**
      * ★ 归属校验：这个会话是不是该用户的。
      *
-     * <p><b>不这么做就是水平越权</b>：改一下 URL 里的 sessionId 就能读到别人的对话记录。
-     * 判定依据是「该会话里有没有这个 userId 的消息」——
-     * 空会话（还没发过消息）视为「不属于任何人」，由调用方决定怎么处理。</p>
+     * <p><b>不这么做就是水平越权</b>：改一下 URL 里的 sessionId 就能读到别人的对话记录。</p>
+     *
+     * <p><b>★ 阶段 B：会话行是第一真相</b> —— 只要 {@code cs_session} 里有行，
+     * 归属就以它的 {@code user_id} 为准，<b>哪怕这个会话一条消息都没有</b>；
+     * 没有会话行时（存量数据）才回退到「消息里有没有该用户的」这条旧口径。</p>
      */
     public boolean ownsSession(String userId, String sessionId) {
         if (userId == null || sessionId == null) {
             return false;
         }
-        // ★ 站 11：从「翻最近 200 条找一找」改成精确判定。
-        //   原来那种写法在长会话里会假阴性（自己的消息都在更早处 ⇒ 打不开自己的会话）。
+        Optional<ChatSession> session = sessionStore.find(sessionId);
+        if (session.isPresent()) {
+            return userId.equals(session.get().userId());
+        }
+        // 无会话行 ⇒ 回退消息判定（精确 EXISTS，不再翻页找）
         return store.existsUserMessage(sessionId, userId);
     }
 
@@ -108,16 +207,16 @@ public class ChatSessionService {
      *
      * <p>改造前两条出口各自有一份 {@code resolveSessionId}，且<b>都不做归属校验</b>：
      * 前端传什么会话号就往什么会话里写。配合 {@link #ownsSession} 的
-     * 「会话里有我的消息就算我的」判定，A 往 B 的会话写一条就能读到 B 的全部历史。
+     * 「会话里有我的消息就算我的」判定，A 往 B 的会话写一条就能读到 B 的全部历史。</p>
      *
      * <h3>规则</h3>
      * <ol>
      *   <li>不传 ⇒ 服务端生成 {@code ${userId}-${uuid8}}（会话号归服务端管，
      *       前端不再自造 {@code web-xxxx}）；</li>
      *   <li>传了但会话号里编码的是<b>别的用户</b>（服务端格式的前缀对不上）⇒ 直接拒；</li>
-     *   <li>会话里已有消息且不属于当前用户 ⇒ 拒（<b>不泄露「存在」这件事</b>，
+     *   <li>会话<b>有行或有消息</b>且不属于当前用户 ⇒ 拒（<b>不泄露「存在」这件事</b>，
      *       与「会话不存在」返回同一句）；</li>
-     *   <li>会话还是空的（还没人说话）⇒ 放行 —— 新会话本来就没人拥有。</li>
+     *   <li>既无行也无消息 ⇒ 全新会话，放行。</li>
      * </ol>
      *
      * @param requested 前端给的会话号，可为空
@@ -134,13 +233,14 @@ public class ChatSessionService {
         }
         String sessionId = requested.trim();
 
-        // ① 会话号编码了别的用户（服务端生成的格式是 ${userId}-${uuid8}）⇒ 直接拒。
+        // ① 会话号编码了别人的用户（服务端生成的格式是 ${userId}-${uuid8}）⇒ 直接拒。
         //    这一条是纵深防御：即使会话还是空的，也不许把别人的会话号「认领」成自己的。
         if (sessionId.startsWith("u-") && !sessionId.startsWith(userId + "-")) {
             throw new ClientException(ErrorCode.UNAUTHORIZED, "无权访问该会话");
         }
-        // ② 已有消息但不是我的 ⇒ 拒
-        if (store.countBySession(sessionId) > 0 && !ownsSession(userId, sessionId)) {
+        // ② 有会话行 或 有消息 ⇒ 必须是自己的
+        boolean hasSessionRow = sessionStore.find(sessionId).isPresent();
+        if ((hasSessionRow || store.countBySession(sessionId) > 0) && !ownsSession(userId, sessionId)) {
             throw new ClientException(ErrorCode.UNAUTHORIZED, "无权访问该会话");
         }
         return sessionId;
@@ -162,6 +262,11 @@ public class ChatSessionService {
     /** 上限。 */
     public int maxConcurrentSessions() {
         return concurrencyGate.maxConcurrent();
+    }
+
+    /** 历史的一页（不可变）。 */
+    public record HistoryPage(String sessionId, List<ChatMessage> messages,
+                              boolean hasMore, Long nextCursor) {
     }
 
     /**
