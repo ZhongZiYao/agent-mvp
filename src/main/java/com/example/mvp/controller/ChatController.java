@@ -3,6 +3,7 @@ package com.example.mvp.controller;
 import com.example.mvp.agent.MvpAgentFactory;
 import com.example.mvp.common.Result;
 import com.example.mvp.security.AuthInterceptor;
+import com.example.mvp.security.CurrentUserContext;
 import com.example.mvp.service.chatlog.ChatSessionService;
 import io.agentscope.core.ReActAgent;
 import io.agentscope.core.message.Msg;
@@ -76,6 +77,10 @@ public class ChatController {
             // ⚠️ 顺序很重要：先 subscribeOn（挪出 Tomcat 线程），再 block（在这个线程上等）。
             Msg reply = agent.call(request.message(), agentFactory.contextFor(userId, sessionId))
                     .subscribeOn(Schedulers.boundedElastic())
+                    // ★★ 站 16：身份【显式】写进 Reactor Context（与 SSE 出口同一套口径）。
+                    //   同步出口虽然一直正常，但「正常」依赖的是自动捕获的时序运气；
+                    //   显式写一次 ⇒ 两条出口的行为由同一行代码保证，而不是靠时序。
+                    .contextWrite(ctx -> ctx.put(CurrentUserContext.CONTEXT_KEY, userId))
                     .block(CALL_TIMEOUT);
 
             String text = reply == null ? "" : reply.getTextContent();

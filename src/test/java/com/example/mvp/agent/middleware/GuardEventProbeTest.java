@@ -198,7 +198,7 @@ class GuardEventProbeTest {
      */
     private static ReActAgent buildAgent(Model model, MiddlewareBase extra, int maxIters) {
         AgentProperties props = new AgentProperties(
-                maxIters, 2, 5, 60, 500, 2.0d, false, "OVERWRITE", "DEFAULT", List.of());
+                maxIters, 2, 5, 60, 500, 2.0d, false, "OVERWRITE", "DEFAULT", List.of(), null);
         MvpGovernanceAssembler governance = MvpTestFixtures.governance(props);
         ReActAgent.Builder builder = ReActAgent.builder()
                 .name("guard-facts")

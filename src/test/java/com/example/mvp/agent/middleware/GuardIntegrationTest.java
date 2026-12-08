@@ -163,7 +163,7 @@ class GuardIntegrationTest {
     private static ReActAgent agent(Model model, Toolkit toolkit, int maxIters,
                                     GuardProperties guardProps) {
         AgentProperties props = new AgentProperties(
-                maxIters, 2, 5, 60, 500, 2.0d, false, "OVERWRITE", "DEFAULT", List.of());
+                maxIters, 2, 5, 60, 500, 2.0d, false, "OVERWRITE", "DEFAULT", List.of(), null);
         MvpGovernanceAssembler governance = MvpTestFixtures.governance(props, guardProps);
         ReActAgent.Builder builder = ReActAgent.builder()
                 .name("guard-integration")
@@ -283,10 +283,14 @@ class GuardIntegrationTest {
         assertEquals(1, occurrences(visible, NOTICE),
                 "说明必须恰好出现一次（既不能漏、也不能在两条路上各来一次），实际: " + visible);
 
-        // ★ 站 13 事实 E：模型回复里【同时有正文和工具调用】时，那段正文
-        //    不会作为文本块事件流给用户 —— 它留在 assistant 消息里（模型下一轮看得见）。
-        assertFalse(visible.contains("好的，我帮您查一下。"),
-                "混合回复里的那段正文不会流给用户（框架事实 E），实际可见内容: " + visible);
+        // ★ 站 16 修正了站 13 的「事实 E」：
+        //   站 13 观察到「混合回复里的那段正文不会流给用户」，
+        //   当时以为那是框架的固有行为 —— **其实是我们自己挂的
+        //   FinalAnswerFilterMiddleware 造成的**（它缓冲推理阶段的文本块，整轮结束才放）。
+        //   站 16 把它摘掉（默认关）⇒ 那段正文**会**流给用户了，
+        //   而且这正是「逐字可见」的一部分（用户能看到助手在查）。
+        assertTrue(visible.contains("好的，我帮您查一下。"),
+                "★ 混合回复里的那段正文现在应当流给用户（站 16 摘掉 FinalAnswerFilter 之后），实际: " + visible);
         String assistantTurn = model.secondCallMessages.stream()
                 .map(Msg::getTextContent)
                 .filter(t -> t != null && t.contains("好的，我帮您查一下。"))

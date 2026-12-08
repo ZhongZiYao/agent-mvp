@@ -3,9 +3,11 @@ package com.example.mvp.controller;
 import com.example.mvp.agent.MvpAgentFactory;
 import com.example.mvp.agent.stream.OutboundFilter;
 import com.example.mvp.security.AuthInterceptor;
+import com.example.mvp.security.CurrentUserContext;
 import com.example.mvp.service.chatlog.ChatSessionService;
 import io.agentscope.core.ReActAgent;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.MediaType;
@@ -64,10 +66,17 @@ public class ChatStreamController {
      */
     @PostMapping(value = "/api/chat/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter stream(@RequestBody ChatRequest request,
-                             HttpServletRequest httpRequest) {
+                             HttpServletRequest httpRequest,
+                             HttpServletResponse httpResponse) {
         String userId = AuthInterceptor.currentUserId(httpRequest);
         SseEmitter emitter = new SseEmitter(SSE_TIMEOUT_MILLIS);
-
+        // ★ 站 16：SSE 必须【逐帧 flush】。
+        //   实测（8093）：不加 flush 时，全部帧在响应结束时一起到达（跨度 ~20ms），
+        //   打字机效果完全消失 —— 原因是数据进了 Tomcat 的响应缓冲（默认 8KB），
+        //   而我们的答复只有 1~2KB ⇒ 缓冲永远填不满 ⇒ 只能在响应结束时一次性吐给浏览器。
+        //   ⚠️ 这是「服务端已经流式返回了，但被代理/容器缓存后再一次性吐给浏览器」，
+        //   Nginx 部署时的经典坑（proxy_buffering off / proxy_cache off），
+        //   在容器层就是这一行 flush。
         // ⚠️ done 只能发一次 —— 防止「正常收尾」与「异常收尾」两条路径都发
         AtomicBoolean finished = new AtomicBoolean(false);
 
@@ -77,7 +86,7 @@ public class ChatStreamController {
         try {
             sessionId = chatSessionService.resolveWritableSession(request.sessionId(), userId);
         } catch (RuntimeException e) {
-            sendError(emitter, e, finished, null, null);
+            sendError(emitter, httpResponse, e, finished, null, null);
             return emitter;
         }
 
@@ -92,7 +101,7 @@ public class ChatStreamController {
             lease = chatSessionService.open(userId, sessionId);
         } catch (RuntimeException e) {
             // 并发超限 / 等锁超时 —— 直接把错误推给前端，不让它干等超时
-            sendError(emitter, e, finished, sessionId, null);
+            sendError(emitter, httpResponse, e, finished, sessionId, null);
             return emitter;
         }
 
@@ -122,26 +131,39 @@ public class ChatStreamController {
                     .transform(OutboundFilter::textDeltas)
                     // ⚠️ 关键：把订阅链挪出 Tomcat 工作线程
                     .subscribeOn(Schedulers.boundedElastic())
+                    // ★★ 站 16：把身份【显式】写进 Reactor Context。
+                    //   为什么不能只靠自动上下文传播：SSE 端点返回 emitter 后请求就结束了，
+                    //   AuthInterceptor#afterCompletion 会清掉 ThreadLocal；
+                    //   而真正的订阅发生在 worker 线程上 —— 自动捕获拿到的就是空的。
+                    //   ⇒ 异步出口上 DAO 层没有身份 ⇒ UserScopeLineHandler#require 抛异常
+                    //   ⇒ 【所有工具查询全部失败】，模型只能对用户说「查不到」——
+                    //   而同步出口正常。这正是「能力只接在一条路上」的异步变种。
+                    //   contextWrite 写在链尾：它影响的是【上游】看到的 Context ⇒ 整条链都带着身份。
+                    .contextWrite(ctx -> ctx.put(CurrentUserContext.CONTEXT_KEY, userId))
                     .subscribe(
-                            delta -> send(emitter, SseFrame.delta(delta), accumulated, finished),
-                            error -> sendError(emitter, error, finished, sessionId, lease),
-                            () -> sendDone(emitter, accumulated, finished, sessionId, lease));
+                            delta -> send(emitter, httpResponse, SseFrame.delta(delta), accumulated, finished),
+                            error -> sendError(emitter, httpResponse, error, finished, sessionId, lease),
+                            () -> sendDone(emitter, httpResponse, accumulated, finished, sessionId, lease));
         } catch (Exception e) {
             // 装配阶段就失败（例如模型没配好）—— 也要把错误送出去并释放租约
-            sendError(emitter, e, finished, sessionId, lease);
+            sendError(emitter, httpResponse, e, finished, sessionId, lease);
         }
 
         return emitter;
     }
 
-    /** 把一帧推出去。 */
-    private void send(SseEmitter emitter, SseFrame frame, StringBuilder accumulated,
+    /** 把一帧推出去（并 flush，让它【立刻】出网）。 */
+    private void send(SseEmitter emitter, HttpServletResponse httpResponse, SseFrame frame,
+                      StringBuilder accumulated,
                       AtomicBoolean finished) {
         if (finished.get()) {
             return;
         }
         try {
             emitter.send(SseEmitter.event().name(frame.eventName()).data(frame.payload()));
+            // ★ 站 16：逐帧 flush —— 没有它，数据会卡在容器的响应缓冲里（默认 8KB），
+            //   答复只有 1~2KB ⇒ 永远填不满 ⇒ 只能在响应结束时一次性吐给浏览器（打字机效果消失）。
+            flush(httpResponse);
             // ⚠️ 累积必须在 send 成功之后 —— 否则客户端已断开的流还会污染累积文本
             if (frame.isDelta()) {
                 accumulated.append(frame.deltaText());
@@ -153,8 +175,28 @@ public class ChatStreamController {
         }
     }
 
+    /**
+     * 把响应缓冲里的数据立刻推给客户端。
+     *
+     * <p><b>为什么必须显式 flush</b>：容器（Tomcat）的响应输出缓冲默认 8KB，
+     * 我们的答复只有 1~2KB ⇒ 缓冲永远填不满 ⇒ 数据全部压到响应结束时才出网。
+     * 这就是「服务端明明是流式的，浏览器却一次性收到」的经典原因
+     * （Nginx 部署时的对应物是 {@code proxy_buffering off}）。</p>
+     */
+    private static void flush(HttpServletResponse httpResponse) {
+        if (httpResponse == null) {
+            return;
+        }
+        try {
+            httpResponse.flushBuffer();
+        } catch (IOException | IllegalStateException e) {
+            // 客户端已断开：忽略（send 那一层已经处理过同样的情况）
+            log.debug("[sse] flush failed: {}", e.getMessage());
+        }
+    }
+
     /** 收尾帧：带完整答复与生效的会话号。 */
-    private void sendDone(SseEmitter emitter, StringBuilder accumulated,
+    private void sendDone(SseEmitter emitter, HttpServletResponse httpResponse, StringBuilder accumulated,
                           AtomicBoolean finished, String sessionId,
                           ChatSessionService.Lease lease) {
         if (!finished.compareAndSet(false, true)) {
@@ -174,6 +216,7 @@ public class ChatStreamController {
             emitter.send(SseEmitter.event()
                     .name(SseFrame.EVENT_DONE)
                     .data(new SseFrame.DonePayload(sessionId, reply)));
+            flush(httpResponse);
         } catch (IOException | IllegalStateException e) {
             log.debug("[sse] send done failed: {}", e.getMessage());
         } finally {
@@ -187,8 +230,8 @@ public class ChatStreamController {
     }
 
     /** 错误帧。 */
-    private void sendError(SseEmitter emitter, Throwable error, AtomicBoolean finished,
-                           String sessionId, ChatSessionService.Lease lease) {
+    private void sendError(SseEmitter emitter, HttpServletResponse httpResponse, Throwable error,
+                           AtomicBoolean finished, String sessionId, ChatSessionService.Lease lease) {
         log.error("[sse] stream failed, sessionId={}", sessionId, error);
         if (!finished.compareAndSet(false, true)) {
             return;
