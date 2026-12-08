@@ -70,6 +70,20 @@ public class InMemoryChatMessageStore implements ChatMessageStore {
     }
 
     @Override
+    public boolean existsUserMessage(String sessionId, String userId) {
+        if (sessionId == null || userId == null) {
+            return false;
+        }
+        List<ChatMessage> all = bySession.get(sessionId);
+        if (all == null) {
+            return false;
+        }
+        synchronized (all) {
+            return all.stream().anyMatch(m -> userId.equals(m.userId()));
+        }
+    }
+
+    @Override
     public long countBySession(String sessionId) {
         List<ChatMessage> all = bySession.get(sessionId);
         if (all == null) {

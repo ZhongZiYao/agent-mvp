@@ -6,6 +6,7 @@ import com.example.mvp.dao.entity.UserAccountPO;
 import com.example.mvp.dao.mapper.UserAccountMapper;
 import com.example.mvp.exception.ClientException;
 import com.example.mvp.exception.ServiceException;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -37,11 +38,22 @@ public class UserAccountService {
 
     private final UserAccountMapper userAccountMapper;
 
+    /**
+     * ★ 站 11：演示订单播种器 —— <b>可选依赖</b>。
+     *
+     * <p>用 {@code ObjectProvider} 而不是直接注入：它只在
+     * {@code mvp.datasource.enabled=true} 时才注册，
+     * 直接注入会让「不装数据库也能跑」的形态启动失败。</p>
+     */
+    private final ObjectProvider<OrderDemoSeeder> demoSeederProvider;
+
     /** BCrypt：自带盐、慢哈希（抗暴力破解），强度默认 10。 */
     private final PasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
 
-    public UserAccountService(UserAccountMapper userAccountMapper) {
+    public UserAccountService(UserAccountMapper userAccountMapper,
+                              ObjectProvider<OrderDemoSeeder> demoSeederProvider) {
         this.userAccountMapper = userAccountMapper;
+        this.demoSeederProvider = demoSeederProvider;
     }
 
     /**
@@ -69,6 +81,15 @@ public class UserAccountService {
         account.setSessionEpoch(0L);
         account.setStatus("ACTIVE");
         userAccountMapper.insert(account);
+
+        // ★ 站 11：给新用户播种几条【他自己的】演示订单 ——
+        //   订单工具现在按 (order_no, user_id) 过滤，没有自己的单就没法验证隔离。
+        //   播种失败不影响注册（seeder 内部只记 WARN）。
+        OrderDemoSeeder seeder = demoSeederProvider == null
+                ? null : demoSeederProvider.getIfAvailable();
+        if (seeder != null) {
+            seeder.seedFor(account.getUserId());
+        }
         return account;
     }
 

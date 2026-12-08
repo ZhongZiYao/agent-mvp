@@ -40,4 +40,18 @@ public interface ChatMessageStore {
 
     /** 会话的消息总数。 */
     long countBySession(String sessionId);
+
+    /**
+     * ★ 站 11：这个会话里有没有该用户的消息 —— <b>归属判定的唯一依据</b>。
+     *
+     * <p>刻意做成精确查询（数据库里 {@code EXISTS / COUNT}），
+     * 而不是「翻最近 N 条找一找」：后者在长会话里会误判
+     * （自己的消息都在更早的位置时返回 false），而归属判定一旦有假阴性，
+     * 用户会「自己的会话打不开」；有假阳性就是越权。
+     *
+     * @param sessionId 会话号
+     * @param userId    用户标识
+     * @return 该会话里存在属于该用户的消息
+     */
+    boolean existsUserMessage(String sessionId, String userId);
 }
