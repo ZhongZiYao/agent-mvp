@@ -241,4 +241,24 @@ class ChatStreamControllerTest {
         assertEquals("s", streamReq.sessionId());
         assertEquals("m", streamReq.message());
     }
+    @Test
+    @DisplayName("站17-01：流式错误对用户只给一句话 —— 技术细节（HTTP 状态码 / JSON / 异常类名）必须收敛")
+    void technicalErrorIsSanitizedForUsers() {
+        // 实测撞到的真实报文：模型 API 401 时前端整段显示了这段
+        RuntimeException raw = new RuntimeException(
+                "HTTP transport error during streaming: HTTP request failed with status 401 | "
+                        + "{\"type\":\"error\",\"message\":\"invalid api key (2049)\"}");
+        String message = ChatStreamController.userFacingMessage(raw);
+        assertFalse(message.contains("401"), "不得把 HTTP 状态码甩给用户，实际: " + message);
+        assertFalse(message.contains("invalid api key"), "不得把上游细节甩给用户，实际: " + message);
+        assertTrue(message.contains("稍后重试"), "应给一句可执行的话，实际: " + message);
+
+        // 业务异常原样保留（对用户是有意义的）
+        RuntimeException business = new RuntimeException("并发已达上限，请稍后再试");
+        assertEquals("并发已达上限，请稍后再试", ChatStreamController.userFacingMessage(business));
+
+        // 没有消息时也要有一句
+        assertTrue(ChatStreamController.userFacingMessage(new RuntimeException()).contains("稍后重试"));
+        assertTrue(ChatStreamController.userFacingMessage(null).contains("稍后重试"));
+    }
 }
