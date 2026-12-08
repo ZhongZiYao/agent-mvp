@@ -2,6 +2,8 @@ package com.example.mvp.controller;
 
 import com.example.mvp.common.Result;
 import com.example.mvp.security.AuthInterceptor;
+import com.example.mvp.service.chatlog.ChatCompaction;
+import com.example.mvp.service.chatlog.ChatCompactionStore;
 import com.example.mvp.service.chatlog.ChatSession;
 import com.example.mvp.service.chatlog.ChatSessionService;
 import jakarta.servlet.http.HttpServletRequest;
@@ -30,9 +32,12 @@ import java.util.List;
 public class ConversationController {
 
     private final ChatSessionService chatSessionService;
+    private final ChatCompactionStore compactionStore;
 
-    public ConversationController(ChatSessionService chatSessionService) {
+    public ConversationController(ChatSessionService chatSessionService,
+                                  ChatCompactionStore compactionStore) {
         this.chatSessionService = chatSessionService;
+        this.compactionStore = compactionStore;
     }
 
     /**
@@ -75,12 +80,43 @@ public class ConversationController {
         return Result.success(chatSessionService.historyPage(sessionId, beforeId, limit));
     }
 
+    /**
+     * ★ 阶段 B5：会话摘要 —— <b>最近一次上下文压缩产生的摘要</b>。
+     *
+     * <p>⚠️ 本项目没有单建「会话摘要表」：压缩留痕表
+     * {@code cs_agent_context_compaction} 的<b>最新一条 summary 就是会话摘要</b>
+     * （ragent 分两张表是因为它的摘要另有用途）。没压缩过的会话返回空摘要。</p>
+     */
+    @GetMapping("/api/conversations/{sessionId}/summary")
+    public Result<SummaryVO> summary(@PathVariable String sessionId, HttpServletRequest httpRequest) {
+        String userId = AuthInterceptor.currentUserId(httpRequest);
+        // 归属校验：不是自己的会话 ⇒ 拒绝（与「不存在」同一句）
+        if (!chatSessionService.ownsSession(userId, sessionId)) {
+            throw new com.example.mvp.exception.ClientException(
+                    com.example.mvp.common.ErrorCode.UNAUTHORIZED, "无权访问该会话");
+        }
+        return Result.success(compactionStore.latest(sessionId, userId)
+                .map(SummaryVO::from)
+                .orElseGet(() -> new SummaryVO(sessionId, null, 0, null, null)));
+    }
+
     /** 关闭会话（软删：status = CLOSED）。 */
     @DeleteMapping("/api/conversations/{sessionId}")
     public Result<Void> delete(@PathVariable String sessionId, HttpServletRequest httpRequest) {
         String userId = AuthInterceptor.currentUserId(httpRequest);
         chatSessionService.closeConversation(userId, sessionId);
         return Result.success(null);
+    }
+
+    /** 会话摘要。 */
+    public record SummaryVO(String sessionId, String summary, Integer generation,
+                            Integer contextCharsBefore, Integer contextCharsAfter) {
+
+        static SummaryVO from(ChatCompaction compaction) {
+            return new SummaryVO(compaction.sessionId(), compaction.summary(),
+                    compaction.generation(), compaction.contextCharsBefore(),
+                    compaction.contextCharsAfter());
+        }
     }
 
     /** 会话列表项（前端侧栏用）。 */
