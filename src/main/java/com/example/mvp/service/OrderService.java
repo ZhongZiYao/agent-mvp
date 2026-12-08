@@ -10,6 +10,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
 
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -66,6 +67,22 @@ public class OrderService {
          * @return 订单；不属于该用户时为空
          */
         Optional<OrderPO> find(String orderNo, String userId);
+
+        /**
+         * ★ 站 14：列当前用户的订单（时间倒序）。
+         *
+         * <p><b>为什么是 default 方法</b>：本接口在站 11 是「单方法」的函数式接口，
+         * 十几处测试用 lambda 构造它。加一个 default 方法既能让新能力接进来，
+         * 又<b>不会把站 11 的那些 lambda 变成编译错误</b> ——
+         * 「改一处、动全身」是站 7 就记下的反面教材。</p>
+         *
+         * @param userId 用户标识（数据范围，<b>必填</b>）
+         * @param status 订单状态；为空表示不限
+         * @param limit  最多返回几条
+         */
+        default List<OrderPO> list(String userId, String status, int limit) {
+            return List.of();
+        }
     }
 
     private final OrderQuery query;
@@ -81,17 +98,36 @@ public class OrderService {
      */
     @Autowired
     public OrderService(OrderMapper orderMapper) {
-        this((orderNo, userId) -> {
-            if (orderMapper == null) {
-                // ⚠️ Mapper 未注入 = 数据库没配好 —— 这是【部署问题】不是【用户问题】，
-                //    所以用 ServiceException 而不是 ClientException。
-                throw new ServiceException(ErrorCode.INTERNAL_ERROR, "订单服务不可用（数据库未配置）");
+        this(new OrderQuery() {
+            @Override
+            public Optional<OrderPO> find(String orderNo, String userId) {
+                if (orderMapper == null) {
+                    // ⚠️ Mapper 未注入 = 数据库没配好 —— 这是【部署问题】不是【用户问题】，
+                    //    所以用 ServiceException 而不是 ClientException。
+                    throw new ServiceException(ErrorCode.INTERNAL_ERROR, "订单服务不可用（数据库未配置）");
+                }
+                return Optional.ofNullable(orderMapper.selectOne(
+                        new LambdaQueryWrapper<OrderPO>()
+                                .eq(OrderPO::getOrderNo, orderNo)
+                                // ★ 站 11：数据范围 —— 没有这一行就是水平越权
+                                .eq(OrderPO::getUserId, userId)));
             }
-            return Optional.ofNullable(orderMapper.selectOne(
-                    new LambdaQueryWrapper<OrderPO>()
-                            .eq(OrderPO::getOrderNo, orderNo)
-                            // ★ 站 11：数据范围 —— 没有这一行就是水平越权
-                            .eq(OrderPO::getUserId, userId)));
+
+            @Override
+            public List<OrderPO> list(String userId, String status, int limit) {
+                if (orderMapper == null) {
+                    throw new ServiceException(ErrorCode.INTERNAL_ERROR, "订单服务不可用（数据库未配置）");
+                }
+                LambdaQueryWrapper<OrderPO> wrapper = new LambdaQueryWrapper<OrderPO>()
+                        // ★ 数据范围：没有这一行就是水平越权（与 find 同一口径）
+                        .eq(OrderPO::getUserId, userId)
+                        .orderByDesc(OrderPO::getCreateTime)
+                        .last("LIMIT " + Math.max(1, Math.min(limit, 20)));
+                if (status != null && !status.isBlank()) {
+                    wrapper.eq(OrderPO::getStatus, status);
+                }
+                return orderMapper.selectList(wrapper);
+            }
         });
     }
 
@@ -123,7 +159,31 @@ public class OrderService {
     }
 
     /**
+     * ★ 站 14：列当前用户的订单（时间倒序，最多 {@code limit} 条）。
+     *
+     * <p><b>数据范围与 {@link #queryByOrderNo} 同一口径</b>：只按 userId 过滤，
+     * 不存在「别人的订单混进来」的可能。{@code status} 为空表示不限状态。</p>
+     *
+     * @param userId 当前用户（来自已鉴权身份）
+     * @param status 订单状态；可为空
+     * @param limit  最多返回几条（1~20）
+     * @return 订单列表；没有订单时为空列表（<b>不是异常</b> —— 「没有订单」是正常业务状态）
+     */
+    public List<OrderPO> listMyOrders(String userId, String status, int limit) {
+        if (userId == null || userId.isBlank()) {
+            throw new ServiceException(ErrorCode.INTERNAL_ERROR, "订单查询缺少用户标识（身份上下文未建立）");
+        }
+        int safeLimit = Math.max(1, Math.min(limit, 20));
+        return query.list(userId, status == null || status.isBlank() ? null : status.trim(), safeLimit);
+    }
+
+    /**
      * 把订单状态翻译成人话 —— <b>业务规则在这一层，不在工具里</b>。
+     *
+     * <p><b>★ 站 14 的修正</b>：改造前这里带着两句<b>编造的承诺</b> ——
+     * 「预计明天送达」和「退款金额将在 3 个工作日内原路返回」。
+     * 前者没有任何数据支撑，后者是政策（应当由 {@code search_policy} 带着来源回答）。
+     * <b>状态描述只说状态，不说时效与承诺</b>：客服场景里最贵的幻觉不是答错，是承诺做不到的事。</p>
      *
      * <p>对照 agent-mvp 之前那版 {@code OrderTools}：它按订单号末位判断状态
      * （{@code endsWith("1")} ⇒ 已发货）—— 那是<b>假数据</b>，
@@ -137,9 +197,9 @@ public class OrderService {
         return switch (status) {
             case "PENDING_PAYMENT" -> "待付款";
             case "PAID" -> "已付款，等待仓库发货";
-            case "SHIPPED" -> "已发货，预计明天送达";
+            case "SHIPPED" -> "已发货";
             case "COMPLETED" -> "已完成";
-            case "REFUNDED" -> "已退款，退款金额将在 3 个工作日内原路返回";
+            case "REFUNDED" -> "已退款";
             default -> "状态未知（" + status + "）";
         };
     }

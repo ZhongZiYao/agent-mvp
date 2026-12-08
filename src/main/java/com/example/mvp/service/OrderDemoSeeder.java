@@ -1,7 +1,11 @@
 package com.example.mvp.service;
 
+import com.example.mvp.dao.entity.LogisticsTracePO;
 import com.example.mvp.dao.entity.OrderPO;
+import com.example.mvp.dao.entity.RefundPO;
+import com.example.mvp.dao.mapper.LogisticsTraceMapper;
 import com.example.mvp.dao.mapper.OrderMapper;
+import com.example.mvp.dao.mapper.RefundMapper;
 import com.example.mvp.security.CurrentUserContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -10,6 +14,7 @@ import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Locale;
@@ -26,8 +31,12 @@ import java.util.Locale;
  * <p>所以注册时给新用户播种一批<b>属于他自己</b>的演示订单：
  * 商品与状态沿用 init 脚本那 5 条，订单号按 {@code 用户标识尾段 + 序号} 生成以保证全局唯一。</p>
  *
+ * <h3>★ 站 14：顺带播种轨迹与退款单</h3>
+ * <p>新增的物流 / 退款工具也要能真机验证，所以这里一并播种：
+ * 已发货 / 已完成两单各几条轨迹节点，已退款 / 已付款两单各一张退款单。</p>
+ *
  * <p><b>⚠️ 这是 demo 行为，不是生产逻辑</b> —— 生产里订单来自业务系统。
- * 它存在的唯一目的是让「用户级隔离」能被真机验证：
+ * 它存在的唯一目的是让「用户级隔离 + 新工具」能被真机验证：
  * alice 能查到自己的单、查不到 bob 的单、也查不到 init 脚本里那批 demo 单。</p>
  */
 @Service
@@ -40,9 +49,15 @@ public class OrderDemoSeeder {
     private static final String DEMO_PHONE = "13800138000";
 
     private final OrderMapper orderMapper;
+    private final LogisticsTraceMapper traceMapper;
+    private final RefundMapper refundMapper;
 
-    public OrderDemoSeeder(OrderMapper orderMapper) {
+    public OrderDemoSeeder(OrderMapper orderMapper,
+                           LogisticsTraceMapper traceMapper,
+                           RefundMapper refundMapper) {
         this.orderMapper = orderMapper;
+        this.traceMapper = traceMapper;
+        this.refundMapper = refundMapper;
     }
 
     /**
@@ -74,10 +89,83 @@ public class OrderDemoSeeder {
                     orderMapper.insert(order);
                 }
                 log.info("[demo] 已为 userId={} 播种 {} 条演示订单", userId, templates.size());
+
+                // ★ 站 14：轨迹与退款单（各自失败不影响订单播种）
+                seedTraces(userId, templates);
+                seedRefunds(userId, templates);
                 return null;
             });
         } catch (RuntimeException e) {
             log.warn("[demo] 播种演示订单失败 userId={}: {}", userId, e.getMessage());
+        }
+    }
+
+    /** 给「已发货 / 已完成」两单各播几条轨迹节点。 */
+    private void seedTraces(String userId, List<OrderPO> orders) {
+        if (traceMapper == null) {
+            return;
+        }
+        try {
+            for (OrderPO order : orders) {
+                if (order.getShippingNo() == null || order.getShippingNo().isBlank()) {
+                    // ⚠️ 没物流单号就不编轨迹 —— 工具遇到这种情况要如实说「暂无轨迹」
+                    continue;
+                }
+                LocalDateTime base = order.getCreateTime() == null
+                        ? LocalDateTime.now().minusDays(2) : order.getCreateTime();
+                insertTrace(order, userId, 1, base.plusHours(6), "上海转运中心", "已揽收");
+                insertTrace(order, userId, 2, base.plusDays(1), "杭州转运中心", "快件已到达转运中心");
+                if ("COMPLETED".equals(order.getStatus())) {
+                    insertTrace(order, userId, 3, base.plusDays(2), "杭州余杭营业部", "已签收");
+                } else {
+                    insertTrace(order, userId, 3, base.plusDays(2), "杭州余杭营业部", "派件中，请保持电话畅通");
+                }
+            }
+            log.info("[demo] 已为 userId={} 播种物流轨迹", userId);
+        } catch (RuntimeException e) {
+            log.warn("[demo] 播种物流轨迹失败 userId={}: {}", userId, e.getMessage());
+        }
+    }
+
+    private void insertTrace(OrderPO order, String userId, int seq,
+                             LocalDateTime nodeTime, String location, String description) {
+        LogisticsTracePO node = new LogisticsTracePO();
+        node.setOrderNo(order.getOrderNo());
+        node.setUserId(userId);
+        node.setShippingNo(order.getShippingNo());
+        node.setSeq(seq);
+        node.setNodeTime(nodeTime);
+        node.setLocation(location);
+        node.setDescription(description);
+        traceMapper.insert(node);
+    }
+
+    /** 给「已退款 / 已付款」两单各播一张退款单。 */
+    private void seedRefunds(String userId, List<OrderPO> orders) {
+        if (refundMapper == null) {
+            return;
+        }
+        try {
+            for (OrderPO order : orders) {
+                if (!"REFUNDED".equals(order.getStatus()) && !"PAID".equals(order.getStatus())) {
+                    continue;
+                }
+                RefundPO refund = new RefundPO();
+                refund.setRefundNo(order.getOrderNo().replace("SO", "RF"));
+                refund.setOrderNo(order.getOrderNo());
+                refund.setUserId(userId);
+                refund.setAmount(order.getAmount() == null ? BigDecimal.ZERO : order.getAmount());
+                refund.setReason("REFUNDED".equals(order.getStatus()) ? "七天无理由" : "拍错型号");
+                refund.setStatus("REFUNDED".equals(order.getStatus()) ? "REFUNDED" : "APPLYING");
+                if ("REFUNDED".equals(order.getStatus())) {
+                    refund.setApprover("system");
+                    refund.setApproveTime(LocalDateTime.now());
+                }
+                refundMapper.insert(refund);
+            }
+            log.info("[demo] 已为 userId={} 播种退款单", userId);
+        } catch (RuntimeException e) {
+            log.warn("[demo] 播种退款单失败 userId={}: {}", userId, e.getMessage());
         }
     }
 
