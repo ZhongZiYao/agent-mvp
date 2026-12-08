@@ -58,13 +58,10 @@ public class KnowledgeService {
     }
 
     /**
-     * ★ 站 21：2-gram 近似匹配的<b>最低命中数</b>。
-     *
-     * <p>为什么是 2 而不是 1：【实测】问「我想申请信用卡额度提升」时，
-     * 通用词「申请」这一个 2-gram 就命中了 9 条政策 ⇒ 门槛是 1 时
-     * 降级路会把一堆不相干的政策当成答案交出去。</p>
+     * ★ 站 21：2-gram 近似匹配的门槛已从「命中个数」改成 <b>IDF 加权得分</b>
+     *   （通用词「申请」一个 gram 能命中 9 条政策 ⇒ 不能只数个数），
+     *   门槛值与实现都在 {@link BigramMatcher}（生产与评测共用的单一真相）。
      */
-    private static final int MIN_BIGRAM_HITS = 2;
 
     private final KnowledgeQuery query;
 
@@ -143,71 +140,26 @@ public class KnowledgeService {
     }
 
     /**
-     * ★ 站 19：<b>2-gram 重合度的近似匹配</b>（关键词路的降级补召）。
+     * ★ 站 19/21：<b>降级补召</b> —— 委托给 {@link BigramMatcher}。
      *
-     * <p>打分：问句的每个不重复 2-gram 在「标题 + 正文」里出现了几个 ⇒ 命中数。
-     * 取命中数最高的那几条（并列都保留），再按分类过滤。</p>
+     * <p><b>为什么单独抽出去</b>：生产（这里）与评测程序（{@code verify/RagEvalRealCheck}）
+     * <b>调同一份代码</b> ⇒ 评测量到的就是生产跑的那份逻辑，
+     * 不会出现「评测里门槛是 2、生产里是 3，两边还各自以为一致」。</p>
      *
-     * @param question 用户问句
-     * @param category 分类（可空；非空则只在该分类里找）
-     * @param limit    最多几条
+     * <p>【站 19 踩到的坑】整句问法在 {@code LIKE '%关键词%'} 下永远匹配不上
+     * （中文没有空格，政策正文里不会出现「退款的钱多久能到账」这一整句）
+     * ⇒ 降级过去就会「政策明明在，却说未检索到」。</p>
+     *
+     * <p>【站 21 踩到的坑】单纯数「命中几个 2-gram」也不够：
+     * 通用词「申请」一个 gram 就能命中 9 条政策 ⇒ 会把一堆不相干的政策当政策答出去。
+     * ⇒ 现在按 <b>IDF 加权</b>（BM25 的核心思想）：通用词权重低、专有词权重高。</p>
      */
     private List<KnowledgePO> approximateByBigrams(String question, String category, int limit) {
         List<KnowledgePO> all = this.query.list();
         if (all.isEmpty()) {
             return List.of();
         }
-        Set<String> grams = bigrams(question);
-        if (grams.isEmpty()) {
-            return List.of();
-        }
-        int best = 0;
-        Map<KnowledgePO, Integer> scores = new LinkedHashMap<>();
-        for (KnowledgePO po : all) {
-            if (category != null && !category.isEmpty() && !category.equals(po.getCategory())) {
-                continue;
-            }
-            String haystack = (po.getTitle() == null ? "" : po.getTitle())
-                    + (po.getContent() == null ? "" : po.getContent());
-            int hits = 0;
-            for (String gram : grams) {
-                if (haystack.contains(gram)) {
-                    hits++;
-                }
-            }
-            // ★ 站 21：命中数必须 ≥ MIN_BIGRAM_HITS。
-            //   【实测踩到的坑】问「我想申请信用卡额度提升」（库里没有这条）时，
-            //   通用词「申请」这个 2-gram 命中了 9 条政策 ⇒ 降级路会硬凑一堆不相干的政策，
-            //   工具就会拿它们当政策答出去 ⇒ 「未检索到」那条路在降级时是破的。
-            //   ⇒ 单个 2-gram 的命中太弱（通用词到处都是），至少要 2 个。
-            if (hits >= MIN_BIGRAM_HITS) {
-                scores.put(po, hits);
-                best = Math.max(best, hits);
-            }
-        }
-        if (best == 0) {
-            return List.of();
-        }
-        List<KnowledgePO> result = new ArrayList<>();
-        for (Map.Entry<KnowledgePO, Integer> entry : scores.entrySet()) {
-            if (entry.getValue() == best) {
-                result.add(entry.getKey());
-                if (result.size() >= limit) {
-                    break;
-                }
-            }
-        }
-        return result;
-    }
-
-    /** 问句的不重复 2-gram（中文没有词边界 ⇒ 用字面对bigram）。 */
-    private static Set<String> bigrams(String text) {
-        String normalized = text.replaceAll("[\\s，。？！、,.?!]", "");
-        Set<String> grams = new LinkedHashSet<>();
-        for (int i = 0; i + 2 <= normalized.length(); i++) {
-            grams.add(normalized.substring(i, i + 2));
-        }
-        return grams;
+        return BigramMatcher.match(question, all, category, limit);
     }
 
     /**
