@@ -122,7 +122,7 @@ class RagGoldenSetTest {
                     "问句重复：" + one.get("query"));
             assertFalse(String.valueOf(one.get("query")).isBlank(), "问句不能为空");
         }
-        assertTrue(all.size() >= 30, "评测集至少 30 条用例，实际 " + all.size());
+        assertTrue(all.size() >= 60, "评测集至少 60 条用例，实际 " + all.size());
     }
 
     @Test
@@ -131,27 +131,30 @@ class RagGoldenSetTest {
         long noAnswer = cases(goldenSet()).stream()
                 .filter(one -> ((List<?>) one.get("expected")).isEmpty())
                 .count();
-        assertTrue(noAnswer >= 3,
-                "「不该召回」的用例至少 3 条（库里没料 ⇒ 应当说未检索到），实际 " + noAnswer);
+        assertTrue(noAnswer >= 8,
+                "「不该召回」的用例至少 8 条（库里没料 ⇒ 应当说未检索到），实际 " + noAnswer);
     }
 
     @Test
     @DisplayName("站21-05：语料规模不许悄悄缩水 —— 少于 20 条就退化成「单文档问答」了")
     void corpusIsBigEnough() throws Exception {
         int corpus = corpusDocIds().size();
-        assertTrue(corpus >= 20,
-                "语料只有 " + corpus + " 条 —— 少于 20 条时「在多条里找对那一条」这件事根本不成立");
+        assertTrue(corpus >= 50,
+                "语料只有 " + corpus + " 条 —— 站 25 的门槛是 50 条"
+                        + "（少于 50 条时「在多条里找对那一条」这件事仍然太容易，"
+                        + "指标会虚高）");
     }
 
     @Test
-    @DisplayName("站21-07：两份语料副本（init SQL 与 V4 迁移）必须逐字一致")
+    @DisplayName("站21-07 / 站25-01：两份语料副本（init SQL 与 V5 迁移）必须逐字一致")
     void theTwoCorpusCopiesAgree() throws Exception {
         // ★ 为什么要有这条：语料存在【两个文件】里（init SQL 给新库、V4 迁移给存量库）。
         //   改了一份忘了另一份 ⇒ 静默通过，而真机跑的是 V4 落库的那份
         //   ⇒ 评测集量的是「A 版语料」，线上跑的是「B 版语料」，两边都不报错。
         Map<String, String> init = corpusFrom(Path.of("postgres", "init", "01-schema.sql"));
+        // ★ 站 25：真相来源换成 V5（它带全量语料；V4 只带站 21 那 24 条，是历史存档）
         Map<String, String> migration = corpusFrom(Path.of("postgres", "migrations",
-                "V4__knowledge_corpus_expansion.sql"));
+                "V5__knowledge_corpus_expansion_v2.sql"));
         assertEquals(init.keySet(), migration.keySet(),
                 "两份语料的 doc_id 集合不一致（改了一份忘了另一份）");
         for (String docId : init.keySet()) {
@@ -191,7 +194,7 @@ class RagGoldenSetTest {
     @DisplayName("站21-06：评测集与 init SQL 的 doc_id 集合必须一致（两边同源，别各写各的）")
     void goldenSetAndInitSqlAgree() throws Exception {
         Set<String> corpus = corpusDocIds();
-        assertEquals(24, corpus.size(),
+        assertEquals(51, corpus.size(),
                 "语料条数变了（init SQL 是真相来源）—— 评测集也要跟着复核");
     }
 }

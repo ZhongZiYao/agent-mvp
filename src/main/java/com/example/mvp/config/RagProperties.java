@@ -43,7 +43,11 @@ public record RagProperties(
         String keywordChannel,
         Integer rrfK,
         Double vectorWeight,
-        Double keywordWeight) {
+        Double keywordWeight,
+        // ★ 站 25：关键词路的命中下限（语料变大后 IDF 基线变了 ⇒ 必须重量）
+        Double keywordMinScore,
+        // ★ 站 25：关键词路至少要命中几个不同的 gram（单 gram 可能是跨词边界的巧合）
+        Integer keywordMinGrams) {
 
     private static final boolean DEFAULT_ENABLED = true;
     private static final String DEFAULT_BASE_URL = "http://127.0.0.1:11434";
@@ -58,21 +62,27 @@ public record RagProperties(
      * 阈值扫描 0.45/0.55/0.60/0.65 的 Recall@1 <b>完全一样（0.889 = 32/36）</b>，
      * 0.70 起变差、0.75 崩到 0.611 ⇒ 取 0.6。</p>
      *
+     * <p>【★ 实测，站 25，51 条语料】0.60 ⇒ 48/55、<b>0.65 ⇒ 48/55（不丢命中）</b>、
+     * 0.70 ⇒ 46/55、0.75 ⇒ 36/55 ⇒ 取 <b>0.65</b>：
+     * 语料翻倍后同域相似度基线整体抬高，绝对阈值要跟着抬一档。</p>
+     *
      * <p>⚠️ 这是<b>本语料</b>上的测量值，换语料要重新量 —— 阈值不是普适常数。
      * （站 19 时语料只有 4 条，阈值是在那上面量的；站 21 扩到 24 条后
-     * <b>重新量过并沿用</b> —— 不是「没量过就留着」。）</p>
+     * <b>重新量过并沿用</b>；站 25 扩到 51 条后<b>又量了一次</b>。）</p>
      */
-    private static final double DEFAULT_SCORE_THRESHOLD = 0.6;
+    private static final double DEFAULT_SCORE_THRESHOLD = 0.65;
     /**
      * 默认相对阈值（score margin）：<b>只保留与首名相似度相差在它以内的分块</b>。
      *
      * <p>【实测，站 21，24 条语料】跨政策的相似度基线就有 0.67（同属售后域）⇒
-     * 绝对阈值分不开「答案」与「主题相邻」，<b>差值（0.10）才分得开</b>；
-     * 相对阈值 0.05~0.30 结果一致，<b>0.0 反而把正确答案砍掉</b>。</p>
+     * 绝对阈值分不开「答案」与「主题相邻」，<b>差值才分得开</b>；
+     * 相对阈值 0.0 反而把正确答案砍掉。</p>
+     *
+     * <p>【实测，站 25，51 条语料】0.05~0.20 的差别只在混合路那一格（49 vs 48）⇒ 取 <b>0.05</b>。</p>
      *
      * <p>⚠️ 这是<b>本语料</b>上的测量值，换语料要重新量 —— 它不是普适常数。</p>
      */
-    private static final double DEFAULT_SCORE_MARGIN = 0.10;
+    private static final double DEFAULT_SCORE_MARGIN = 0.05;
 
     private static final int DEFAULT_CHUNK_SIZE = 300;
     private static final boolean DEFAULT_HYBRID_ENABLED = true;
@@ -96,6 +106,25 @@ public record RagProperties(
      */
     private static final double DEFAULT_VECTOR_WEIGHT = 3.0;
     private static final double DEFAULT_KEYWORD_WEIGHT = 1.0;
+    /**
+     * 关键词路命中下限（IDF 加权总分）。
+     *
+     * <p>★ 站 25：语料 24 → 51 条后 IDF 基线变了 ⇒ 这个下限<b>必须重量</b>，
+     * 原来的 1.6 会让一条「库里没有」的问句也命中。</p>
+     */
+    private static final double DEFAULT_KEYWORD_MIN_SCORE = 1.6;
+    /**
+     * 关键词路至少要命中几个不同的 gram：<b>2</b>。
+     *
+     * <p>【实测，站 25，51 条语料】单个 gram 的命中不可信 ——
+     * 问「宽带续费怎么办」会命中「退款手续费」，靠的是「续费」这个<b>跨词边界</b>的 bigram
+     * （手续|续费）⇒ 误召回 1/7；改成 ≥2 个 gram 后误召回 <b>1 → 0</b>，
+     * 而混合路的命中数<b>一点没掉</b>（49/55）。</p>
+     *
+     * <p>★ 这条推翻了站 21 的结论（那时在 24 条语料上量过并否掉了「≥2 个 gram」）——
+     * <b>语料一变，结论必须重量</b>。</p>
+     */
+    private static final int DEFAULT_KEYWORD_MIN_GRAMS = 2;
     private static final int DEFAULT_CHUNK_OVERLAP = 50;
 
     public boolean resolvedEnabled() {
@@ -148,6 +177,14 @@ public record RagProperties(
 
     public double resolvedKeywordWeight() {
         return keywordWeight == null ? DEFAULT_KEYWORD_WEIGHT : keywordWeight;
+    }
+
+    public double resolvedKeywordMinScore() {
+        return keywordMinScore == null || keywordMinScore < 0 ? DEFAULT_KEYWORD_MIN_SCORE : keywordMinScore;
+    }
+
+    public int resolvedKeywordMinGrams() {
+        return keywordMinGrams == null || keywordMinGrams <= 0 ? DEFAULT_KEYWORD_MIN_GRAMS : keywordMinGrams;
     }
 
     public int resolvedChunkSize() {

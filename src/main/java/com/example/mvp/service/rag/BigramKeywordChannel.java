@@ -25,15 +25,36 @@ public class BigramKeywordChannel implements KeywordChannel {
     private final KnowledgeService knowledgeService;
     /** 直接给语料（评测程序用：它从 JDBC 读语料，不必连 Mapper）。 */
     private final List<KnowledgePO> corpus;
+    /**
+     * ★ 站 25：命中下限（IDF 加权总分）。
+     *
+     * <p>【实测】语料从 24 条扩到 51 条后，IDF 基线变了 ⇒ 原来 1.6 的下限
+     * 会让一条「库里没有」的问句也命中（误召回 1/4）⇒ 下限必须能调、能重量。</p>
+     */
+    private final double minScore;
+    /** ★ 站 25：至少命中几个不同的 gram（1 = 单个 gram 就算命中）。 */
+    private final int minGrams;
 
     public BigramKeywordChannel(KnowledgeService knowledgeService) {
+        this(knowledgeService, BigramMatcher.MIN_SCORE, BigramMatcher.MIN_GRAMS);
+    }
+
+    public BigramKeywordChannel(KnowledgeService knowledgeService, double minScore, int minGrams) {
         this.knowledgeService = knowledgeService;
         this.corpus = null;
+        this.minScore = minScore;
+        this.minGrams = minGrams;
     }
 
     public BigramKeywordChannel(List<KnowledgePO> corpus) {
+        this(corpus, BigramMatcher.MIN_SCORE, BigramMatcher.MIN_GRAMS);
+    }
+
+    public BigramKeywordChannel(List<KnowledgePO> corpus, double minScore, int minGrams) {
         this.knowledgeService = null;
         this.corpus = corpus;
+        this.minScore = minScore;
+        this.minGrams = minGrams;
     }
 
     @Override
@@ -46,7 +67,7 @@ public class BigramKeywordChannel implements KeywordChannel {
         if (all.isEmpty()) {
             return List.of();
         }
-        List<KnowledgePO> hits = BigramMatcher.match(query, all, null, topK);
+        List<KnowledgePO> hits = BigramMatcher.match(query, all, null, topK, minScore, minGrams);
         List<RagChunk> chunks = new ArrayList<>(hits.size());
         for (KnowledgePO hit : hits) {
             chunks.add(new RagChunk(hit.getDocId(), "c0", hit.getTitle(), hit.getCategory(),

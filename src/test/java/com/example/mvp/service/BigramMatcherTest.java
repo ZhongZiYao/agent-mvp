@@ -4,6 +4,7 @@ import com.example.mvp.dao.entity.KnowledgePO;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -61,6 +62,55 @@ class BigramMatcherTest {
 
         assertTrue(hits.isEmpty(),
                 "通用词「申请」不该让降级路命中不相干的政策，实际: " + hits);
+    }
+
+    /**
+     * ★ 站 25：<b>「命中几个 gram」要能调</b>，因为单 gram 命中可能是跨词边界的巧合。
+     *
+     * <p>【实测，51 条语料】问「宽带续费怎么办」命中「退款手续费」——
+     * 靠的是「续费」这个 bigram，它在「手续费」里<b>跨了词边界</b>（手续|续费）。
+     * ⇒ 关键词路改成「至少命中 2 个不同的 gram」后误召回 1 → 0。</p>
+     */
+    @Test
+    @DisplayName("站25-01：只命中 1 个跨词边界的 gram ⇒ ≥2 gram 模式下不算命中")
+    void singleCrossWordBoundaryGramIsRejected() {
+        // ⚠️ 语料至少要 5 条：IDF 分母太小的话（idf(1,1)=0.69）根本过不了 1.6 的下限
+        List<KnowledgePO> corpus = new ArrayList<>(CORPUS);
+        corpus.add(policy("kb-refund-fee", "退款手续费",
+                "使用第三方支付渠道的部分退款，单笔手续费不超过 1 元，由渠道在退款时直接扣除。", "退款"));
+
+        // 「宽带续费怎么办」与「手续费」的公共 bigram 只有「续费」（手续|续费 跨了词边界）
+        List<BigramMatcher.Hit> oneGram =
+                BigramMatcher.matchWithScores("宽带续费怎么办", corpus, null, 5, 1.6, 1);
+        List<BigramMatcher.Hit> twoGrams =
+                BigramMatcher.matchWithScores("宽带续费怎么办", corpus, null, 5, 1.6, 2);
+
+        assertFalse(oneGram.isEmpty(), "单 gram 模式下它会命中（这正是误召回的来源），实际: " + oneGram);
+        assertTrue(twoGrams.isEmpty(),
+                "≥2 个 gram 时不该命中（跨词边界的单个 bigram 不可信），实际: " + twoGrams);
+    }
+
+    /**
+     * ★ 站 25：<b>把「≥2 个 gram」的代价钉下来</b> —— 它<b>不是</b>免费的改进。
+     *
+     * <p>「发票什么时候开」只命中一个 gram（「发票」）⇒ ≥2 gram 模式下关键词路会把它放掉。
+     * 【实测，51 条语料】关键词路的命中数因此从 39/55 掉到 34/55；
+     * 而<b>混合路的命中数一点没掉</b>（49/55）—— 因为向量路把这类用例接住了。
+     * ⇒ 这就是「关键词路只是补位、不是主路」的又一条证据，也是这条规则的真实代价。</p>
+     */
+    @Test
+    @DisplayName("站25-02：≥2 gram 会放过「只命中一个专有词」的合法命中（代价要写清楚）")
+    void twoGramModeSacrificesSingleWordHits() {
+        List<BigramMatcher.Hit> oneGram =
+                BigramMatcher.matchWithScores("发票什么时候开", CORPUS, null, 5, 1.6, 1);
+        List<BigramMatcher.Hit> twoGrams =
+                BigramMatcher.matchWithScores("发票什么时候开", CORPUS, null, 5, 1.6, 2);
+
+        assertFalse(oneGram.isEmpty(), "单 gram 模式下应当命中「发票」这条，实际: " + oneGram);
+        assertEquals("kb-invoice-timing", oneGram.get(0).docId(), "命中的应当是发票那条");
+        assertTrue(twoGrams.isEmpty(),
+                "≥2 gram 模式下它会被放掉 —— 这是这条规则的代价（实测：关键词路 39→34，"
+                        + "而混合路由向量路兜住，命中数没变），实际: " + twoGrams);
     }
 
     @Test
