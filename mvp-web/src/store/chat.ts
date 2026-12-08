@@ -75,11 +75,23 @@ export const useChatStore = defineStore('chat', () => {
     }
     hint.value = ''
 
+    // ★ 站 9 竞态守卫：本轮请求「属于哪个会话」在发起那一刻就定死。
+    // 流式是异步的，clear() 可能在流还没收尾时把会话号换掉 ——
+    // 之后到达的帧一律按「过期」处理：不改会话号、不写提示条、不进气泡。
+    // 【实测】改造前旧流的 done 帧会把新会话号改回旧号（回归用例见 chat.test.ts）。
+    const requestSessionId = sessionId.value
+    const stale = (): boolean => sessionId.value !== requestSessionId
+
     append('user', content, 'done')
     const placeholder = append('assistant', '', 'pending')
 
     try {
-      for await (const event of chatStream({ sessionId: sessionId.value, message: content })) {
+      for await (const event of chatStream({ sessionId: requestSessionId, message: content })) {
+        // 会话号已经被 clear() 换掉 ⇒ 这条流属于旧会话，整帧丢弃。
+        // 用 continue 而不是 break：让流读完、正常收尾，不留半开连接。
+        if (stale()) {
+          continue
+        }
         if (event.type === 'delta') {
           const target = findById(placeholder.id)
           if (target) {
@@ -119,11 +131,23 @@ export const useChatStore = defineStore('chat', () => {
         target.content +=
           (target.content ? '\n' : '') + `[请求失败] ${e instanceof Error ? e.message : String(e)}`
       }
-      hint.value = '请求失败，见上方气泡'
+      // ★ 同样要守卫：catch 在循环之外，continue 管不到它
+      if (!stale()) {
+        hint.value = '请求失败，见上方气泡'
+      }
     }
   }
 
-  /** 清空会话（只清界面，不动后端状态）。 */
+  /**
+   * 清空会话（只清界面，不动后端状态）。
+   *
+   * <p>★ 站 9：<b>允许在流式进行中调用</b> —— 换号之后，旧流到达的帧会被
+   * {@link send} 里的竞态守卫整帧丢弃（不改会话号、不写提示条）。
+   * 改造前旧流的 done 帧会把新会话号改回旧号（实测打红，见 chat.test.ts）。
+   *
+   * <p>⚠️ <b>旧流在后端仍然占着并发槽位</b>：前端没有取消机制，
+   * 要等模型自己收尾（{@code /api/chat/stream} 的租约在流结束时才释放）。
+   */
   function clear(): void {
     messages.value = []
     hint.value = ''
