@@ -39,7 +39,7 @@ public <T extends State> VersionedState<T> getVersioned(String userId, String se
 docker run -d --name agent-mvp-redis -p 6379:6379 redis:7.4-alpine --appendonly yes
 mvn -B clean compile
 mvn -B dependency:build-classpath -Dmdep.outputFile=target/cp-run.txt -Dmdep.includeScope=runtime
-java -cp "target/classes;$(cat target/cp-run.txt)" com.example.mvp.agent.RedisRealCheck
+java -cp "target/classes;$(cat target/cp-run.txt)" com.example.mvp.verify.RedisRealCheck
 ```
 
 ```

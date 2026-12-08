@@ -1,5 +1,6 @@
 package com.example.mvp.agent;
 
+import com.example.mvp.agent.state.InMemoryAgentStateStore;
 import com.example.mvp.config.AgentProperties;
 import com.example.mvp.config.GuardProperties;
 import io.agentscope.core.message.Msg;
@@ -25,7 +26,7 @@ import java.util.concurrent.atomic.AtomicReference;
  * <p>这与站 0 的 {@code ScriptedModel} 思路一致：
  * <b>用假模型确定性地钉住框架行为，不烧 token、不看网络。</b>
  */
-final class MvpTestFixtures {
+public final class MvpTestFixtures {
 
     private MvpTestFixtures() {
     }
@@ -36,7 +37,7 @@ final class MvpTestFixtures {
      * <p>刻意把 {@code maxRetries=2} 与 {@code modelMaxAttempts=5} 设成<b>不同值</b>：
      * 两者同时生效路径只有一个，谁生效看数字就知道了。
      */
-    static AgentProperties props() {
+    public static AgentProperties props() {
         return new AgentProperties(
                 5,      // maxIters
                 2,      // maxRetries
@@ -51,7 +52,7 @@ final class MvpTestFixtures {
     }
 
     /** 打开 {@code modelExecutionConfig} 的装配参数。 */
-    static AgentProperties propsWithExecutionConfig() {
+    public static AgentProperties propsWithExecutionConfig() {
         return new AgentProperties(
                 5, 2, 5, 60, 500, 2.0d,
                 true,                "OVERWRITE",
@@ -60,12 +61,12 @@ final class MvpTestFixtures {
     }
 
     /** 治理装配器（无可插拔中间件）。 */
-    static MvpGovernanceAssembler governance(AgentProperties properties) {
+    public static MvpGovernanceAssembler governance(AgentProperties properties) {
         return governance(properties, GuardProperties.defaults());
     }
 
     /** 治理装配器（可指定护栏参数）。 */
-    static MvpGovernanceAssembler governance(AgentProperties properties, GuardProperties guardProperties) {
+    public static MvpGovernanceAssembler governance(AgentProperties properties, GuardProperties guardProperties) {
         return new MvpGovernanceAssembler(properties, guardProperties, null);
     }
 
@@ -75,7 +76,7 @@ final class MvpTestFixtures {
      * <p>默认的 {@link GuardProperties#defaults()} 里说明是<b>空串</b> ——
      * 单测不该被一段系统提示污染断言。要验「说明真的会补到用户看的那条路上」时用本方法。</p>
      */
-    static GuardProperties guardPropsWithNotice(String exhaustedNotice) {
+    public static GuardProperties guardPropsWithNotice(String exhaustedNotice) {
         return new GuardProperties(
                 new GuardProperties.Loop(Boolean.TRUE, Integer.valueOf(3), exhaustedNotice),
                 GuardProperties.defaultTool());
@@ -93,12 +94,12 @@ final class MvpTestFixtures {
      *
      * @param model 模型
      */
-    static MvpAgentFactory factory(Model model) {
+    public static MvpAgentFactory factory(Model model) {
         return factory(model, new InMemoryAgentStateStore());
     }
 
     /** 同上，但可指定状态存储实现（站 5 的 Redis profile 用）。 */
-    static MvpAgentFactory factory(Model model, AgentStateStore stateStore) {
+    public static MvpAgentFactory factory(Model model, AgentStateStore stateStore) {
         AgentProperties props = props();
         return new MvpAgentFactory(model, props, governance(props), stateStore);
     }
@@ -109,7 +110,7 @@ final class MvpTestFixtures {
      * <p>它回答的是站 2 最核心的那个问题：
      * <b>框架到底把什么执行参数交给了模型？</b>
      */
-    static final class CapturingModel implements Model {
+    public static final class CapturingModel implements Model {
         private final AtomicReference<GenerateOptions> captured = new AtomicReference<>();
         private int calls = 0;
 
@@ -129,12 +130,12 @@ final class MvpTestFixtures {
         }
 
         /** 模型实际收到的 GenerateOptions。 */
-        GenerateOptions captured() {
+        public GenerateOptions captured() {
             return captured.get();
         }
 
         /** 被调用次数。 */
-        int calls() {
+        public int calls() {
             return calls;
         }
     }

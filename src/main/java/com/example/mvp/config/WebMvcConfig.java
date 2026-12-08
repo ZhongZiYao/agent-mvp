@@ -1,6 +1,6 @@
 package com.example.mvp.config;
 
-import com.example.mvp.interceptor.TraceInterceptor;
+import com.example.mvp.observability.TraceInterceptor;
 import com.example.mvp.security.AuthInterceptor;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;

@@ -2,7 +2,7 @@ package com.example.mvp.config;
 
 import com.example.mvp.concurrency.SessionLock;
 import com.example.mvp.concurrency.UserConcurrencyGate;
-import com.example.mvp.agent.ContextCompactionMiddleware;
+import com.example.mvp.agent.middleware.ContextCompactionMiddleware;
 import com.example.mvp.dao.mapper.ChatCompactionMapper;
 import com.example.mvp.dao.mapper.ChatMessageMapper;
 import com.example.mvp.dao.mapper.ChatSessionMapper;
