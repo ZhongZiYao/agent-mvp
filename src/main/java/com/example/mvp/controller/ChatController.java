@@ -12,8 +12,6 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 import reactor.core.scheduler.Schedulers;
 
-import java.util.UUID;
-
 /**
  * HTTP 出入口 —— <b>同步问答</b>。
  *
@@ -63,7 +61,8 @@ public class ChatController {
     public Result<ChatReply> chat(@RequestBody ChatRequest request,
                                   HttpServletRequest httpRequest) {
         String userId = AuthInterceptor.currentUserId(httpRequest);
-        String sessionId = resolveSessionId(request.sessionId(), userId);
+        // ★ 站 11：会话号解析 + 归属校验收在 Service 一处（与 SSE 出口共用）
+        String sessionId = chatSessionService.resolveWritableSession(request.sessionId(), userId);
 
         // ★ 拿两个门：用户并发上限 + 会话串行。try-with-resources 保证一定释放。
         try (ChatSessionService.Lease lease = chatSessionService.open(userId, sessionId)) {
@@ -83,19 +82,6 @@ public class ChatController {
 
             return Result.success(new ChatReply(sessionId, text));
         }
-    }
-
-    /**
-     * 会话号：前端传了就沿用（多轮对话靠它命中同一份短期记忆），没传就新建一个。
-     *
-     * <p>⚠️ <b>不能写死常量</b> —— 框架按 {@code (userId, sessionId)} 缓存对话状态，
-     * 写死等于让所有请求共用一份历史。</p>
-     */
-    private String resolveSessionId(String requested, String userId) {
-        if (requested != null && !requested.isBlank()) {
-            return requested.trim();
-        }
-        return userId + "-" + UUID.randomUUID().toString().substring(0, 8);
     }
 
     /** 请求体。 */

@@ -16,7 +16,6 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import reactor.core.scheduler.Schedulers;
 
 import java.io.IOException;
-import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -67,11 +66,20 @@ public class ChatStreamController {
     public SseEmitter stream(@RequestBody ChatRequest request,
                              HttpServletRequest httpRequest) {
         String userId = AuthInterceptor.currentUserId(httpRequest);
-        String sessionId = resolveSessionId(request.sessionId(), userId);
         SseEmitter emitter = new SseEmitter(SSE_TIMEOUT_MILLIS);
 
         // ⚠️ done 只能发一次 —— 防止「正常收尾」与「异常收尾」两条路径都发
         AtomicBoolean finished = new AtomicBoolean(false);
+
+        // ★ 站 11：会话号解析 + 归属校验（与同步出口共用 Service 里那一份）。
+        //   失败时把错误帧推给前端，而不是让它干等 —— 与并发超限的处理方式一致。
+        String sessionId;
+        try {
+            sessionId = chatSessionService.resolveWritableSession(request.sessionId(), userId);
+        } catch (RuntimeException e) {
+            sendError(emitter, e, finished, null, null);
+            return emitter;
+        }
 
         // 累积正文 —— done 帧要带完整答复。
         // ⚠️ 必须是【每次请求一份】的：不能做成字段，否则并发请求会互相污染。
@@ -195,14 +203,6 @@ public class ChatStreamController {
                 lease.close();
             }
         }
-    }
-
-    /** 会话号：与同步出口同一套口径。 */
-    private String resolveSessionId(String requested, String userId) {
-        if (requested != null && !requested.isBlank()) {
-            return requested.trim();
-        }
-        return userId + "-" + UUID.randomUUID().toString().substring(0, 8);
     }
 
     /** 请求体 —— 与同步出口同名字段，便于前端复用同一个类型。 */

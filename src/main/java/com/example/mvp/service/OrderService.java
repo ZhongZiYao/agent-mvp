@@ -1,11 +1,16 @@
 package com.example.mvp.service;
 
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.example.mvp.common.ErrorCode;
 import com.example.mvp.dao.entity.OrderPO;
 import com.example.mvp.dao.mapper.OrderMapper;
 import com.example.mvp.exception.ClientException;
-import com.example.mvp.common.ErrorCode;
+import com.example.mvp.exception.ServiceException;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
+
+import java.util.Optional;
 
 /**
  * 订单服务 —— <b>业务逻辑</b>。
@@ -14,6 +19,16 @@ import org.springframework.stereotype.Service;
  * <b>业务规则一律在 service 里</b>。
  * 理由：工具是「给模型看的接口」，service 是「给代码看的接口」——
  * 两者的调用方不同、演进节奏不同，混在一起就会出现「改工具时顺手改了业务规则」。</p>
+ *
+ * <h3>★ 站 11：用户级数据范围（本类最重要的变化）</h3>
+ * <p>改造前 {@code queryByOrderNo} <b>只按订单号查</b>：
+ * 任何登录用户报出别人的订单号都能查到别人的订单 —— 这是水平越权。
+ * 现在查询<b>必须带 userId</b>，且 SQL 里同时按 {@code order_no} 与 {@code user_id} 过滤。</p>
+ *
+ * <p><b>⚠️ 查不到时统一说「订单不存在」</b>，不区分「没有这个订单」与「有但不是你的」——
+ * 否则就变成了一个「订单号是否存在」的枚举 oracle。
+ * 这条与 {@code SessionController} 里会话归属校验的处理方式一致
+ * （不泄露「存在」这件事）。</p>
  *
  * <h3>★ 站 7：为什么本类是「条件创建」的</h3>
  * <p>初版它是普通的 {@code @Service}，工厂用
@@ -27,50 +42,84 @@ import org.springframework.stereotype.Service;
  * <p><b>现在的做法</b>：本类加 {@code @ConditionalOnProperty}，
  * <b>只有配置了数据源才注册</b> ⇒ 没有数据源时 Bean 真的不存在 ⇒
  * 工厂的 {@code getIfAvailable()} 才真的返回 null ⇒ 降级路径<b>可达</b>。</p>
- *
- * <p><b>⚠️ 一个必须处理的现实问题</b>：本服务依赖 MySQL，
- * 而<b>单测与本地默认环境不连数据库</b>。所以：
- * <ol>
- *   <li>本类在「数据源开关打开」时才注册 —— 开关默认关闭 ⇒ 默认形态零外部依赖；</li>
- *   <li>查询不到订单时抛 {@link ClientException}（业务错误，4xx 语义），
- *       而不是返回 null 让上层自己判 ——
- *       <b>让错误在产生处就带着正确的语义</b>。</li>
- * </ol>
  */
 @Service
 @ConditionalOnProperty(name = "mvp.datasource.enabled", havingValue = "true")
 public class OrderService {
 
-    private final OrderMapper orderMapper;
+    /**
+     * 查询端口 —— <b>生产用 MyBatis-Plus，单测用假实现</b>。
+     *
+     * <p>为什么不让 service 直接依赖 {@code OrderMapper}：本项目的测试纪律是
+     * 「不联网、不烧 token、零外部依赖」，而 {@code BaseMapper} 有几十个方法，
+     * 手写假实现不现实（引入 Mockito 又多一个依赖）。
+     * 把「查什么」收成一个窄接口，测试就能断言<b>「查询确实带上了 userId」</b> ——
+     * 这正是本次修复的验收点。</p>
+     */
+    interface OrderQuery {
 
+        /**
+         * 按订单号 + 用户标识查。
+         *
+         * @param orderNo 订单号
+         * @param userId  用户标识（数据范围）
+         * @return 订单；不属于该用户时为空
+         */
+        Optional<OrderPO> find(String orderNo, String userId);
+    }
+
+    private final OrderQuery query;
+
+    /**
+     * Spring 注入用：把 MyBatis-Plus 的查询包成窄接口。
+     *
+     * <p>⚠️ <b>必须显式标 {@code @Autowired}</b>：本类有【两个】构造器
+     * （这个 + 下面那个给单测用的包级构造），Spring 不会自动选
+     * （4.3 之后只有「恰好一个构造器」才自动注入），否则启动直接失败：
+     * {@code Failed to instantiate [OrderService]: No default constructor found}。
+     * —— 与 {@code MvpAgentFactory} 注释里记的是同一个坑。</p>
+     */
+    @Autowired
     public OrderService(OrderMapper orderMapper) {
-        this.orderMapper = orderMapper;
+        this((orderNo, userId) -> {
+            if (orderMapper == null) {
+                // ⚠️ Mapper 未注入 = 数据库没配好 —— 这是【部署问题】不是【用户问题】，
+                //    所以用 ServiceException 而不是 ClientException。
+                throw new ServiceException(ErrorCode.INTERNAL_ERROR, "订单服务不可用（数据库未配置）");
+            }
+            return Optional.ofNullable(orderMapper.selectOne(
+                    new LambdaQueryWrapper<OrderPO>()
+                            .eq(OrderPO::getOrderNo, orderNo)
+                            // ★ 站 11：数据范围 —— 没有这一行就是水平越权
+                            .eq(OrderPO::getUserId, userId)));
+        });
+    }
+
+    /** 单测用：直接给一个查询实现。 */
+    OrderService(OrderQuery query) {
+        this.query = query;
     }
 
     /**
-     * 按订单号查订单。
+     * ★ 站 11：按订单号 + 用户标识查订单（<b>用户级数据范围</b>）。
      *
      * @param orderNo 订单号
+     * @param userId  当前用户（来自已鉴权身份，<b>不是</b>请求体或模型给的参数）
      * @return 订单 PO
-     * @throws ClientException 订单不存在时抛出
+     * @throws ClientException  订单号为空、或订单不存在（含「存在但不属于该用户」）
+     * @throws ServiceException 身份上下文缺失（不该发生，发生了就是装配问题）
      */
-    public OrderPO queryByOrderNo(String orderNo) {
+    public OrderPO queryByOrderNo(String orderNo, String userId) {
         if (orderNo == null || orderNo.isBlank()) {
             throw new ClientException(ErrorCode.INVALID_PARAM, "订单号为空，无法查询");
         }
-        if (orderMapper == null) {
-            // ⚠️ Mapper 未注入 = 数据库没配好 —— 这是【部署问题】不是【用户问题】，
-            //    所以用 ServerException 而不是 ClientException。
-            throw new com.example.mvp.exception.ServiceException(
-                    ErrorCode.INTERNAL_ERROR, "订单服务不可用（数据库未配置）");
+        if (userId == null || userId.isBlank()) {
+            // 身份上下文没建立 ⇒ 宁可失败也不能退化回「不带范围的全表查」
+            throw new ServiceException(ErrorCode.INTERNAL_ERROR, "订单查询缺少用户标识（身份上下文未建立）");
         }
-        OrderPO order = orderMapper.selectOne(
-                new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<OrderPO>()
-                        .eq(OrderPO::getOrderNo, orderNo.trim()));
-        if (order == null) {
-            throw new ClientException(ErrorCode.ORDER_NOT_FOUND, "订单不存在：" + orderNo);
-        }
-        return order;
+        return query.find(orderNo.trim(), userId)
+                // ⚠️ 「不存在」与「不是你的」返回同一句 —— 不泄露订单是否存在
+                .orElseThrow(() -> new ClientException(ErrorCode.ORDER_NOT_FOUND, "订单不存在：" + orderNo));
     }
 
     /**
