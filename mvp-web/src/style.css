@@ -67,6 +67,7 @@
   --radius-pill: 999px;
 
   --sidebar-w: 260px;
+  --right-w: 300px;   /* ★ 站 11 阶段 B9：右侧信息栏 */
   --sidebar-w-collapsed: 48px;
   --chat-max-w: 768px;
   --chat-pad: 32px;

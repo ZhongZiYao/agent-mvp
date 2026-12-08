@@ -56,6 +56,18 @@ const auth = useAuthStore()
 /** 移动端侧栏是否展开。 */
 const sidebarOpen = ref(false)
 
+/**
+ * ★ 站 11 阶段 B9：右侧信息栏是否展开。
+ *
+ * <p>「当前会话 + Agent 装配快照」从左侧栏挪到了右侧 —— 左侧栏按 DeepSeek 的做法
+ * 只留「品牌 / 开启新对话 / 会话列表 / 用户」，会话列表独立滚动、用户固定在底部。</p>
+ */
+const rightPanelOpen = ref(
+  // 宽屏常驻、窄屏默认收起 —— 否则窄屏一进来右栏就盖住整页
+  typeof window !== 'undefined'
+    && window.matchMedia('(min-width: 1200px)').matches,
+)
+
 /** 装配快照 —— 来自后端真实接口。 */
 const assembly = ref<Record<string, unknown> | null>(null)
 const assemblyError = ref('')
@@ -205,15 +217,18 @@ async function onLogout(): Promise<void> {
         </button>
       </div>
 
-      <!-- ★ 阶段 B：会话列表（不预创建空会话 ⇒ 这里只会出现「说过话」的会话） -->
-      <section class="panel">
-        <div class="panel-head">
-          <h2 class="panel-title">对话</h2>
-          <button class="btn btn-ghost btn-icon" type="button" title="开启新对话" @click="onNewChat">
-            <AppIcon name="plus" :size="16" />
-          </button>
-        </div>
-        <p v-if="chat.sessionsLoading" class="panel-loading">加载中…</p>
+      <!-- ★ 阶段 B9：「开启新对话」置顶（DeepSeek 的位置） -->
+      <button class="new-chat-btn" type="button" @click="onNewChat">
+        <AppIcon name="plus" :size="16" />
+        开启新对话
+      </button>
+
+      <!--
+        ★ 阶段 B9：只有这一块参与滚动 —— 会话多了滚的是它，
+        顶部的「开启新对话」与底部的用户区始终可见（DeepSeek 的做法）。
+      -->
+      <div class="session-scroll">
+        <p v-if="chat.sessionsLoading" class="panel-loading session-loading">加载中…</p>
         <p v-else-if="chat.sessions.length === 0" class="session-empty">
           还没有对话。发第一句话就会新建一个。
         </p>
@@ -242,49 +257,10 @@ async function onLogout(): Promise<void> {
             </div>
           </template>
         </div>
-      </section>
+      </div>
 
-      <!-- 本次会话：真实信息 -->
-      <section class="panel">
-        <h2 class="panel-title">当前会话</h2>
-        <dl class="kv">
-          <dt>会话号</dt>
-          <dd class="mono">{{ chat.sessionId ?? '新对话（未创建）' }}</dd>
-          <dt>消息数</dt>
-          <dd>{{ chat.messages.length }}</dd>
-          <dt>状态</dt>
-          <dd>
-            <span class="dot" :class="{ 'dot-live': chat.sending }"></span>
-            {{ chat.sending ? '生成中' : '空闲' }}
-          </dd>
-        </dl>
-        <button class="btn btn-ghost clear-btn" type="button" @click="onNewChat">
-          <AppIcon name="plus" :size="14" />
-          开启新对话
-        </button>
-      </section>
-
-      <!-- 装配快照：来自后端真实接口 -->
-      <section class="panel">
-        <h2 class="panel-title">Agent 装配快照</h2>
-        <p v-if="assemblyError" class="panel-error">{{ assemblyError }}</p>
-        <dl v-else-if="assembly" class="kv">
-          <dt>Agent</dt>
-          <dd class="mono">{{ assemblyValue('agentName') }}</dd>
-          <dt>模型</dt>
-          <dd class="mono">{{ assemblyValue('model') }}</dd>
-          <dt>状态存储</dt>
-          <dd class="mono">{{ assemblyValue('stateStore') }}</dd>
-          <dt>迭代上限</dt>
-          <dd>{{ assemblyValue('maxIters') }}</dd>
-          <dt>治理中间件</dt>
-          <dd>{{ (assembly.middlewares as string[] | undefined)?.length ?? 0 }} 个</dd>
-        </dl>
-        <p v-else class="panel-loading">加载中…</p>
-      </section>
-
-      <!-- 当前登录用户 + 登出 -->
-      <section class="panel user-panel">
+      <!-- 当前登录用户 + 登出：固定在底部，不参与滚动 -->
+      <section class="user-panel">
         <div class="user-row">
           <span class="user-avatar" aria-hidden="true">
             {{ (auth.user?.nickname || auth.user?.username || '?').slice(0, 1).toUpperCase() }}
@@ -298,11 +274,6 @@ async function onLogout(): Promise<void> {
           退出登录
         </button>
       </section>
-
-      <p class="sidebar-foot">
-        端点 <code class="mono">GET /api/assembly</code> ·
-        <a href="/api/assembly" target="_blank" rel="noreferrer">原始 JSON</a>
-      </p>
     </aside>
 
     <!-- 移动端抽屉的遮罩 -->
@@ -334,6 +305,14 @@ async function onLogout(): Promise<void> {
           <button class="btn btn-ghost btn-icon" type="button" title="开启新对话" @click="onNewChat">
             <AppIcon name="plus" :size="16" />
           </button>
+          <button
+            class="btn btn-ghost btn-icon"
+            type="button"
+            :title="rightPanelOpen ? '收起信息栏' : '展开信息栏'"
+            @click="rightPanelOpen = !rightPanelOpen"
+          >
+            <AppIcon name="info" :size="16" />
+          </button>
         </div>
       </header>
 
@@ -341,6 +320,59 @@ async function onLogout(): Promise<void> {
         <ChatView />
       </main>
     </div>
+
+    <!-- ── 右侧信息栏：当前会话 + Agent 装配快照 ────────────────────── -->
+    <div v-if="rightPanelOpen" class="scrim right-scrim" @click="rightPanelOpen = false"></div>
+    <aside class="right-panel" :class="{ open: rightPanelOpen }">
+      <div class="right-head">
+        <h2 class="panel-title">会话信息</h2>
+        <button
+          class="btn btn-ghost btn-icon"
+          type="button"
+          aria-label="收起信息栏"
+          @click="rightPanelOpen = false"
+        >
+          <AppIcon name="close" :size="16" />
+        </button>
+      </div>
+
+      <section class="panel">
+        <h3 class="panel-title">当前会话</h3>
+        <dl class="kv">
+          <dt>会话号</dt>
+          <dd class="mono">{{ chat.sessionId ?? '新对话（未创建）' }}</dd>
+          <dt>消息数</dt>
+          <dd>{{ chat.messages.length }}</dd>
+          <dt>状态</dt>
+          <dd>
+            <span class="dot" :class="{ 'dot-live': chat.sending }"></span>
+            {{ chat.sending ? '生成中' : '空闲' }}
+          </dd>
+        </dl>
+      </section>
+
+      <section class="panel">
+        <h3 class="panel-title">Agent 装配快照</h3>
+        <p v-if="assemblyError" class="panel-error">{{ assemblyError }}</p>
+        <dl v-else-if="assembly" class="kv">
+          <dt>Agent</dt>
+          <dd class="mono">{{ assemblyValue('agentName') }}</dd>
+          <dt>模型</dt>
+          <dd class="mono">{{ assemblyValue('model') }}</dd>
+          <dt>状态存储</dt>
+          <dd class="mono">{{ assemblyValue('stateStore') }}</dd>
+          <dt>迭代上限</dt>
+          <dd>{{ assemblyValue('maxIters') }}</dd>
+          <dt>治理中间件</dt>
+          <dd>{{ (assembly.middlewares as string[] | undefined)?.length ?? 0 }} 个</dd>
+        </dl>
+        <p v-else class="panel-loading">加载中…</p>
+        <p class="right-foot">
+          端点 <code class="mono">GET /api/assembly</code> ·
+          <a href="/api/assembly" target="_blank" rel="noreferrer">原始 JSON</a>
+        </p>
+      </section>
+    </aside>
   </div>
 </template>
 <style scoped>
@@ -376,9 +408,12 @@ async function onLogout(): Promise<void> {
   overflow: hidden;
 }
 
-/* ── 用户面板 ────────────────────────────────────────────────────── */
+/* ── 用户面板（固定在侧栏底部，不参与滚动）────────────────────────── */
 .user-panel {
-  margin-top: auto;
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 10px 12px 12px;
+  border-top: 1px solid var(--c-border);
 }
 
 .user-row {
@@ -440,7 +475,44 @@ async function onLogout(): Promise<void> {
   flex-direction: column;
   background: var(--c-surface-2);
   border-right: 1px solid var(--c-border);
+  /* ★ 站 11 阶段 B9：侧栏【本身】不滚动 ——
+     滚的是里面的会话区，顶部的「开启新对话」与底部的用户区始终可见。 */
+  overflow: hidden;
+}
+
+/* 「开启新对话」：DeepSeek 的位置 —— 侧栏顶部、全宽 */
+.new-chat-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: calc(100% - 24px);
+  margin: 0 12px 8px;
+  padding: 9px 12px;
+  flex: 0 0 auto;
+  border: 1px solid var(--c-border-strong);
+  border-radius: 10px;
+  background: var(--c-surface);
+  color: var(--c-text);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.new-chat-btn:hover {
+  background: var(--c-surface-3);
+}
+
+/* 会话列表：唯一参与滚动的区域 */
+.session-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 8px;
+}
+
+.session-loading {
+  padding: 6px 8px;
 }
 
 .sidebar-head {
@@ -621,6 +693,52 @@ async function onLogout(): Promise<void> {
   font-size: 11px;
 }
 
+/* ── 右侧信息栏（★ 站 11 阶段 B9）────────────────────────────────── */
+/* ⚠️ 遮罩【默认不显示】：宽屏下右栏是常驻的一栏，不需要遮罩；
+   只有窄屏变成覆盖式抽屉时才需要它挡住主区。 */
+.right-scrim {
+  display: none;
+}
+
+.right-panel {
+  width: var(--right-w);
+  flex: 0 0 var(--right-w);
+  display: flex;
+  flex-direction: column;
+  background: var(--c-surface-2);
+  border-left: 1px solid var(--c-border);
+  overflow-y: auto;
+}
+
+.right-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: var(--header-h);
+  padding: 0 10px 0 16px;
+  flex: 0 0 auto;
+  border-bottom: 1px solid var(--c-border);
+}
+
+.right-panel .panel {
+  border-top: none;
+  border-bottom: 1px solid var(--c-border);
+}
+
+.right-panel .panel-title {
+  margin: 0 0 10px;
+}
+
+.right-foot {
+  margin: 12px 0 0;
+  font-size: 11px;
+  color: var(--c-text-faint);
+}
+
+.right-foot code {
+  font-size: 11px;
+}
+
 /* ── 主区 ────────────────────────────────────────────────────────── */
 .main {
   flex: 1 1 auto;
@@ -689,6 +807,34 @@ async function onLogout(): Promise<void> {
 }
 
 /* ── 移动端：侧栏变抽屉（Claude 规格：min(80vw, 280px)）─────────── */
+/* 窄屏：右侧信息栏改成覆盖式抽屉（盖在主区上，不挤压对话） */
+@media (max-width: 1200px) {
+  .right-panel {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 1000;
+    width: min(86vw, 320px);
+    flex-basis: auto;
+    transform: translateX(100%);
+    transition: transform 300ms var(--ease);
+    box-shadow: var(--shadow-lg);
+  }
+
+  .right-panel.open {
+    transform: translateX(0);
+  }
+
+  .right-scrim {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 999;
+    background: rgba(0, 0, 0, 0.35);
+  }
+}
+
 @media (max-width: 1024px) {
   .sidebar {
     position: fixed;
