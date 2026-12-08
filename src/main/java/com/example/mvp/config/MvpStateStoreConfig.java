@@ -66,7 +66,7 @@ public class MvpStateStoreConfig {
      * 内存实现（默认）。
      *
      * <p>⚠️ <b>这里直接 new，不注入 Bean</b> ——
-     * {@code com.example.mvp.agent.InMemoryAgentStateStore} <b>刻意没有 {@code @Component}</b>。
+     * {@code com.example.mvp.agent.state.InMemoryAgentStateStore} <b>刻意没有 {@code @Component}</b>。
      * 原因：它一旦自带注解就会<b>无条件</b>注册，
      * 与本类的条件 Bean 撞成两个 {@code AgentStateStore} 候选 ⇒ 启动失败
      * （「expected single matching bean but found 2」）。
@@ -75,7 +75,7 @@ public class MvpStateStoreConfig {
     @Bean
     @ConditionalOnProperty(name = "mvp.state.store", havingValue = "memory", matchIfMissing = true)
     public AgentStateStore inMemoryStateStore() {
-        return new com.example.mvp.agent.InMemoryAgentStateStore();
+        return new com.example.mvp.agent.state.InMemoryAgentStateStore();
     }
 
     /**

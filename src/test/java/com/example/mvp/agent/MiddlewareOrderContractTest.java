@@ -1,5 +1,12 @@
 package com.example.mvp.agent;
 
+import com.example.mvp.agent.middleware.AuditTrailMiddleware;
+import com.example.mvp.agent.middleware.InputGuardMiddleware;
+import com.example.mvp.agent.middleware.LoopGuardMiddleware;
+import com.example.mvp.agent.middleware.RedactionMiddleware;
+import com.example.mvp.agent.middleware.ToolGuardMiddleware;
+import com.example.mvp.agent.state.InMemoryAgentStateStore;
+
 import com.example.mvp.config.AgentProperties;
 import io.agentscope.core.ReActAgent;
 import io.agentscope.core.middleware.MiddlewareBase;
