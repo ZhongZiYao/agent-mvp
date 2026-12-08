@@ -10,7 +10,12 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
 
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 /**
  * ★ 站 14：知识库（政策）查询服务 —— 工具 {@code search_policy} 的业务实现。
@@ -108,7 +113,87 @@ public class KnowledgeService {
                     "关键词与分类不能同时为空，请至少给一个（例如 关键词=退款 或 分类=退货）");
         }
         int safeLimit = Math.max(1, Math.min(limit, 5));
-        return query.search(k, c, safeLimit);
+        List<KnowledgePO> hits = query.search(k, c, safeLimit);
+        if (!hits.isEmpty()) {
+            return hits;
+        }
+        // ★ 站 19：降级补召 —— 整句问法匹配不上时，用「2-gram 重合度」近似匹配。
+        //
+        //   【实测的短板】站 19 把工具参数改成了「用户的原问题或完整短语」，
+        //   而关键词路的实现是 LIKE '%关键词%' ⇒ 中文整句（"退款的钱多久能到账"）
+        //   **永远匹配不上**（中文没有空格，政策正文里不会出现这一整句）。
+        //   ⇒ 向量服务不可用时降级到关键词路，就会「政策明明在，却说未检索到」。
+        //
+        //   修法：在语料侧打分而不是在问句侧抽词 ——
+        //   把问句切成 2-gram，看每条政策命中了几个，取命中最多的那几条。
+        //   这是关键词路的**近似匹配**，不是语义检索（语义那一路是向量）。
+        if (k == null || k.isEmpty()) {
+            return List.of();
+        }
+        return approximateByBigrams(k, c, safeLimit);
+    }
+
+    /**
+     * ★ 站 19：<b>2-gram 重合度的近似匹配</b>（关键词路的降级补召）。
+     *
+     * <p>打分：问句的每个不重复 2-gram 在「标题 + 正文」里出现了几个 ⇒ 命中数。
+     * 取命中数最高的那几条（并列都保留），再按分类过滤。</p>
+     *
+     * @param question 用户问句
+     * @param category 分类（可空；非空则只在该分类里找）
+     * @param limit    最多几条
+     */
+    private List<KnowledgePO> approximateByBigrams(String question, String category, int limit) {
+        List<KnowledgePO> all = this.query.list();
+        if (all.isEmpty()) {
+            return List.of();
+        }
+        Set<String> grams = bigrams(question);
+        if (grams.isEmpty()) {
+            return List.of();
+        }
+        int best = 0;
+        Map<KnowledgePO, Integer> scores = new LinkedHashMap<>();
+        for (KnowledgePO po : all) {
+            if (category != null && !category.isEmpty() && !category.equals(po.getCategory())) {
+                continue;
+            }
+            String haystack = (po.getTitle() == null ? "" : po.getTitle())
+                    + (po.getContent() == null ? "" : po.getContent());
+            int hits = 0;
+            for (String gram : grams) {
+                if (haystack.contains(gram)) {
+                    hits++;
+                }
+            }
+            if (hits > 0) {
+                scores.put(po, hits);
+                best = Math.max(best, hits);
+            }
+        }
+        if (best == 0) {
+            return List.of();
+        }
+        List<KnowledgePO> result = new ArrayList<>();
+        for (Map.Entry<KnowledgePO, Integer> entry : scores.entrySet()) {
+            if (entry.getValue() == best) {
+                result.add(entry.getKey());
+                if (result.size() >= limit) {
+                    break;
+                }
+            }
+        }
+        return result;
+    }
+
+    /** 问句的不重复 2-gram（中文没有词边界 ⇒ 用字面对bigram）。 */
+    private static Set<String> bigrams(String text) {
+        String normalized = text.replaceAll("[\\s，。？！、,.?!]", "");
+        Set<String> grams = new LinkedHashSet<>();
+        for (int i = 0; i + 2 <= normalized.length(); i++) {
+            grams.add(normalized.substring(i, i + 2));
+        }
+        return grams;
     }
 
     /**

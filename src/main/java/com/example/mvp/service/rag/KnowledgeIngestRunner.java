@@ -26,7 +26,7 @@ import java.util.List;
  */
 @Component
 @ConditionalOnProperty(name = {"mvp.rag.enabled", "mvp.datasource.enabled"},
-        havingValue = "true", matchIfMissing = true)
+        havingValue = "true")
 public class KnowledgeIngestRunner implements ApplicationRunner {
 
     private static final Logger log = LoggerFactory.getLogger(KnowledgeIngestRunner.class);
