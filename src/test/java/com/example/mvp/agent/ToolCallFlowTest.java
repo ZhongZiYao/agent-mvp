@@ -138,9 +138,12 @@ class ToolCallFlowTest {
         assertEquals(io.agentscope.core.message.MsgRole.USER, first.get(1).getRole());
 
         List<ToolSchema> tools = model.capturedTools.get(0);
-        assertEquals(1, tools.size(), "应当只注册了一个业务工具");
-        ToolSchema schema = tools.get(0);
-        assertEquals("query_order_status", schema.getName());
+        // ★ 站 14：OrderTools 现在带两个工具（查状态 + 我的订单），
+        //    所以这里不能再假设「只有一个」—— 按名字找，断言的是机制而不是数量。
+        ToolSchema schema = tools.stream()
+                .filter(t -> "query_order_status".equals(t.getName()))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("应当注册了 query_order_status，实际: " + tools));
         assertTrue(schema.getDescription() != null && schema.getDescription().contains("订单"),
                 "工具描述应当来自 @Tool 注解，实际: " + schema.getDescription());
 
