@@ -3,11 +3,14 @@ package com.example.mvp.controller;
 import com.example.mvp.agent.MvpAgentFactory;
 import com.example.mvp.common.Result;
 import com.example.mvp.security.AuthInterceptor;
+import com.example.mvp.service.audit.AuditSink;
 import com.example.mvp.security.CurrentUserContext;
 import com.example.mvp.service.chatlog.ChatSessionService;
 import io.agentscope.core.ReActAgent;
 import io.agentscope.core.message.Msg;
 import jakarta.servlet.http.HttpServletRequest;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
@@ -30,9 +33,17 @@ import reactor.core.scheduler.Schedulers;
  * {@code subscribeOn(Schedulers.boundedElastic())}。
  * MVC 下 {@code .block()} 不会报错，只会<b>静默占住线程</b> ——
  * 模型调用耗时数十秒，攒够线程池就全面不可用（站 7 已定论）。</p>
+ *
+ * <h3>★ 站 14：审计留痕</h3>
+ * <p>审计的 detail 必须是<b>【用户实际看到的那份正文】</b> ——
+ * 也就是本方法返回给前端的那份 {@code text}（治理链改写后的最终答复：
+ * 已脱敏、金额已接地修正）。<b>落库与审计用同一份字符串</b>，
+ * 三者（用户所见 / 消息表 / 审计表）才可能逐字节一致。</p>
  */
 @RestController
 public class ChatController {
+
+    private static final Logger log = LoggerFactory.getLogger(ChatController.class);
 
     /** 无鉴权 demo 形态的兜底用户（数据库没启用时拦截器会放行并挂这个）。 */
     static final String DEMO_USER_ID = "demo";
@@ -45,12 +56,21 @@ public class ChatController {
      */
     static final java.time.Duration CALL_TIMEOUT = java.time.Duration.ofSeconds(60);
 
+    /** ★ 站 14：审计动作 —— 正常收尾。 */
+    static final String AUDIT_COMPLETED = "CHAT_REPLY";
+    /** ★ 站 14：审计动作 —— 没答完（终稿为空 / 中途出错）。 */
+    static final String AUDIT_INTERRUPTED = "CHAT_REPLY_INTERRUPTED";
+
     private final MvpAgentFactory agentFactory;
     private final ChatSessionService chatSessionService;
+    /** ★ 站 14：审计写入方（可查询的留痕）。 */
+    private final AuditSink auditSink;
 
-    public ChatController(MvpAgentFactory agentFactory, ChatSessionService chatSessionService) {
+    public ChatController(MvpAgentFactory agentFactory, ChatSessionService chatSessionService,
+                          AuditSink auditSink) {
         this.agentFactory = agentFactory;
         this.chatSessionService = chatSessionService;
+        this.auditSink = auditSink;
     }
 
     /**
@@ -88,9 +108,28 @@ public class ChatController {
             // 这里拿到的 reply 已经是脱敏版本。
             // ★ 站 17：结束原因取框架写在消息元数据里的那个（MODEL_STOP / MAX_ITERATIONS / …），
             //   之前一直传 null ⇒ 库里分不清「正常答完」与「轮次用尽」。
-            String finishReason = reply == null || reply.getGenerateReason() == null
-                    ? "COMPLETED" : reply.getGenerateReason().name();
-            chatSessionService.recordAssistant(sessionId, userId, text, finishReason);
+            // ★ 站 14：空终稿 = 没答完（上游半截断流时框架会「正常收尾」出一个空答复）
+            //   ⇒ 一律记成 ERROR / INTERRUPTED，别让审计里出现「答了空」的轮次。
+            boolean answered = !text.isBlank();
+            String finishReason = answered
+                    ? (reply == null || reply.getGenerateReason() == null
+                        ? "COMPLETED" : reply.getGenerateReason().name())
+                    : "ERROR";
+
+            // ⚠️ 落库与审计是两个 try：消息落库失败不许把审计一起吃掉
+            //   （审计是合规留痕，比消息体更重要）；审计失败也不许打断对话
+            //   （用户已经拿到答复了，不能因为留痕失败而报错）。
+            try {
+                chatSessionService.recordAssistant(sessionId, userId, text, finishReason);
+            } catch (RuntimeException e) {
+                log.warn("[chat] 落库失败 sessionId={}: {}", sessionId, e.getMessage());
+            }
+            try {
+                auditSink.record(userId, sessionId,
+                        answered ? AUDIT_COMPLETED : AUDIT_INTERRUPTED, text);
+            } catch (RuntimeException e) {
+                log.warn("[audit] 写入失败 sessionId={}: {}", sessionId, e.getMessage());
+            }
 
             return Result.success(new ChatReply(sessionId, text));
         }

@@ -1,6 +1,7 @@
 package com.example.mvp.agent;
 
 import com.example.mvp.agent.middleware.AuditTrailMiddleware;
+import com.example.mvp.agent.middleware.FactGroundingMiddleware;
 import com.example.mvp.agent.middleware.InputGuardMiddleware;
 import com.example.mvp.agent.middleware.LoopGuardMiddleware;
 import com.example.mvp.agent.middleware.RedactionMiddleware;
@@ -68,6 +69,9 @@ public class MvpGovernanceAssembler {
     /** 自建治理件（站 3）：出站脱敏 —— 比审计更内。 */
     private final RedactionMiddleware redaction = new RedactionMiddleware();
 
+    /** 自建治理件（站 14）：数字接地校验 —— 比脱敏更内（先修正、后脱敏）。 */
+    private final FactGroundingMiddleware factGrounding = new FactGroundingMiddleware();
+
     /** 自建治理件（站 3）：入站拦截 —— 命中即短路，不调用模型。 */
     private final InputGuardMiddleware inputGuard = new InputGuardMiddleware();
 
@@ -108,6 +112,7 @@ public class MvpGovernanceAssembler {
         // 但按「从外到内」的顺序书写，读代码的人一眼能对上语义。
         builder.middleware(auditTrail);      // order 150：审计，出站最后执行，记录最终发出的内容
         builder.middleware(redaction);       // order 125：脱敏，比审计更内 ⇒ 审计看到的是脱敏后的版本
+        builder.middleware(factGrounding);   // order 124：数字接地校验，比脱敏更内 ⇒ 先修正金额、后脱敏
         builder.middleware(inputGuard);      // order 120：入站拦截，命中即短路
         builder.middleware(toolGuard);       // order 118：工具入参护栏，在工具执行前改写入参
         builder.middleware(loopGuard);       // order 115：循环守卫，比脱敏更内 ⇒ 说明能补进收尾文本块
@@ -153,7 +158,8 @@ public class MvpGovernanceAssembler {
      * 那是框架排序之后的真正生效顺序。</p>
      */
     public List<MiddlewareBase> selfRegistered() {
-        return List.of(auditTrail, redaction, inputGuard, toolGuard, loopGuard, toolAudit, finalAnswerFilter);
+        return List.of(auditTrail, redaction, factGrounding, inputGuard, toolGuard, loopGuard,
+                toolAudit, finalAnswerFilter);
     }
 
     /** 站 3：自建的三个治理件，供真机观测与测试断言。 */
@@ -164,6 +170,11 @@ public class MvpGovernanceAssembler {
     /** 站 3：脱敏中间件。 */
     public RedactionMiddleware redaction() {
         return redaction;
+    }
+
+    /** 站 14：数字接地校验中间件。 */
+    public FactGroundingMiddleware factGrounding() {
+        return factGrounding;
     }
 
     /** 站 3：入站拦截中间件。 */

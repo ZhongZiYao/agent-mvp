@@ -4,8 +4,10 @@ import com.example.mvp.agent.MvpAgentFactory;
 import com.example.mvp.agent.stream.OutboundFilter;
 import com.example.mvp.security.AuthInterceptor;
 import com.example.mvp.security.CurrentUserContext;
+import com.example.mvp.service.audit.AuditSink;
 import com.example.mvp.service.chatlog.ChatSessionService;
 import io.agentscope.core.ReActAgent;
+import io.agentscope.core.event.AgentResultEvent;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.Logger;
@@ -19,6 +21,7 @@ import reactor.core.scheduler.Schedulers;
 
 import java.io.IOException;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * 流式出口（SSE）—— 把 Agent 的事件流转成用户可见的正文流。
@@ -35,6 +38,18 @@ import java.util.concurrent.atomic.AtomicBoolean;
  *
  * <p><b>这是本站最容易写错的地方</b>，也是为什么 {@link ChatSessionService.Lease}
  * 的 {@code close()} 做成幂等的。</p>
+ *
+ * <h3>★ 站 14：<b>「用户实际看到的那份正文」只有一个来源</b></h3>
+ * <p>落库、审计、done 帧三处必须用<b>同一份字符串</b>，
+ * 否则「审计 == 用户所见」这条承诺就是假的。本类用
+ * {@link #canonicalReply} 收敛出这一份：</p>
+ * <ul>
+ *   <li><b>正常收尾</b>：权威终稿 = 治理链改写后的最终结果事件
+ *       （含站 14 的金额接地修正、站 3 的脱敏）；
+ *       没有最终结果时退回逐片累积的内容；</li>
+ *   <li><b>中途出错 / 客户端断开</b>：用户已经看到的就是那半截 ⇒ 落库与审计都记这半截，
+ *       并用 {@code finish_reason=ERROR} 与 {@code CHAT_REPLY_INTERRUPTED} 标出「没答完」。</li>
+ * </ul>
  *
  * <h3>三条纪律（站 6/站 7 已定）</h3>
  * <ol>
@@ -56,12 +71,24 @@ public class ChatStreamController {
     /** ★ 站 17：结束原因 —— 流式中途出错/断开（用户已看到的那半截会照常落库）。 */
     static final String FINISH_ERROR = "ERROR";
 
+    /** ★ 站 14：审计动作 —— 正常收尾。 */
+    static final String AUDIT_COMPLETED = "CHAT_REPLY";
+    /** ★ 站 14：审计动作 —— 中途出错/断开（用户只看到了半截）。 */
+    static final String AUDIT_INTERRUPTED = "CHAT_REPLY_INTERRUPTED";
+
+    /** ★ 站 14：空终稿时给用户的一句话（终稿为空 ⇒ 用户什么也没看到）。 */
+    static final String EMPTY_REPLY_MESSAGE = "服务暂时不可用，请稍后重试";
+
     private final MvpAgentFactory agentFactory;
     private final ChatSessionService chatSessionService;
+    /** ★ 站 14：审计写入方（可查询的留痕）。 */
+    private final AuditSink auditSink;
 
-    public ChatStreamController(MvpAgentFactory agentFactory, ChatSessionService chatSessionService) {
+    public ChatStreamController(MvpAgentFactory agentFactory, ChatSessionService chatSessionService,
+                                AuditSink auditSink) {
         this.agentFactory = agentFactory;
         this.chatSessionService = chatSessionService;
+        this.auditSink = auditSink;
     }
 
     /**
@@ -79,8 +106,8 @@ public class ChatStreamController {
         //   实测（8093）：不加 flush 时，全部帧在响应结束时一起到达（跨度 ~20ms），
         //   打字机效果完全消失 —— 原因是数据进了 Tomcat 的响应缓冲（默认 8KB），
         //   而我们的答复只有 1~2KB ⇒ 缓冲永远填不满 ⇒ 只能在响应结束时一次性吐给浏览器。
-        //   ⚠️ 这是「服务端已经流式返回了，但被代理/容器缓存后再一次性吐给浏览器」，
-        //   Nginx 部署时的经典坑（proxy_buffering off / proxy_cache off），
+        // ⚠️ 这是「服务端已经流式返回了，但被代理/容器缓存后再一次性吐给浏览器」的经典坑
+        //   （Nginx 部署时的对应物是 proxy_buffering off / proxy_cache off），
         //   在容器层就是这一行 flush。
         // ⚠️ done 只能发一次 —— 防止「正常收尾」与「异常收尾」两条路径都发
         AtomicBoolean finished = new AtomicBoolean(false);
@@ -97,7 +124,13 @@ public class ChatStreamController {
 
         // 累积正文 —— done 帧要带完整答复。
         // ⚠️ 必须是【每次请求一份】的：不能做成字段，否则并发请求会互相污染。
-        StringBuilder accumulated = new StringBuilder();
+        // ⚠️ 用 StringBuffer 而不是 StringBuilder：累积在 worker 线程上写，
+        //    而「客户端断开」那条路径在容器线程上读 ⇒ StringBuilder 并发读写不安全。
+        StringBuffer accumulated = new StringBuffer();
+
+        // ★ 站 14：权威终稿 —— 治理链（脱敏 + 金额接地）改写后的最终结果。
+        //   没有它，done 帧只能带逐片累积的内容，而流里没有金额修正 ⇒ 用户看到的仍是错数字。
+        AtomicReference<String> finalText = new AtomicReference<>();
 
         // ★ 租约在这里拿，但【不能在方法返回时释放】—— 流还没结束。
         //   释放挂在下面三条收尾路径上（complete / error / 客户端断开）。
@@ -133,6 +166,13 @@ public class ChatStreamController {
 
             // ★ 复用【同一个】出站过滤纯函数 —— 这条链路上不允许出现第二套过滤实现。
             agent.streamEvents(request.message(), agentFactory.contextFor(userId, sessionId))
+                    // ★ 站 14：先截获【治理链改写后】的最终结果 —— 它才是权威终稿。
+                    //   位置在 transform 之前 ⇒ 看到的是中间件链改写完的事件。
+                    .doOnNext(event -> {
+                        if (event instanceof AgentResultEvent result && result.getResult() != null) {
+                            finalText.set(result.getResult().getTextContent());
+                        }
+                    })
                     .transform(OutboundFilter::textDeltas)
                     // ⚠️ 关键：把订阅链挪出 Tomcat 工作线程
                     .subscribeOn(Schedulers.boundedElastic())
@@ -146,9 +186,12 @@ public class ChatStreamController {
                     //   contextWrite 写在链尾：它影响的是【上游】看到的 Context ⇒ 整条链都带着身份。
                     .contextWrite(ctx -> ctx.put(CurrentUserContext.CONTEXT_KEY, userId))
                     .subscribe(
-                            delta -> send(emitter, httpResponse, SseFrame.delta(delta), accumulated, finished),
-                            error -> sendError(emitter, httpResponse, error, finished, sessionId, lease, accumulated),
-                            () -> sendDone(emitter, httpResponse, accumulated, finished, sessionId, lease));
+                            delta -> send(emitter, httpResponse, SseFrame.delta(delta), accumulated,
+                                    finished, sessionId, lease),
+                            error -> sendError(emitter, httpResponse, error, finished, sessionId, lease,
+                                    accumulated),
+                            () -> sendDone(emitter, httpResponse, accumulated, finished, sessionId, lease,
+                                    finalText));
         } catch (Exception e) {
             // 装配阶段就失败（例如模型没配好）—— 也要把错误送出去并释放租约
             sendError(emitter, httpResponse, e, finished, sessionId, lease, accumulated);
@@ -159,8 +202,9 @@ public class ChatStreamController {
 
     /** 把一帧推出去（并 flush，让它【立刻】出网）。 */
     private void send(SseEmitter emitter, HttpServletResponse httpResponse, SseFrame frame,
-                      StringBuilder accumulated,
-                      AtomicBoolean finished) {
+                      StringBuffer accumulated,
+                      AtomicBoolean finished, String sessionId,
+                      ChatSessionService.Lease lease) {
         if (finished.get()) {
             return;
         }
@@ -177,6 +221,10 @@ public class ChatStreamController {
             // IOException = 客户端断开；IllegalStateException = 连接已超时或已关闭
             log.debug("[sse] send failed, stream closed: {}", e.getMessage());
             finished.set(true);
+            // ★ 站 14：客户端断开也是「中途断」—— 用户已经看到了这半截，
+            //   它就是「用户实际看到的输出」⇒ 照常落库 + 审计，并标出「没答完」。
+            //   （已出网的字节无法撤回 —— 流式的固有性质；能做的只有如实留痕。）
+            persistAndAudit(lease, accumulated.toString(), FINISH_ERROR, AUDIT_INTERRUPTED);
         }
     }
 
@@ -200,30 +248,58 @@ public class ChatStreamController {
         }
     }
 
+    /**
+     * ★ 站 14：<b>权威终稿</b> —— 「用户实际看到的那份正文」的唯一来源。
+     *
+     * <p>优先用治理链改写后的最终结果（脱敏 + 金额接地修正都在里面）；
+     * 没有最终结果（模型没给最终答复、或流在结果之前就断了）时，
+     * 退回逐片累积的内容 —— 那正是用户看到的。</p>
+     */
+    static String canonicalReply(String finalText, String accumulated) {
+        if (finalText != null && !finalText.isBlank()) {
+            return finalText;
+        }
+        return accumulated == null ? "" : accumulated;
+    }
+
     /** 收尾帧：带完整答复与生效的会话号。 */
-    private void sendDone(SseEmitter emitter, HttpServletResponse httpResponse, StringBuilder accumulated,
+    private void sendDone(SseEmitter emitter, HttpServletResponse httpResponse, StringBuffer accumulated,
                           AtomicBoolean finished, String sessionId,
-                          ChatSessionService.Lease lease) {
+                          ChatSessionService.Lease lease,
+                          AtomicReference<String> finalText) {
         if (!finished.compareAndSet(false, true)) {
             return;
         }
-        String reply = accumulated.toString();
-        // 落库：正文是【脱敏后】的（治理链在 Agent 内部）。
+        String reply = canonicalReply(finalText == null ? null : finalText.get(), accumulated.toString());
+        // ★ 站 14：【空终稿 = 没答完】。
+        //   实测（8094，本地假模型掐断上游 SSE）：上游半截断流时，
+        //   OpenAI 兼容客户端只是打一行「Failed to parse SSE data」就把它当流结束，
+        //   框架于是「正常收尾」出一个【空答复】——
+        //   ⚠️ 这种情况下审计与消息表里看不出「这轮没答完」，
+        //   合规复盘时会把空轮当成「用户问完我们答了空」。
+        //   ⇒ 规则：**正常收尾必须有内容**。空终稿一律记成「没答完」。
+        boolean answered = !reply.isBlank();
+        // 落库 + 审计：detail 必须是【用户实际看到的那份正文】。
         // ★ userId 从租约里取 —— 回调跑在订阅线程上，拿不到 HttpServletRequest。
         // ★ 站 17：finish_reason 记「正常收尾」—— 之前一直传 null，
         //   结果库里分不清「正常答完」与「中途断了」。
-        if (lease != null) {
-            try {
-                chatSessionService.recordAssistant(lease.sessionId(), lease.userId(), reply, FINISH_COMPLETED);
-            } catch (RuntimeException e) {
-                log.warn("[sse] 落库失败 sessionId={}: {}", sessionId, e.getMessage());
-            }
-        }
+        persistAndAudit(lease, reply,
+                answered ? FINISH_COMPLETED : FINISH_ERROR,
+                answered ? AUDIT_COMPLETED : AUDIT_INTERRUPTED);
         try {
+            // done 帧照发：它带着【生效的会话号】，前端靠它回写会话号并刷新侧栏。
             emitter.send(SseEmitter.event()
                     .name(SseFrame.EVENT_DONE)
                     .data(new SseFrame.DonePayload(sessionId, reply)));
             flush(httpResponse);
+            // 空终稿 ⇒ 补一个错误帧：否则气泡是空的，用户什么都看不到。
+            // （错误已经在流内报了 ⇒ HTTP 状态码保持 200，这是 SSE 的正确姿势。）
+            if (!answered) {
+                emitter.send(SseEmitter.event()
+                        .name(SseFrame.EVENT_ERROR)
+                        .data(new SseFrame.ErrorPayload(EMPTY_REPLY_MESSAGE)));
+                flush(httpResponse);
+            }
         } catch (IOException | IllegalStateException e) {
             log.debug("[sse] send done failed: {}", e.getMessage());
         } finally {
@@ -247,20 +323,15 @@ public class ChatStreamController {
      */
     private void sendError(SseEmitter emitter, HttpServletResponse httpResponse, Throwable error,
                            AtomicBoolean finished, String sessionId, ChatSessionService.Lease lease,
-                           StringBuilder accumulated) {
+                           StringBuffer accumulated) {
         log.error("[sse] stream failed, sessionId={}", sessionId, error);
         if (!finished.compareAndSet(false, true)) {
             return;
         }
         // ★ 已出网的部分落库（finish_reason=ERROR ⇒ 「这轮中途断了」）
-        if (lease != null) {
-            try {
-                String partial = accumulated == null ? "" : accumulated.toString();
-                chatSessionService.recordAssistant(lease.sessionId(), lease.userId(), partial, FINISH_ERROR);
-            } catch (RuntimeException e) {
-                log.warn("[sse] 中断落库失败 sessionId={}: {}", sessionId, e.getMessage());
-            }
-        }
+        //   审计动作标 INTERRUPTED ⇒ 审计能区分「答完了」与「没答完」。
+        persistAndAudit(lease, accumulated == null ? "" : accumulated.toString(),
+                FINISH_ERROR, AUDIT_INTERRUPTED);
         try {
             // ★ 站 17：流式错误对用户只给一句话，技术细节只进日志。
             //   （同步出口的 GlobalExceptionHandler 早就是这么做的，SSE 路径此前是漏的。）
@@ -272,10 +343,53 @@ public class ChatStreamController {
         } catch (IOException | IllegalStateException e) {
             log.debug("[sse] send error failed: {}", e.getMessage());
         } finally {
-            emitter.completeWithError(error);
+            // ⚠️ 站 14：这里用 complete() 而不是 completeWithError(error)。
+            //   原因：错误【已经在流内报过了】（error 帧），HTTP 响应早已是 200 且已提交 ——
+            //   再让 MVC 的异步错误分发去渲染响应体，只会出现
+            //   「No converter for LinkedHashMap with preset Content-Type 'text/event-stream」
+            //   这种「响应已提交还试图写 body」的噪声（实测 8093）。
+            //   这正是业界那条共识：**HTTP 200 之后不能靠状态码报错，错误必须走流内事件**。
+            emitter.complete();
             if (lease != null) {
                 lease.close();
             }
+        }
+    }
+
+    /**
+     * ★ 站 14：<b>落库 + 审计</b>（两条出口同一口径）。
+     *
+     * <p><b>⚠️ 两个 try 是分开的</b>：消息落库失败（表结构变了、连接断了…）
+     * <b>不许</b>把审计一起吃掉 —— 审计是合规留痕，比消息体更重要。
+     * 反过来也一样：审计写失败不许打断对话（用户已经拿到答复了）。</p>
+     *
+     * @param content    用户实际看到的那份正文（脱敏后）
+     * @param finishReason 结束原因（COMPLETED / ERROR）
+     * @param auditAction   审计动作（CHAT_REPLY / CHAT_REPLY_INTERRUPTED）
+     */
+    private void persistAndAudit(ChatSessionService.Lease lease, String content,
+                                 String finishReason, String auditAction) {
+        if (lease == null) {
+            return;
+        }
+        try {
+            // ★ 站 14：<b>带着身份写</b> —— 回调跑在 worker 线程上，
+            //   那里没有身份上下文（ThreadLocal 不跟过去），
+            //   而 DAO 层的用户范围拦截器是 fail-closed 的 ⇒ 不带身份就抛异常。
+            //   【实测 8094】不这么做时 cs_message 的助手行写得进去（它显式带 user_id），
+            //   但 cs_session 的 touch 更新直接失败（它靠拦截器补 user_id），
+            //   日志里刷出「当前线程没有用户身份上下文」的告警。
+            CurrentUserContext.callWith(lease.userId(), () -> {
+                chatSessionService.recordAssistant(lease.sessionId(), lease.userId(), content, finishReason);
+                return null;
+            });
+        } catch (RuntimeException e) {
+            log.warn("[sse] 落库失败 sessionId={}: {}", lease.sessionId(), e.getMessage());
+        }
+        try {
+            auditSink.record(lease.userId(), lease.sessionId(), auditAction, content);
+        } catch (RuntimeException e) {
+            log.warn("[audit] 写入失败 sessionId={}: {}", lease.sessionId(), e.getMessage());
         }
     }
 
@@ -296,10 +410,16 @@ public class ChatStreamController {
         if (raw == null || raw.isBlank()) {
             return "服务暂时不可用，请稍后重试";
         }
+        // ⚠️ 站 14：也要看【异常类名】——
+        //   实测撞到过一次：框架的重试耗尽异常，getMessage() 只有一句
+        //   「Retries exhausted: 4/4」，看不出是技术细节，但用户一样看不懂。
+        String type = error.getClass() == null ? "" : error.getClass().getName();
         boolean technical = raw.contains("HTTP") || raw.contains("{\"")
                 || raw.contains("http://") || raw.contains("https://")
                 || raw.contains("Exception") || raw.contains("at io.")
-                || raw.contains("at java.") || raw.contains("Response body");
+                || raw.contains("at java.") || raw.contains("Response body")
+                || raw.contains("Retries exhausted")
+                || type.startsWith("io.agentscope");
         return technical ? "服务暂时不可用，请稍后重试" : raw;
     }
 
