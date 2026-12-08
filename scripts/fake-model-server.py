@@ -21,6 +21,9 @@ CONFIG_PATH = os.path.join(HERE, 'fake-model.json')
 
 
 def load_config():
+    """读配置；文件不存在时退回一个能跑的空配置（别让脚本在缺文件时直接崩）。"""
+    if not os.path.exists(CONFIG_PATH):
+        return {'orders': [], 'mode': 'tool_then_wrong', 'wrongAmount': '0.00'}
     with open(CONFIG_PATH, encoding='utf-8') as f:
         return json.load(f)
 
