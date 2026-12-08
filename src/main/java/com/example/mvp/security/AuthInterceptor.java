@@ -56,6 +56,8 @@ public class AuthInterceptor implements HandlerInterceptor {
             //    生产必须打开 mvp.datasource.enabled，否则等于没锁门。
             request.setAttribute(ATTR_USER_ID, "demo");
             request.setAttribute(ATTR_USERNAME, "demo");
+            // ★ 阶段 C4：demo 形态也写上下文（此时没有数据库，DAO 层不会真的用到它）
+            CurrentUserContext.set("demo");
             return true;
         }
 
@@ -74,7 +76,21 @@ public class AuthInterceptor implements HandlerInterceptor {
 
         request.setAttribute(ATTR_USER_ID, identity.userId());
         request.setAttribute(ATTR_USERNAME, identity.username());
+        // ★ 阶段 C4：把身份写进当前线程 —— DAO 层自动补 user_id 时要用
+        CurrentUserContext.set(identity.userId());
         return true;
+    }
+
+    /**
+     * ★ 阶段 C4：请求结束时清理身份。
+     *
+     * <p><b>必须清</b>：Tomcat 线程池会复用线程，不清就会把 A 的身份
+     * 带进 B 的下一个请求（<b>串号</b>）—— 这是 ThreadLocal 最经典的坑。</p>
+     */
+    @Override
+    public void afterCompletion(HttpServletRequest request, HttpServletResponse response,
+                                Object handler, Exception ex) {
+        CurrentUserContext.clear();
     }
 
     /** 从 {@code Authorization: Bearer <token>} 取令牌。 */
