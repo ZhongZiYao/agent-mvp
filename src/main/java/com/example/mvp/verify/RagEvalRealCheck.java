@@ -20,6 +20,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * ★ 站 21 真机验证程序（<b>不是单元测试</b>）——
@@ -89,7 +90,8 @@ public final class RagEvalRealCheck {
                     + " table=" + properties.resolvedTable()
                     + " scoreThreshold=" + properties.resolvedScoreThreshold()
                     + " scoreMargin=" + properties.resolvedScoreMargin());
-            System.out.println("语料：" + countCorpus(pgUrl, pgUser, pgPassword) + " 条政策");
+            Map<String, String> corpus = loadCorpus(pgUrl, pgUser, pgPassword);
+            System.out.println("语料：" + corpus.size() + " 条政策");
 
             List<Case> cases = readGoldenSet(Path.of(goldenPath));
             System.out.println("黄金集：" + cases.size() + " 条用例（"
@@ -118,29 +120,41 @@ public final class RagEvalRealCheck {
                 int answerable = 0;
                 int hit1 = 0;
                 int hit3 = 0;
+                int rawHit3 = 0;
                 int falsePositives = 0;
                 List<String> misses = new ArrayList<>();
                 List<String> nearMisses = new ArrayList<>();
                 List<String> falseHits = new ArrayList<>();
 
                 for (Case testCase : cases) {
+                    // ★ 两个口径必须分开量：
+                    //   rawChunks = 向量检索自己的 top-k（未经相对阈值裁剪）
+                    //   chunks    = 裁剪后【用户真正看到】的那一份
+                    //   混在一起量 ⇒ 指标会随 margin 变义（margin=0 时退化成 Recall@1），
+                    //   调 margin 时读数就不可比了。
+                    List<RagChunk> rawChunks = search.searchRaw(testCase.query(), 3);
                     List<RagChunk> chunks = search.search(testCase.query(), 3);
                     if (testCase.expected().isEmpty()) {
-                        if (chunks.isEmpty()) {
+                        // ★ 关键词降级路也要查：向量路没召回还不够 ——
+                        //   降级路（2-gram 近似匹配）若硬凑出一条，工具就会拿它当政策答。
+                        List<String> keywordHits = keywordMatches(testCase.query(), corpus);
+                        if (chunks.isEmpty() && keywordHits.isEmpty()) {
                             System.out.println("  ✓ " + testCase.id() + " 「" + testCase.query()
-                                    + "」→ 未召回（正确）");
+                                    + "」→ 向量路与降级路都没召回（正确）");
                         } else {
                             falsePositives++;
-                            falseHits.add(testCase.id() + " 「" + testCase.query() + "」→ 误召回 "
-                                    + chunks.get(0).docId() + "（相似度 "
-                                    + chunks.get(0).score() + "）");
+                            String detail = chunks.isEmpty()
+                                    ? "降级路会硬凑 " + keywordHits
+                                    : "误召回 " + chunks.get(0).docId();
+                            falseHits.add(testCase.id() + " 「" + testCase.query() + "」→ " + detail);
                             System.out.println("  ✗ " + testCase.id() + " 「" + testCase.query()
-                                    + "」→ 误召回 " + chunks.get(0).docId());
+                                    + "」→ " + detail);
                         }
                         continue;
                     }
                     answerable++;
                     List<String> docIds = chunks.stream().map(RagChunk::docId).toList();
+                    List<String> rawDocIds = rawChunks.stream().map(RagChunk::docId).toList();
                     String expected = testCase.expected().get(0);
                     boolean top1 = !docIds.isEmpty() && docIds.get(0).equals(expected);
                     if (top1) {
@@ -164,12 +178,20 @@ public final class RagEvalRealCheck {
                         System.out.println("  ✗ " + testCase.id() + " 「" + testCase.query()
                                 + "」→ 期望 " + expected + "，实际 " + docIds);
                     }
+                    if (rawDocIds.contains(expected)) {
+                        rawHit3++;
+                    }
                 }
 
                 double recall1 = answerable == 0 ? 0 : (double) hit1 / answerable;
                 double recall3 = answerable == 0 ? 0 : (double) hit3 / answerable;
-                System.out.printf("%nRecall@1 = %.3f（%d/%d）%nRecall@3 = %.3f（%d/%d）%n不该召回的误召回 = %d 条%n",
-                        recall1, hit1, answerable, recall3, hit3, answerable, falsePositives);
+                double rawRecall3 = answerable == 0 ? 0 : (double) rawHit3 / answerable;
+                System.out.printf("%n【用户看到的那一份】Recall@1 = %.3f（%d/%d）%n"
+                                + "【用户看到的那一份】命中在返回列表内 = %.3f（%d/%d）%n"
+                                + "【向量检索原始 top-3】rawRecall@3 = %.3f（%d/%d）%n"
+                                + "不该召回的误召回 = %d 条%n",
+                        recall1, hit1, answerable, recall3, hit3, answerable,
+                        rawRecall3, rawHit3, answerable, falsePositives);
                 if (!misses.isEmpty()) {
                     System.out.println("★ 完全没召回的用例（标准答案不在返回列表里）：");
                     misses.forEach(m -> System.out.println("  - " + m));
@@ -311,6 +333,53 @@ public final class RagEvalRealCheck {
         // ★ 分隔符是【第一个】冒号：默认值本身可能带冒号（如 ${VAR:bge-m3:latest}）
         int separator = inner.indexOf(':');
         return separator < 0 ? "" : inner.substring(separator + 1).trim();
+    }
+
+    /**
+     * ★ 关键词降级路的等价检查：问句的 2-gram 会不会命中某条政策。
+     *
+     * <p><b>为什么要有</b>：向量路没召回 ≠ 系统不会答 ——
+     * 工具的降级路（{@code KnowledgeService#approximateByBigrams}）会<b>近似匹配</b>，
+     * 它若硬凑出一条，工具就会拿它当政策答出去。
+     * 这里复刻那段逻辑（中文整句在 {@code LIKE} 下必然匹配不上 ⇒ 降级路靠 2-gram 重合度）。</p>
+     *
+     * @return 命中的政策（标题）
+     */
+    private static List<String> keywordMatches(String query, Map<String, String> corpus) {
+        String normalized = query.replaceAll("[\\s，。？！、,.?!]", "");
+        Set<String> grams = new java.util.LinkedHashSet<>();
+        for (int i = 0; i + 2 <= normalized.length(); i++) {
+            grams.add(normalized.substring(i, i + 2));
+        }
+        List<String> hits = new ArrayList<>();
+        for (Map.Entry<String, String> entry : corpus.entrySet()) {
+            int hits2 = 0;
+            for (String gram : grams) {
+                if (entry.getValue().contains(gram)) {
+                    hits2++;
+                }
+            }
+            // ★ 与 KnowledgeService#approximateByBigrams 同一门槛（2 个 2-gram）
+            if (hits2 >= 2) {
+                hits.add(entry.getKey());
+            }
+        }
+        return hits;
+    }
+
+    /** 语料（doc_id → 标题 + 正文）。 */
+    private static Map<String, String> loadCorpus(String url, String user, String password) {
+        Map<String, String> corpus = new LinkedHashMap<>();
+        try (Connection conn = DriverManager.getConnection(url, user, password);
+             Statement st = conn.createStatement();
+             ResultSet rs = st.executeQuery("select doc_id, title || ' ' || content from cs_knowledge")) {
+            while (rs.next()) {
+                corpus.put(rs.getString(1), rs.getString(2));
+            }
+        } catch (Exception e) {
+            System.out.println("读语料失败：" + e);
+        }
+        return corpus;
     }
 
     /** 语料条数。 */

@@ -90,6 +90,22 @@ class KnowledgeServiceBigramTest {
     }
 
     @Test
+    @DisplayName("站21-20：只命中一个通用 2-gram 时不许硬凑 —— 降级路会拿一堆不相干的政策当答案")
+    void singleGenericGramIsNotEnough() {
+        // 【实测踩到的坑】问「我想申请信用卡额度提升」（库里没有这条）：
+        // 通用词「申请」这一个 2-gram 就命中了 9 条政策 ⇒ 门槛是 1 时，
+        // 工具会把这些不相干的政策当政策答出去 ⇒ 「未检索到」那条路在降级时是破的。
+        KnowledgePO refund = policy("kb-refund-partial", "部分退款规则",
+                "订单实付金额的 50% 以内可申请部分退款。", "退款");
+        KnowledgeService service = service(List.of(refund), List.of());
+
+        List<KnowledgePO> hits = service.searchPolicy("我想申请信用卡额度提升", null, 3);
+
+        assertTrue(hits.isEmpty(),
+                "只靠「申请」一个 2-gram 命中不算数 —— 通用词到处都是，实际召回了: " + hits);
+    }
+
+    @Test
     @DisplayName("站19-19：LIKE 命中时优先用 LIKE 的结果（不绕近似匹配）")
     void likeHitWinsOverApproximation() {
         KnowledgePO hit = policy("kb-refund-arrival", "退款到账时间", "退款 3 个工作日", "退款");

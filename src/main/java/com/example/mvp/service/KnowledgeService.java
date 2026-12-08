@@ -57,6 +57,15 @@ public class KnowledgeService {
         }
     }
 
+    /**
+     * ★ 站 21：2-gram 近似匹配的<b>最低命中数</b>。
+     *
+     * <p>为什么是 2 而不是 1：【实测】问「我想申请信用卡额度提升」时，
+     * 通用词「申请」这一个 2-gram 就命中了 9 条政策 ⇒ 门槛是 1 时
+     * 降级路会把一堆不相干的政策当成答案交出去。</p>
+     */
+    private static final int MIN_BIGRAM_HITS = 2;
+
     private final KnowledgeQuery query;
 
     @Autowired
@@ -166,7 +175,12 @@ public class KnowledgeService {
                     hits++;
                 }
             }
-            if (hits > 0) {
+            // ★ 站 21：命中数必须 ≥ MIN_BIGRAM_HITS。
+            //   【实测踩到的坑】问「我想申请信用卡额度提升」（库里没有这条）时，
+            //   通用词「申请」这个 2-gram 命中了 9 条政策 ⇒ 降级路会硬凑一堆不相干的政策，
+            //   工具就会拿它们当政策答出去 ⇒ 「未检索到」那条路在降级时是破的。
+            //   ⇒ 单个 2-gram 的命中太弱（通用词到处都是），至少要 2 个。
+            if (hits >= MIN_BIGRAM_HITS) {
                 scores.put(po, hits);
                 best = Math.max(best, hits);
             }

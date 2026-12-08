@@ -10,6 +10,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -140,6 +141,50 @@ class RagGoldenSetTest {
         int corpus = corpusDocIds().size();
         assertTrue(corpus >= 20,
                 "语料只有 " + corpus + " 条 —— 少于 20 条时「在多条里找对那一条」这件事根本不成立");
+    }
+
+    @Test
+    @DisplayName("站21-07：两份语料副本（init SQL 与 V4 迁移）必须逐字一致")
+    void theTwoCorpusCopiesAgree() throws Exception {
+        // ★ 为什么要有这条：语料存在【两个文件】里（init SQL 给新库、V4 迁移给存量库）。
+        //   改了一份忘了另一份 ⇒ 静默通过，而真机跑的是 V4 落库的那份
+        //   ⇒ 评测集量的是「A 版语料」，线上跑的是「B 版语料」，两边都不报错。
+        Map<String, String> init = corpusFrom(Path.of("postgres", "init", "01-schema.sql"));
+        Map<String, String> migration = corpusFrom(Path.of("postgres", "migrations",
+                "V4__knowledge_corpus_expansion.sql"));
+        assertEquals(init.keySet(), migration.keySet(),
+                "两份语料的 doc_id 集合不一致（改了一份忘了另一份）");
+        for (String docId : init.keySet()) {
+            assertEquals(init.get(docId), migration.get(docId),
+                    "语料内容不一致：" + docId + "（init SQL 与 V4 迁移必须是同一份）");
+        }
+    }
+
+    /** 解析一个 SQL 文件里 cs_knowledge 的 INSERT 块 ⇒ doc_id → 内容。 */
+    private static Map<String, String> corpusFrom(Path sql) throws Exception {
+        String text = Files.readString(sql, StandardCharsets.UTF_8);
+        int insert = text.indexOf("INSERT INTO cs_knowledge");
+        assertTrue(insert >= 0, "文件里找不到 cs_knowledge 的 INSERT：" + sql);
+        String block = text.substring(insert);
+        // 只取 VALUES 段（到 ON CONFLICT / 分号为止），免得把 DELETE 里的 id 也算进来
+        int end = block.indexOf("ON CONFLICT");
+        if (end < 0) {
+            end = block.indexOf(';');
+        }
+        if (end > 0) {
+            block = block.substring(0, end);
+        }
+        Pattern tuple = Pattern.compile(
+                "\\('(kb-[a-z0-9-]+)',\\s*'((?:[^']|'')*)',\\s*'((?:[^']|'')*)',"
+                        + "\\s*'((?:[^']|'')*)',\\s*'((?:[^']|'')*)'");
+        Matcher matcher = tuple.matcher(block);
+        Map<String, String> corpus = new LinkedHashMap<>();
+        while (matcher.find()) {
+            corpus.put(matcher.group(1), matcher.group(2) + "|" + matcher.group(3)
+                    + "|" + matcher.group(4) + "|" + matcher.group(5));
+        }
+        assertFalse(corpus.isEmpty(), "没解析出语料：" + sql);
+        return corpus;
     }
 
     @Test

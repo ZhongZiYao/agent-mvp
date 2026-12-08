@@ -46,6 +46,46 @@ public class PgVectorPolicySearch implements PolicySearch {
 
     @Override
     public List<RagChunk> search(String query, int topK) {
+        List<RagChunk> raw = searchRaw(query, topK);
+        if (raw.size() <= 1) {
+            return raw;
+        }
+        // ★ 相对阈值（score margin）：绝对阈值挡不住「主题相邻但不是答案」的那几条。
+        //   【实测】本项目 24 条政策的语料上，问「退款的钱多久能到账」时，
+        //   退货时限/运费险规则也有 0.67，而真正的答案是 0.82
+        //   ⇒ 绝对阈值（0.6/0.65）分不开，**差值（0.15）才分得开**。
+        //   ⚠️ 阈值扫描（2026-12-09 实测）：绝对阈值 0.45~0.65 的召回一模一样，
+        //   而这里裁掉的正是「排第一的不是标准答案、但标准答案还在列表里」的那几条
+        //   ⇒ **阈值救不了排序**，那 4 条近邻干扰要靠混合召回 + 精排解决。
+        double top = raw.get(0).score() == null ? Double.MAX_VALUE : raw.get(0).score();
+        double floor = top - properties.resolvedScoreMargin();
+        List<RagChunk> kept = new ArrayList<>(raw.size());
+        for (RagChunk chunk : raw) {
+            Double score = chunk.score();
+            // 框架按相似度降序返回 ⇒ 后面的只会更低 ⇒ 可以直接 break
+            if (score != null && score < floor) {
+                break;
+            }
+            kept.add(chunk);
+        }
+        log.debug("[rag] 召回 {} 条（原始 {} 条，阈值 {} / 相对下限 {}）：query={}",
+                kept.size(), raw.size(), properties.resolvedScoreThreshold(), floor, query);
+        return kept;
+    }
+
+    /**
+     * ★ 评测用：<b>未经相对阈值裁剪</b>的原始召回（只过绝对阈值）。
+     *
+     * <h3>为什么要单独暴露</h3>
+     * <p>因为「相对阈值」是<b>在检索之后</b>做的裁剪 ⇒
+     * 直接量裁剪后的列表会得到一个<b>随 margin 变义的指标</b>：
+     * margin=0 时它退化成 Recall@1，margin 变大时它又变成「召回列表内的召回」。
+     * <b>调 margin 时这种指标不可比</b>。</p>
+     *
+     * <p>⇒ 评测分两个口径：<b>rawRecall@k</b>（向量检索自己的 top-k）与
+     * <b>裁剪后返回列表内的命中</b>（用户真正看到的那一份）。</p>
+     */
+    public List<RagChunk> searchRaw(String query, int topK) {
         RetrieveConfig config = RetrieveConfig.builder()
                 .limit(topK <= 0 ? properties.resolvedTopK() : topK)
                 .scoreThreshold(properties.resolvedScoreThreshold())
@@ -56,26 +96,10 @@ public class PgVectorPolicySearch implements PolicySearch {
         if (documents == null || documents.isEmpty()) {
             return List.of();
         }
-        // ★ 相对阈值（score margin）：绝对阈值挡不住「主题相邻但不是答案」的那几条。
-        //   【实测】本项目 4 条政策同属售后域，跨政策的相似度基线就有 0.67
-        //   （问「退款的钱多久能到账」时，退货时限/运费险规则也是 0.67），
-        //   而真正的答案是 0.82 ⇒ 绝对阈值（0.6/0.65）分不开，
-        //   差值（0.15）才分得开 ⇒ 只保留与首名差距在 margin 以内的分块。
-        //   ⚠️ 这是【本语料】上的测量值，换语料要重新量。
-        double top = documents.get(0).getScore() == null ? Double.MAX_VALUE
-                : documents.get(0).getScore();
-        double floor = top - properties.resolvedScoreMargin();
         List<RagChunk> chunks = new ArrayList<>(documents.size());
         for (Document document : documents) {
-            Double score = document.getScore();
-            // 框架按相似度降序返回 ⇒ 后面的只会更低 ⇒ 可以直接 break
-            if (score != null && score < floor) {
-                break;
-            }
             chunks.add(toChunk(document));
         }
-        log.debug("[rag] 召回 {} 条（阈值 {} / 相对下限 {}）：query={}",
-                chunks.size(), properties.resolvedScoreThreshold(), floor, query);
         return chunks;
     }
 
