@@ -174,6 +174,71 @@ customer_work 的做法是**两道闸 + 一次收窄**：
 
 ---
 
+## 三·补：RAG 迁移成本实测（ragent 全量调研结论）
+
+> 调研方式：读 ragent 的 rag/infra-ai/agent 三个模块源码 + 本地 Maven 仓库 jar 目录。
+
+### 3.1 三个改变决策的发现
+
+| # | 发现 | 证据 | 影响 |
+|---|---|---|---|
+| 1 | **ragent 的 RAG 层完全不依赖 AgentScope** | `rag`/`framework`/`infra-ai`/`system` 四个模块 `io.agentscope` 导入数 **= 0**（只有 `agent` 模块 38 个文件引） | ragent(2.0.2) → agent-mvp(2.0.5) 的**版本差对 RAG 迁移不是风险** |
+| 2 | **agent-mvp 的向量表已就位且与 ragent 同构** | `postgres/init/01-schema.sql:225-244` 的 `cs_knowledge_vector`（`vector(1536)` + GIN + HNSW） | **DDL 不用搬**，只需对齐表名/列名 |
+| 3 | **ragent 自己没用框架原生 RAG** | grep `Knowledge`/`RAGMode`/`KnowledgeRetrievalTools`/`GenericRAGHook` 在 ragent 全仓 **0 命中** | ⇒ **存在第三种选择：用 AgentScope 2.0.5 原生 RAG**（本地 jar 已确认这 7 个类都在），**完全不搬 ragent** |
+
+### 3.2 MiniMax embedding：不能直接用 ragent 的 client
+
+```yaml
+# ragent/bootstrap/src/main/resources/application.yaml:249-258
+# Embedding / Rerank 不在此列：MiniMax 的 embedding API 不是 OpenAI 格式
+# （请求要 texts+type、响应是 vectors），rerank 也没有公开端点。
+```
+```yaml
+# ragent/.../application.yaml:339-356 —— ragent 实际用的是百炼
+ai:
+  embedding:
+    default-model: qwen-emb-8b
+    candidates:
+      - id: qwen-emb-8b          # provider: bailian, model: text-embedding-v4, dimension: 1536
+```
+⇒ ragent 的 `AbstractOpenAIStyleEmbeddingClient`（`{"input":[...],"dimensions":N}` → 解析 `data[].embedding`）**不能调 MiniMax**；
+要用 MiniMax 就得自己写 client（请求 `texts`+`type`，响应 `vectors`）。
+⚠️ **MiniMax embo-01 的实际维度与请求字段名尚未实测** ⇒ D0 探针仍然必须先做。
+
+### 3.3 最小可迁移路径（按依赖顺序，约 5 个类 + 1 条配置）
+
+| 层 | 内容 | 改什么 |
+|---|---|---|
+| 0 | schema | ✅ 已完成（`cs_knowledge_vector`） |
+| 1 | 契约：`RetrievedChunk` + `EmbeddingService` | 包名改 `com.example.mvp.rag.*`；`EmbeddingService` 可砍掉 ragent 的多候选 modelId 重载 |
+| 2 | Embedding 客户端（1 个 HTTP client） | 用 Spring `RestClient` 调 OpenAI 兼容的 `/v1/embeddings`；**不搬 ragent 的 15 文件模型路由体系** |
+| 3 | `PgVectorStoreService` + `PgVectorRetrieverService`（各 ~120 行） | 表名 → `cs_knowledge_vector`；**`doc_id` 要同时写进独立列**（ragent 存在 metadata JSONB 里，agent-mvp 是 NOT NULL 独立列） |
+| 4 | Agent 工具 `search_knowledge` | 用 agent-mvp 现有的 `@Tool` 注解风格（**不照搬 ragent 的手写 `AgentTool`**，2.0.5 下签名未验证） |
+
+### 3.4 明确不搬（附理由）
+
+| 不搬 | 理由 |
+|---|---|
+| `MultiChannelRetrievalEngine` + `RetrievalEngine` + `RetrievalScopeResolver`（18 文件） | 依赖 `t_intent_node` 意图树 + `t_knowledge_base` + query-rewrite LLM + 4 个 postprocessor ⇒ **agent-mvp 这 4 张表一个都没有** |
+| 整个 `core/parser/`（36 文件） | 要 Tika/POI/commonmark/batik；agent-mvp 的知识片段由外部灌入，不需要文件解析 |
+| `infra-ai` 模型路由体系（15 文件） | 多厂商多档位 + 熔断 + 健康度；agent-mvp 是单模型单厂商 ⇒ **整包里收益最低的一块** |
+| Milvus / ES 关键词通道 / LightRAG 图通道 / Web Search | agent-mvp 只用 PG 向量通道；ragent 这几个通道默认也是 `false` |
+| `VectorSpaceInitializer` | PG 后端下是空操作；agent-mvp 无 Redisson |
+| `com.pgvector:pgvector` jar | ragent 声明了但**代码 0 引用**（只靠 `?::vector` 文本）⇒ 死依赖，不搬 |
+| Admin/Controller/DAO/Eval/MQ（~150 文件） | 与检索内核无关 |
+
+### 3.5 三个必须实测确认的风险
+
+1. 🔴 **MiniMax embo-01 的协议与实际维度**（`texts`/`type` 字段名、`vectors` 响应结构、维度是否真是 1536）
+   —— 不定这条，迁移方案与表结构都定不下来（`vector(1536)` 建表即错的风险）。
+2. 🟡 **`SET hnsw.ef_search` / `SET hnsw.iterative_scan` 是 session 级** ⇒ Hikari 连接池下这两条 SET
+   落在**某一条连接**上，后续查询可能拿到另一条 ⇒ **参数静默失效**（两个项目都有这个坑）。
+   迁移时改成「连接级 SET」或「事务内 `SET LOCAL`」，并加一条「实际生效值」的断言。
+3. 🟡 **双份向量存储**：`cs_knowledge.embedding JSONB`（`:201`）与 `cs_knowledge_vector.embedding vector(1536)`（`:231`）并存
+   ⇒ 必须定唯一权威源，否则两份向量会不一致。
+
+---
+
 ## 四、差距分级与建议顺序
 
 > 分级标准：**A = 面试能讲且成本可控；B = 生产必需但可后置；C = demo 不需要。**
