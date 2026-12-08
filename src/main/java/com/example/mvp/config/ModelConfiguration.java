@@ -34,7 +34,9 @@ import org.springframework.context.annotation.Configuration;
         // 站 9：会话落库与并发控制参数
         ChatConfig.ChatProperties.class,
         // 站 11 阶段 B6：上下文压缩参数（默认关闭）
-        MemoryProperties.class})
+        MemoryProperties.class,
+        // 站 13：治理护栏参数（循环守卫 + 工具护栏）
+        GuardProperties.class})
 public class ModelConfiguration {
 
     /**
