@@ -1,7 +1,10 @@
 package com.example.mvp.controller;
 
 import com.example.mvp.agent.MvpAgentFactory;
+import com.example.mvp.common.Result;
+import com.example.mvp.security.AuthInterceptor;
 import io.agentscope.core.ReActAgent;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -41,11 +44,23 @@ public class AgentAssemblyController {
     /**
      * 展示装配快照。
      *
+     * <p><b>★ 站 11 两处修正</b>：</p>
+     * <ul>
+     *   <li><b>userId 取已鉴权身份</b>（{@link AuthInterceptor#currentUserId}）——
+     *       改造前写死 {@code DEMO_USER_ID}，站 9 上了鉴权之后这个快照展示的
+     *       「当前用户」是假的；</li>
+     *   <li><b>响应包成 {@link Result}</b> —— 本项目其它端点都是
+     *       「HTTP 200 + body.code」，前端因此才能用统一的 {@code get()}；
+     *       改造前它裸返回 Map，于是前端只能用裸 fetch（不带 token）⇒
+     *       站 9 之后必然 401。<b>「能力只接在一条路上」的又一个实例。</b></li>
+     * </ul>
+     *
      * @param sessionId 会话号（默认用一个演示值）
      */
     @GetMapping("/api/assembly")
-    public Map<String, Object> assembly(@RequestParam(required = false) String sessionId) {
-        String userId = ChatController.DEMO_USER_ID;
+    public Result<Map<String, Object>> assembly(@RequestParam(required = false) String sessionId,
+                                                HttpServletRequest httpRequest) {
+        String userId = AuthInterceptor.currentUserId(httpRequest);
         String sid = (sessionId == null || sessionId.isBlank())
                 ? userId + "-assembly-demo" : sessionId.trim();
 
@@ -54,6 +69,6 @@ public class AgentAssemblyController {
         out.put("userId", userId);
         out.put("sessionId", sid);
         out.put("systemPrompt", agentFactory.systemPrompt());
-        return out;
+        return Result.success(out);
     }
 }
