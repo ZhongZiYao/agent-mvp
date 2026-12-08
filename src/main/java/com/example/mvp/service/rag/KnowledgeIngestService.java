@@ -47,7 +47,7 @@ import java.util.Map;
  * <b>不能让整个应用起不来</b> —— 「少一个外部依赖也能跑」是本项目一贯的纪律。</p>
  */
 @Component
-@ConditionalOnProperty(name = "mvp.rag.enabled", havingValue = "true", matchIfMissing = true)
+@ConditionalOnProperty(name = {"mvp.rag.enabled", "mvp.datasource.enabled"}, havingValue = "true")
 public class KnowledgeIngestService {
 
     private static final Logger log = LoggerFactory.getLogger(KnowledgeIngestService.class);

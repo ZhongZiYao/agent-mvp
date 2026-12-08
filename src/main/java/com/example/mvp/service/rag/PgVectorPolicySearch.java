@@ -31,7 +31,7 @@ import java.util.List;
  * ⇒ 本站把它提到配置里，并且<b>在单测里显式断言</b>。</p>
  */
 @Component
-@ConditionalOnProperty(name = "mvp.rag.enabled", havingValue = "true", matchIfMissing = true)
+@ConditionalOnProperty(name = {"mvp.rag.enabled", "mvp.datasource.enabled"}, havingValue = "true")
 public class PgVectorPolicySearch implements PolicySearch {
 
     private static final Logger log = LoggerFactory.getLogger(PgVectorPolicySearch.class);
