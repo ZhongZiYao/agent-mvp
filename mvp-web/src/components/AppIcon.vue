@@ -13,7 +13,7 @@
  */
 defineProps<{
   /** 图标名。 */
-  name: 'send' | 'trash' | 'menu' | 'copy' | 'refresh' | 'check' | 'stop' | 'info' | 'plus'
+  name: 'send' | 'trash' | 'menu' | 'copy' | 'refresh' | 'check' | 'stop' | 'info' | 'plus' | 'close'
   /** 尺寸（px）。 */
   size?: number
 }>()
@@ -84,6 +84,11 @@ defineProps<{
     <!-- ★ 阶段 B：新建对话（加号） -->
     <template v-else-if="name === 'plus'">
       <path d="M12 5v14M5 12h14" />
+    </template>
+
+    <!-- ★ 阶段 B9：关闭（收起信息栏） -->
+    <template v-else-if="name === 'close'">
+      <path d="M18 6 6 18M6 6l12 12" />
     </template>
   </svg>
 </template>
