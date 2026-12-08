@@ -306,4 +306,57 @@ class GuardIntegrationTest {
         }
         return count;
     }
+
+    /**
+     * 站 13 事实 F：<b>参数校验驳回的重复调用【照样会被计数】</b>。
+     *
+     * <p>「模型反复传错参数」是死循环里最典型的一类。这里实测到：
+     * 框架的 schema 校验虽然把工具调用<b>驳回</b>了（工具一次都没执行），
+     * 但 {@code onActing} 段<b>已经走过</b> ⇒ 循环守卫看得见它。
+     * <br>⚠️ 这条是「先查再信」：如果不实测，很可能误以为「校验在 acting 之前 ⇒ 整个守卫失效」。</p>
+     */
+    @Test
+    @DisplayName("站13-32：模型反复传错参数 —— 工具一次没执行，但循环守卫照样数到了")
+    void repeatedlyInvalidParametersAreStillCounted() {
+        RecordingTools tools = new RecordingTools();
+        // 每次都用一个【非法的参数名】⇒ 框架的 schema 校验会驳回这次调用
+        Model badParamModel = new Model() {
+            private int seq = 0;
+
+            @Override
+            public Flux<ChatResponse> stream(List<Msg> messages, List<ToolSchema> tools,
+                                             GenerateOptions options) {
+                return Flux.just(ChatResponse.builder()
+                        .content(List.of(ToolUseBlock.builder()
+                                .id("call_" + (++seq))
+                                .name("query_order_status")
+                                // 键名错 ⇒ 参数校验失败 ⇒ 工具不会执行
+                                .input(Map.of("wrongKey", "SO202611250001"))
+                                .build()))
+                        .build());
+            }
+
+            @Override
+            public String getModelName() {
+                return "bad-param";
+            }
+        };
+        AgentProperties props = MvpTestFixtures.props();
+        MvpGovernanceAssembler governance = MvpTestFixtures.governance(props, guardProps());
+        ReActAgent.Builder builder = ReActAgent.builder()
+                .name("guard-bad-param")
+                .sysPrompt("你是电商客服助手")
+                .model(badParamModel)
+                .maxIters(3)
+                .toolkit(toolkit(tools));
+        governance.applyTo(builder);
+        ReActAgent agent = builder.build();
+
+        agent.call("查一下订单 SO202611250001 的状态", ctx()).block();
+
+        assertTrue(tools.received.isEmpty(),
+                "参数非法时工具根本不该被执行，实际: " + tools.received);
+        assertEquals(1, governance.loopGuard().repeatedWarnings(),
+                "★ 反复传错参数这类死循环【必须】被计数 —— 参数校验驳回不会让守卫失明");
+    }
 }
