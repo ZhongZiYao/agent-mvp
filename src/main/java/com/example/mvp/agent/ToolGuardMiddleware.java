@@ -88,6 +88,9 @@ public class ToolGuardMiddleware implements MiddlewareBase {
             }
         }
         this.destructivePatterns = compiled;
+        // ★ 启动期把生效配置回显一行（与循环守卫同一理由：让「护栏开没开、规则表多大」一眼可见）
+        log.info("[guard] 工具护栏：enabled={} 注入参数={} 数值上限={} 破坏性规则={} 条",
+                enabled, injectParams.size(), numericCaps.size(), destructivePatterns.size());
     }
 
     @Override
