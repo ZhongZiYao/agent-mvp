@@ -4,9 +4,15 @@ import com.example.mvp.config.RagProperties;
 import com.example.mvp.dao.entity.KnowledgePO;
 import com.example.mvp.service.BigramMatcher;
 import com.example.mvp.service.rag.BigramKeywordChannel;
+import com.example.mvp.config.RerankProperties;
 import com.example.mvp.service.rag.HybridPolicySearch;
+import com.example.mvp.service.rag.RerankedPolicySearch;
+import com.example.mvp.service.rag.rerank.LlmRerankClient;
+import com.example.mvp.service.rag.rerank.NoopRerankClient;
+import com.example.mvp.service.rag.rerank.RerankClient;
 import com.example.mvp.service.rag.KeywordChannel;
 import com.example.mvp.service.rag.PgVectorPolicySearch;
+import com.example.mvp.service.rag.PolicySearch;
 import com.example.mvp.service.rag.RagChunk;
 import io.agentscope.core.embedding.EmbeddingModel;
 import io.agentscope.core.embedding.ollama.OllamaTextEmbedding;
@@ -85,6 +91,15 @@ public final class RagEvalRealCheck {
      * 混合检索的价值在「召回宽、精排准」的分工里，不是它自己就能排准。</p>
      */
     private static final int PASS_RECALL_AT1_COUNT = 32;
+    /**
+     * ★ 站 23 的预注册判据：<b>精排路 Recall@1 ≥ 34/36</b>。
+     *
+     * <p>这个目标是站 22 就定下的（「下一站（交叉编码器精排）的目标 = 34/36」），
+     * <b>在写精排代码之前就已经写死</b> —— 事后再定门槛就是自我合理化。</p>
+     *
+     * <p>⚠️ 只在【精排真的开着】时才适用（关掉时这一路等于「只放大候选池」）。</p>
+     */
+    private static final int PASS_RERANK_RECALL_AT1_COUNT = 34;
     private static final int PASS_KEYWORD_COUNT = 28;
     private static final int PASS_FALSE_POSITIVE = 0;
 
@@ -97,7 +112,9 @@ public final class RagEvalRealCheck {
 
         int failures = 0;
         try {
-            RagProperties properties = withOverrides(readRagProperties(ymlPath));
+            Map<String, String> section = readRagSection(ymlPath);
+            RagProperties properties = withOverrides(ragPropertiesFrom(section));
+            RerankProperties rerankProperties = withRerankOverrides(rerankPropertiesFrom(section));
             System.out.println("配置（来自 " + ymlPath + "）：model=" + properties.resolvedModel()
                     + " dimensions=" + properties.resolvedDimensions()
                     + " table=" + properties.resolvedTable()
@@ -105,7 +122,12 @@ public final class RagEvalRealCheck {
                     + " scoreMargin=" + properties.resolvedScoreMargin()
                     + " topK=" + properties.resolvedTopK()
                     + " keywordChannel=" + properties.resolvedKeywordChannel()
-                    + " rrfK=" + properties.resolvedRrfK());
+                    + " rrfK=" + properties.resolvedRrfK()
+                    + "｜精排=" + (rerankProperties.resolvedEnabled()
+                    ? rerankProperties.resolvedProvider() + "(" + rerankProperties.resolvedModel() + ")"
+                    : "off")
+                    + " 候选池=" + rerankProperties.resolvedCandidateLimit()
+                    + " 闸门下限=" + rerankProperties.resolvedMinScore());
 
             List<KnowledgePO> corpus = loadCorpus(pgUrl, pgUser, pgPassword);
             System.out.println("语料：" + corpus.size() + " 条政策");
@@ -149,17 +171,41 @@ public final class RagEvalRealCheck {
                         properties.resolvedVectorWeight(), properties.resolvedKeywordWeight(),
                         properties.resolvedRrfK());
 
+                // ★ 站 23：精排客户端（与生产装配同形状：enabled=false / provider=noop ⇒ 恒不可用）
+                RerankClient rerankClient;
+                if (!rerankProperties.resolvedEnabled()
+                        || "noop".equalsIgnoreCase(rerankProperties.resolvedProvider())) {
+                    rerankClient = new NoopRerankClient();
+                } else {
+                    rerankClient = new LlmRerankClient(rerankProperties.resolvedBaseUrl(),
+                            rerankProperties.resolvedModel(), rerankProperties.resolvedTimeout());
+                }
+                // ★ 消融①：只放大候选池（精排恒不可用 ⇒ 保持融合顺序）
+                PolicySearch poolOnly = new RerankedPolicySearch(hybrid, new NoopRerankClient(),
+                        rerankProperties.resolvedCandidateLimit(), 0.0);
+                // ★ 消融②：完整链路
+                PolicySearch reranked = new RerankedPolicySearch(hybrid, rerankClient,
+                        rerankProperties.resolvedCandidateLimit(), rerankProperties.resolvedMinScore());
+
                 Map<String, Integer> hit = new LinkedHashMap<>();
                 Map<String, Integer> falsePositive = new LinkedHashMap<>();
-                for (String route : List.of("vector", "keyword", "hybrid")) {
+                for (String route : List.of("vector", "keyword", "hybrid", "pool", "rerank")) {
                     hit.put(route, 0);
                     falsePositive.put(route, 0);
                 }
                 int answerable = 0;
+                // ★ holdout 与非 holdout 分开统计：站 23 的精排提示词是【对着评测集调的】，
+                //   ⇒ 全量 36 条的数字是有偏的，holdout 那几条才是没被调过的（诚实口径）
+                int answerableHoldout = 0;
+                int hitHoldout = 0;
+                int hitNonHoldout = 0;
                 List<String> nearMiss = new ArrayList<>();
                 // ★ 混合路相对向量路的【净变化】：修好几条、退化几条（两个都要报，只报一边是自我美化）
                 int hybridFixed = 0;
                 int hybridBroken = 0;
+                // ★ 精排相对混合路的净变化（站 23）
+                int rerankFixed = 0;
+                int rerankBroken = 0;
                 List<String> perCase = new ArrayList<>();
                 boolean perCaseDump = Boolean.parseBoolean(env("RAG_EVAL_PER_CASE", "false"));
 
@@ -168,11 +214,17 @@ public final class RagEvalRealCheck {
                     List<RagChunk> keyword = keywordChannel == null ? List.of()
                             : keywordChannel.search(testCase.query(), properties.resolvedTopK());
                     List<RagChunk> hybridHits = hybrid.search(testCase.query(), properties.resolvedTopK());
+                    // ★ 消融①：只把候选池放大（不精排）—— 用来把「池子变大」和「精排起作用」分开
+                    List<RagChunk> poolHits = poolOnly.search(testCase.query(), properties.resolvedTopK());
+                    // ★ 消融②：完整链路（融合 → 精排 → 闸门 → topK）
+                    List<RagChunk> rerankHits = reranked.search(testCase.query(), properties.resolvedTopK());
 
                     if (testCase.expected().isEmpty()) {
                         record(testCase, "vector", vector, falsePositive);
                         record(testCase, "keyword", keyword, falsePositive);
                         record(testCase, "hybrid", hybridHits, falsePositive);
+                        record(testCase, "pool", poolHits, falsePositive);
+                        record(testCase, "rerank", rerankHits, falsePositive);
                         continue;
                     }
                     answerable++;
@@ -186,6 +238,20 @@ public final class RagEvalRealCheck {
                     if (topOf(hybridHits).equals(expected)) {
                         hit.merge("hybrid", 1, Integer::sum);
                     }
+                    if (topOf(poolHits).equals(expected)) {
+                        hit.merge("pool", 1, Integer::sum);
+                    }
+                    if (topOf(rerankHits).equals(expected)) {
+                        hit.merge("rerank", 1, Integer::sum);
+                        if (testCase.holdout()) {
+                            hitHoldout++;
+                        } else {
+                            hitNonHoldout++;
+                        }
+                    }
+                    if (testCase.holdout()) {
+                        answerableHoldout++;
+                    }
                     // ★ 混合路 vs 向量路：逐条比对（修好 / 退化都要记账）
                     boolean vectorRight = topOf(vector).equals(expected);
                     boolean hybridRight = topOf(hybridHits).equals(expected);
@@ -194,24 +260,32 @@ public final class RagEvalRealCheck {
                     } else if (vectorRight && !hybridRight) {
                         hybridBroken++;
                     }
+                    // ★ 精排路 vs 混合路：逐条比对
+                    boolean rerankRight = topOf(rerankHits).equals(expected);
+                    if (!hybridRight && rerankRight) {
+                        rerankFixed++;
+                    } else if (hybridRight && !rerankRight) {
+                        rerankBroken++;
+                    }
                     if (perCaseDump) {
-                        perCase.add(String.format("  %-5s 「%s」 期望=%s 向量=%s 关键词=%s 混合=%s%s",
+                        perCase.add(String.format("  %-5s 「%s」 期望=%s 向量=%s 关键词=%s 混合=%s 池=%s 精排=%s%s",
                                 testCase.id(), testCase.query(), expected, topOf(vector), topOf(keyword),
-                                topOf(hybridHits),
-                                (!vectorRight && hybridRight) ? "  ←混合修好"
-                                        : (vectorRight && !hybridRight) ? "  ←混合退化" : ""));
+                                topOf(hybridHits), topOf(poolHits), topOf(rerankHits),
+                                (!hybridRight && rerankRight) ? "  ←精排修好"
+                                        : (hybridRight && !rerankRight) ? "  ←精排退化" : ""));
                     }
                     // ★ 近邻干扰逐条跟踪（站 21 的 4 条：错的那条分数更高）
                     if (!vectorRight) {
                         nearMiss.add(testCase.id() + " 「" + testCase.query() + "」期望 " + expected
                                 + "：向量路第一=" + topOf(vector)
                                 + " → 混合路第一=" + topOf(hybridHits)
-                                + (hybridRight ? " ✔修好" : " ✘未修好"));
+                                + " → 精排路第一=" + topOf(rerankHits)
+                                + (rerankRight ? " ✔修好" : (hybridRight ? " ✘未修好" : " ✘仍未修好")));
                     }
                 }
 
                 if (perCaseDump) {
-                    System.out.println("★ 逐条（向量 / 关键词 / 混合 三路的 top1）：");
+                    System.out.println("★ 逐条（向量 / 关键词 / 混合 / 池 / 精排 五路的 top1）：");
                     perCase.forEach(line -> System.out.println(line));
                 }
 
@@ -222,10 +296,23 @@ public final class RagEvalRealCheck {
                         keywordChannel == null ? "（本组合已关闭）"
                                 : hit.get("keyword") + "/" + answerable,
                         keywordChannel == null ? "-" : falsePositive.get("keyword") + "/4");
-                System.out.printf("%-24s %-12s %-12s%n", "★ 混合路（RRF 融合）",
+                System.out.printf("%-24s %-12s %-12s%n", "混合路（RRF 融合）",
                         hit.get("hybrid") + "/" + answerable, falsePositive.get("hybrid") + "/4");
+                System.out.printf("%-24s %-12s %-12s%n", "池路（只放大候选池）",
+                        hit.get("pool") + "/" + answerable, falsePositive.get("pool") + "/4");
+                System.out.printf("%-24s %-12s %-12s%n", "★ 精排路（+LLM 精排）",
+                        hit.get("rerank") + "/" + answerable, falsePositive.get("rerank") + "/4");
                 System.out.printf("★ 混合路相对向量路：修好 %d 条，退化 %d 条（净 %+d）%n",
                         hybridFixed, hybridBroken, hybridFixed - hybridBroken);
+                System.out.printf("★ 精排路相对混合路：修好 %d 条，退化 %d 条（净 %+d）%n",
+                        rerankFixed, rerankBroken, rerankFixed - rerankBroken);
+                if (answerableHoldout > 0) {
+                    // ★ 诚实口径：提示词是对着评测集调的 ⇒ 只有 holdout 那几条没被调过
+                    System.out.printf("★ 精排路拆分：调过的 %d 条中 %d 条命中｜"
+                                    + "【没调过的 holdout %d 条中 %d 条命中】%n",
+                            answerable - answerableHoldout, hitNonHoldout,
+                            answerableHoldout, hitHoldout);
+                }
                 if (keywordChannel == null) {
                     // ★ 关键词路被关掉时，数字只代表【纯向量路】—— 必须喊出来，
                     //   否则「评测通过」会被误读成「线上那套配置也测过了」
@@ -248,6 +335,19 @@ public final class RagEvalRealCheck {
                 failures += check("向量路误召回不为 0", falsePositive.get("vector"), PASS_FALSE_POSITIVE);
                 failures += check("关键词路误召回不为 0", falsePositive.get("keyword"), PASS_FALSE_POSITIVE);
                 failures += check("混合路误召回不为 0", falsePositive.get("hybrid"), PASS_FALSE_POSITIVE);
+                failures += check("池路误召回不为 0", falsePositive.get("pool"), PASS_FALSE_POSITIVE);
+                failures += check("精排路误召回不为 0", falsePositive.get("rerank"), PASS_FALSE_POSITIVE);
+                // ★ 站 23 的预注册判据：精排路 Recall@1 ≥ 34/36（站 22 定下的下一站目标）
+                //   ⚠️ 只在【精排真的开着】时才适用 —— 关掉时这一路等于池路，
+                //   拿「站 23 的目标」去卡「关掉精排的组合」是自欺。
+                if (rerankProperties.resolvedEnabled()
+                        && !"noop".equalsIgnoreCase(rerankProperties.resolvedProvider())) {
+                    failures += check("精排路 Recall@1 低于站 23 预注册目标",
+                            hit.get("rerank"), PASS_RERANK_RECALL_AT1_COUNT);
+                } else {
+                    System.out.println("★⚠️ 精排【已关闭】（rerank.enabled=false 或 provider=noop）"
+                            + " ⇒ 精排路判据已跳过；本次量到的是「只放大候选池」的数字。");
+                }
             }
         } catch (Exception e) {
             System.out.println("✗ 异常：" + e);
@@ -311,7 +411,7 @@ public final class RagEvalRealCheck {
      * <p>★ 为什么要读文件而不是写死：阈值写死在程序里就会和线上配置漂移，
      * 量出来的数字就不是「线上那个配置的数字」。</p>
      */
-    private static RagProperties readRagProperties(String ymlPath) throws Exception {
+    private static Map<String, String> readRagSection(String ymlPath) throws Exception {
         Map<String, String> values = new LinkedHashMap<>();
         boolean inRag = false;
         int ragIndent = -1;
@@ -355,12 +455,20 @@ public final class RagEvalRealCheck {
         // ★ 缺 key 直接失败：静默用默认值 ⇒ 可能量了一个【不是线上配置】的组合。
         for (String required : List.of("base-url", "model", "dimensions", "table",
                 "score-threshold", "score-margin", "hybrid.keyword-channel", "hybrid.rrf-k",
-                "hybrid.vector-weight", "hybrid.keyword-weight")) {
+                "hybrid.vector-weight", "hybrid.keyword-weight",
+                // 站 23：精排参数也必须是线上那份
+                "rerank.enabled", "rerank.provider", "rerank.base-url", "rerank.model",
+                "rerank.candidate-limit", "rerank.min-score")) {
             if (!values.containsKey(required) || values.get(required).isBlank()) {
                 throw new IllegalStateException("application.yml 的 mvp.rag." + required
                         + " 缺失 —— 评测必须量【线上那套配置】，不能静默用默认值");
             }
         }
+        return values;
+    }
+
+    /** 从解析出来的 {@code mvp.rag.*} 键值里取出 {@link RagProperties}。 */
+    private static RagProperties ragPropertiesFrom(Map<String, String> values) {
         return new RagProperties(
                 Boolean.parseBoolean(values.getOrDefault("enabled", "true")),
                 values.get("base-url"),
@@ -377,6 +485,18 @@ public final class RagEvalRealCheck {
                 Integer.parseInt(values.get("hybrid.rrf-k")),
                 Double.parseDouble(values.get("hybrid.vector-weight")),
                 Double.parseDouble(values.get("hybrid.keyword-weight")));
+    }
+
+    /** 从解析出来的 {@code mvp.rag.*} 键值里取出 {@link RerankProperties}（站 23）。 */
+    private static RerankProperties rerankPropertiesFrom(Map<String, String> values) {
+        return new RerankProperties(
+                Boolean.parseBoolean(values.getOrDefault("rerank.enabled", "true")),
+                values.get("rerank.provider"),
+                values.get("rerank.base-url"),
+                values.get("rerank.model"),
+                Integer.parseInt(values.getOrDefault("rerank.timeout-seconds", "5")),
+                Integer.parseInt(values.get("rerank.candidate-limit")),
+                Double.parseDouble(values.get("rerank.min-score")));
     }
 
     /**
@@ -411,6 +531,27 @@ public final class RagEvalRealCheck {
                 rrfK == null ? properties.rrfK() : Integer.parseInt(rrfK),
                 vectorWeight == null ? properties.vectorWeight() : Double.parseDouble(vectorWeight),
                 keywordWeight == null ? properties.keywordWeight() : Double.parseDouble(keywordWeight));
+    }
+
+    /**
+     * 用环境变量覆盖精排参数（站 23 的扫描实验用）。
+     *
+     * <p>变量名：{@code RAG_RERANK_ENABLED} / {@code RAG_RERANK_PROVIDER} /
+     * {@code RAG_RERANK_MIN_SCORE} / {@code RAG_RERANK_CANDIDATE_LIMIT}。</p>
+     */
+    private static RerankProperties withRerankOverrides(RerankProperties properties) {
+        String enabled = System.getenv("RAG_RERANK_ENABLED");
+        String provider = System.getenv("RAG_RERANK_PROVIDER");
+        String minScore = System.getenv("RAG_RERANK_MIN_SCORE");
+        String candidateLimit = System.getenv("RAG_RERANK_CANDIDATE_LIMIT");
+        return new RerankProperties(
+                enabled == null ? properties.enabled() : Boolean.parseBoolean(enabled),
+                provider == null ? properties.provider() : provider,
+                properties.baseUrl(),
+                properties.model(),
+                properties.timeoutSeconds(),
+                candidateLimit == null ? properties.candidateLimit() : Integer.parseInt(candidateLimit),
+                minScore == null ? properties.minScore() : Double.parseDouble(minScore));
     }
 
     /**
