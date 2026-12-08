@@ -66,6 +66,9 @@ public class ChatController {
 
         // ★ 拿两个门：用户并发上限 + 会话串行。try-with-resources 保证一定释放。
         try (ChatSessionService.Lease lease = chatSessionService.open(userId, sessionId)) {
+            // ★ 阶段 B：会话行在首条消息时创建（幂等；不预创建空会话）。
+            //   必须在会话锁内 —— 两个并发首条消息都会发现「会话不存在」。
+            chatSessionService.ensureSession(sessionId, userId, request.message());
             chatSessionService.recordUser(sessionId, userId, request.message());
 
             ReActAgent agent = agentFactory.create(userId, sessionId);

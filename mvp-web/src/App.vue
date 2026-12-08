@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import ChatView from '@/views/ChatView.vue'
 import AuthView from '@/views/AuthView.vue'
 import AppIcon from '@/components/AppIcon.vue'
 import { useChatStore } from '@/store/chat'
 import { useAuthStore } from '@/store/auth'
 import { EVENT_UNAUTHORIZED, get } from '@/api/http'
+import type { ConversationSummary } from '@/api/conversation'
 
 /**
  * 应用外壳 —— <b>侧栏 + 主对话区</b>。
@@ -75,19 +76,79 @@ async function loadAssembly(): Promise<void> {
   }
 }
 
+/**
+ * ★ 阶段 B：会话按最近程度分桶（参考 ragent 的 AgentSidebar）。
+ *
+ * <p>分桶在前端做：后端只管「按最近活跃倒序返回」，
+ * 「今天/昨天/7 天内」是纯展示语义，不该污染接口。</p>
+ */
+const groupedSessions = computed(() => {
+  const now = new Date()
+  const dayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
+  const buckets: Record<string, ConversationSummary[]> = { 今天: [], 昨天: [], '7 天内': [], 更早: [] }
+  for (const session of chat.sessions) {
+    const t = session.lastTimeMs ?? NaN
+    const label = Number.isNaN(t)
+      ? '更早'
+      : t >= dayStart
+        ? '今天'
+        : t >= dayStart - 864e5
+          ? '昨天'
+          : t >= dayStart - 7 * 864e5
+            ? '7 天内'
+            : '更早'
+    buckets[label].push(session)
+  }
+  return Object.entries(buckets)
+    .filter(([, items]) => items.length > 0)
+    .map(([label, items]) => ({ label, items }))
+})
+
+/** ★ 阶段 B：「新建对话」—— 空窗口里重复点会原地复用（store 里幂等）。 */
+function onNewChat(): void {
+  chat.newConversation()
+  sidebarOpen.value = false
+}
+
+/** ★ 阶段 B：切换到已有会话（拉历史）。 */
+async function onOpenConversation(sessionId: string): Promise<void> {
+  await chat.openConversation(sessionId)
+  sidebarOpen.value = false
+}
+
 /** 401 监听：统一 HTTP 层派发，这里把状态置为未登录。 */
 function onUnauthorized(): void {
   auth.markUnauthorized()
-  chat.clear()
+  // ★ 换人了：连会话列表一起清（别人的列表不能留在界面上）
+  chat.reset()
 }
 
 onMounted(async () => {
   window.addEventListener(EVENT_UNAUTHORIZED, onUnauthorized)
   await auth.bootstrap()
-  if (auth.authenticated) {
-    void loadAssembly()
-  }
 })
+
+/**
+ * ★ 阶段 B：登录态变成 true 时加载会话列表与装配快照。
+ *
+ * <p><b>为什么不能只写在 onMounted 里</b>（这是浏览器核对抓到的真 bug）：
+ * {@code onMounted} 在页面加载时只跑一次 —— 那一刻通常<b>还没登录</b>
+ * （bootstrap 结论是未登录），于是加载被跳过；等用户登录成功、
+ * 主界面重新渲染时 onMounted <b>不会重跑</b> ⇒ 会话列表与装配快照永远不加载。
+ * 单测测不到这个：它发生在 App.vue 的生命周期里。</p>
+ *
+ * <p>用 watch + immediate：已登录时刷新页面立刻加载，登录成功那一刻也加载。</p>
+ */
+watch(
+  () => auth.authenticated,
+  (authed) => {
+    if (authed) {
+      void loadAssembly()
+      void chat.refreshSessions()
+    }
+  },
+  { immediate: true },
+)
 
 onUnmounted(() => {
   window.removeEventListener(EVENT_UNAUTHORIZED, onUnauthorized)
@@ -102,7 +163,7 @@ function assemblyValue(key: string): string {
 /** 登出：服务端失效令牌 + 清本地 + 清对话。 */
 async function onLogout(): Promise<void> {
   await auth.logout()
-  chat.clear()
+  chat.reset()
 }
 </script>
 
@@ -136,12 +197,51 @@ async function onLogout(): Promise<void> {
         </button>
       </div>
 
+      <!-- ★ 阶段 B：会话列表（不预创建空会话 ⇒ 这里只会出现「说过话」的会话） -->
+      <section class="panel">
+        <div class="panel-head">
+          <h2 class="panel-title">对话</h2>
+          <button class="btn btn-ghost btn-icon" type="button" title="开启新对话" @click="onNewChat">
+            <AppIcon name="plus" :size="16" />
+          </button>
+        </div>
+        <p v-if="chat.sessionsLoading" class="panel-loading">加载中…</p>
+        <p v-else-if="chat.sessions.length === 0" class="session-empty">
+          还没有对话。发第一句话就会新建一个。
+        </p>
+        <div v-else class="session-list">
+          <template v-for="group in groupedSessions" :key="group.label">
+            <p class="session-group-label">{{ group.label }}</p>
+            <div
+              v-for="item in group.items"
+              :key="item.sessionId"
+              class="session-item"
+              :class="{ active: item.sessionId === chat.sessionId }"
+              role="button"
+              tabindex="0"
+              @click="onOpenConversation(item.sessionId)"
+              @keydown.enter="onOpenConversation(item.sessionId)"
+            >
+              <span class="session-title">{{ item.title }}</span>
+              <button
+                class="btn btn-ghost btn-icon session-del"
+                type="button"
+                title="删除会话"
+                @click.stop="chat.removeConversation(item.sessionId)"
+              >
+                <AppIcon name="trash" :size="14" />
+              </button>
+            </div>
+          </template>
+        </div>
+      </section>
+
       <!-- 本次会话：真实信息 -->
       <section class="panel">
         <h2 class="panel-title">当前会话</h2>
         <dl class="kv">
           <dt>会话号</dt>
-          <dd class="mono">{{ chat.sessionId }}</dd>
+          <dd class="mono">{{ chat.sessionId ?? '新对话（未创建）' }}</dd>
           <dt>消息数</dt>
           <dd>{{ chat.messages.length }}</dd>
           <dt>状态</dt>
@@ -150,9 +250,9 @@ async function onLogout(): Promise<void> {
             {{ chat.sending ? '生成中' : '空闲' }}
           </dd>
         </dl>
-        <button class="btn btn-ghost clear-btn" type="button" @click="chat.clear()">
-          <AppIcon name="trash" :size="14" />
-          新建会话
+        <button class="btn btn-ghost clear-btn" type="button" @click="onNewChat">
+          <AppIcon name="plus" :size="14" />
+          开启新对话
         </button>
       </section>
 
@@ -222,9 +322,9 @@ async function onLogout(): Promise<void> {
         </div>
 
         <div class="topbar-right">
-          <span class="chip mono">{{ chat.sessionId }}</span>
-          <button class="btn btn-ghost btn-icon" type="button" title="新建会话" @click="chat.clear()">
-            <AppIcon name="trash" :size="16" />
+          <span class="chip mono">{{ chat.sessionId ?? '新对话' }}</span>
+          <button class="btn btn-ghost btn-icon" type="button" title="开启新对话" @click="onNewChat">
+            <AppIcon name="plus" :size="16" />
           </button>
         </div>
       </header>
@@ -374,6 +474,67 @@ async function onLogout(): Promise<void> {
 .panel {
   padding: 12px 16px;
   border-top: 1px solid var(--c-border);
+}
+
+.panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.session-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin-top: 4px;
+}
+
+.session-group-label {
+  margin: 8px 0 2px;
+  font-size: 11px;
+  color: var(--c-text-faint);
+}
+
+.session-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  color: var(--c-text-dim);
+}
+
+.session-item:hover {
+  background: var(--c-surface-3);
+}
+
+.session-item.active {
+  background: var(--c-accent-soft);
+  color: var(--c-accent);
+}
+
+.session-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}
+
+.session-del {
+  opacity: 0;
+}
+
+.session-item:hover .session-del {
+  opacity: 1;
+}
+
+.session-empty {
+  margin: 6px 8px;
+  font-size: 12px;
+  color: var(--c-text-faint);
 }
 
 .panel-title {

@@ -3,9 +3,13 @@ package com.example.mvp.config;
 import com.example.mvp.concurrency.SessionLock;
 import com.example.mvp.concurrency.UserConcurrencyGate;
 import com.example.mvp.dao.mapper.ChatMessageMapper;
+import com.example.mvp.dao.mapper.ChatSessionMapper;
 import com.example.mvp.service.chatlog.ChatMessageStore;
+import com.example.mvp.service.chatlog.ChatSessionStore;
 import com.example.mvp.service.chatlog.InMemoryChatMessageStore;
+import com.example.mvp.service.chatlog.InMemoryChatSessionStore;
 import com.example.mvp.service.chatlog.MybatisChatMessageStore;
+import com.example.mvp.service.chatlog.MybatisChatSessionStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
@@ -63,6 +67,29 @@ public class ChatConfig {
     }
 
     /**
+     * ★ 站 11 阶段 B：会话存储 —— 与消息存储同一套选型口径。
+     *
+     * <p>为什么也做成双实现：「不装数据库也能跑起来」这条便利必须在<b>会话维度</b>
+     * 同样成立 —— 否则默认形态下前端拿不到会话列表，B 阶段白做。</p>
+     */
+    @Bean
+    public ChatSessionStore chatSessionStore(ChatProperties properties,
+                                             ObjectProvider<ChatSessionMapper> mapperProvider) {
+        String mode = properties.resolvedStore();
+        if ("jdbc".equalsIgnoreCase(mode)) {
+            ChatSessionMapper mapper = mapperProvider.getIfAvailable();
+            if (mapper == null) {
+                throw new IllegalStateException(
+                        "mvp.chat-log.store=jdbc 需要数据源：请同时设置 mvp.datasource.enabled=true");
+            }
+            log.info("[session] store=jdbc（MyBatis-Plus，表 cs_session）");
+            return new MybatisChatSessionStore(mapper);
+        }
+        log.info("[session] store=memory（进程内，重启不保留）");
+        return new InMemoryChatSessionStore();
+    }
+
+    /**
      * 会话串行锁 —— 同一 sessionId 的并发请求排队。
      */
     @Bean
@@ -93,12 +120,15 @@ public class ChatConfig {
             String store,
             Integer maxConcurrentSessions,
             Integer sessionLockWaitSeconds,
-            Integer historyPageSize) {
+            Integer historyPageSize,
+            String titleMode,
+            Integer titleMaxLength) {
 
         /** 默认并发上限 —— 用户需求：最多 5 个会话同时在跑。 */
         private static final int DEFAULT_MAX_CONCURRENT = 5;
         private static final int DEFAULT_LOCK_WAIT_SECONDS = 30;
         private static final int DEFAULT_PAGE_SIZE = 20;
+        private static final int DEFAULT_TITLE_MAX_LENGTH = 30;
 
         public String resolvedStore() {
             return store == null || store.isBlank() ? "memory" : store.trim();
@@ -116,6 +146,17 @@ public class ChatConfig {
         public int resolvedHistoryPageSize() {
             return historyPageSize == null || historyPageSize <= 0
                     ? DEFAULT_PAGE_SIZE : Math.min(historyPageSize, 200);
+        }
+
+        /** ★ 阶段 B：标题模式（目前只有 truncate；model 留开关位）。 */
+        public String resolvedTitleMode() {
+            return titleMode == null || titleMode.isBlank() ? "truncate" : titleMode.trim();
+        }
+
+        /** ★ 阶段 B：标题最大字数（上限 128，与 cs_session.title 列宽一致）。 */
+        public int resolvedTitleMaxLength() {
+            return titleMaxLength == null || titleMaxLength <= 0
+                    ? DEFAULT_TITLE_MAX_LENGTH : Math.min(titleMaxLength, 128);
         }
     }
 }

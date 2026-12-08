@@ -146,8 +146,10 @@ class ChatStreamControllerTest {
     private static com.example.mvp.service.chatlog.ChatSessionService chatSessionService() {
         return new com.example.mvp.service.chatlog.ChatSessionService(
                 new com.example.mvp.service.chatlog.InMemoryChatMessageStore(),
+                new com.example.mvp.service.chatlog.InMemoryChatSessionStore(),
                 new com.example.mvp.concurrency.SessionLock(5),
-                new com.example.mvp.concurrency.UserConcurrencyGate(5));
+                new com.example.mvp.concurrency.UserConcurrencyGate(5),
+                new com.example.mvp.config.ChatConfig.ChatProperties("memory", 5, 5, 20, "truncate", 30));
     }
 
     /** 模拟一个已通过鉴权的请求（拦截器会把 userId 挂在属性上）。 */

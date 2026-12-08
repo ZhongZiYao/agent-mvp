@@ -2,7 +2,6 @@ package com.example.mvp.controller;
 
 import com.example.mvp.common.Result;
 import com.example.mvp.security.AuthInterceptor;
-import com.example.mvp.service.chatlog.ChatMessage;
 import com.example.mvp.service.chatlog.ChatSessionService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -10,7 +9,6 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.util.List;
 
 /**
  * 会话历史端点 —— <b>游标翻页</b>。
@@ -43,8 +41,19 @@ public class SessionController {
      * @param beforeId  游标：只取比它更早的；不传取最新一页
      * @param limit     本页条数（不传用配置的默认值）
      */
+    /**
+     * 查某个会话的历史消息。
+     *
+     * <p><b>★ 阶段 B：与 {@code GET /api/conversations/{id}/messages} 是同一个实现</b>
+     * （组装逻辑收在 {@code ChatSessionService#historyPage}）——
+     * 这个旧路径保留只是为了不破坏已有的调用方，前端新代码走 conversations 那套。</p>
+     *
+     * @param sessionId 会话号
+     * @param beforeId  游标：只取比它更早的；不传取最新一页
+     * @param limit     本页条数（不传用配置的默认值）
+     */
     @GetMapping("/api/sessions/{sessionId}/messages")
-    public Result<HistoryReply> messages(
+    public Result<ChatSessionService.HistoryPage> messages(
             @PathVariable String sessionId,
             @RequestParam(required = false) Long beforeId,
             @RequestParam(required = false) Integer limit,
@@ -57,21 +66,6 @@ public class SessionController {
             throw new com.example.mvp.exception.ClientException(
                     com.example.mvp.common.ErrorCode.UNAUTHORIZED, "无权访问该会话");
         }
-
-        int pageSize = limit == null || limit <= 0 ? 20 : Math.min(limit, 200);
-        List<ChatMessage> messages = chatSessionService.history(sessionId, beforeId, pageSize);
-        long total = chatSessionService.messageCount(sessionId);
-
-        // 还有更早的？—— 看本页最小 id 之前是否还有消息
-        Long nextCursor = messages.isEmpty() ? null : messages.get(0).id();
-        boolean hasMore = nextCursor != null && total > messages.size()
-                && chatSessionService.hasOlderThan(sessionId, nextCursor);
-
-        return Result.success(new HistoryReply(sessionId, messages, hasMore, nextCursor));
-    }
-
-    /** 历史响应。 */
-    public record HistoryReply(String sessionId, List<ChatMessage> messages,
-                               boolean hasMore, Long nextCursor) {
+        return Result.success(chatSessionService.historyPage(sessionId, beforeId, limit));
     }
 }
