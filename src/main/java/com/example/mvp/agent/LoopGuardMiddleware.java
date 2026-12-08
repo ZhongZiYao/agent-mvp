@@ -110,6 +110,10 @@ public class LoopGuardMiddleware implements MiddlewareBase {
         String noticeText = cfg.resolvedExhaustedNotice();
         this.noticeEnabled = noticeText != null && !noticeText.isBlank();
         this.notice = new AnswerAppendix(noticeText, NOTICE_BLOCK_ID);
+        // ★ 启动期把生效配置回显一行：站 10 踩过「配置命名空间对不上 ⇒ 开关永远不生效
+        //   且不报任何错」，这里让「护栏到底开没开、阈值多少」一眼可见。
+        log.info("[guard] 循环守卫：enabled={} 重复阈值={} 去向说明={}",
+                enabled, repeatedThreshold, noticeEnabled ? "已配置" : "未配置（只记日志，不给用户看）");
     }
 
     @Override
