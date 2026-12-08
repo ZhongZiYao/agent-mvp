@@ -289,13 +289,55 @@ String tenantNote = String.format(
 | **用户级（终端消费者）** | ✅ **现在就做，阶段 A** | ① 工具签名注入 `RuntimeContext`；② SQL 显式 `where user_id = ?`；③ 会话表/消息表按 user_id 过滤 | 这是用户明确要求的能力；也是越权洞的正解 |
 | **会话归属** | ✅ 阶段 A | `cs_session.user_id` + 写前校验 + 唯一键 `(session_id, user_id)` | 没有它，「读」隔离了但「写」还能污染别人的会话 |
 | **租户级（多商家）** | ⏸ **暂不做，但预留** | 现在**不加** `tenant_id` 列；把「当前身份」收敛到**一个上下文对象**（`IdentityContext{userId, tenantId?}`），将来加租户 = 加一列 + 一个拦截器 | 现在只有一个商家 ⇒ 加租户列会给每张表、每个唯一键、每个查询都加维度，**收益为零、成本很大**。但**架构上必须留口子**，否则将来是改表结构的灾难 |
-| **DAO 层强制过滤（拦截器）** | 🔶 阶段 A 做「用户级简化版」，阶段 B 再考虑拦截器 | 先在 service 层显式 `where user_id`（可读、可测）；等查询变多了再上 MyBatis-Plus `TenantLineInnerInterceptor` 统一强制 | customer_work 的做法最稳，但 agent-mvp 现在查询少，显式写更直观；**上拦截器的前提是所有表都有该列**（与 3.2 的「租户暂不做」冲突，所以先不做） |
+| **DAO 层强制过滤（拦截器）** | 🔶 **阶段 A 显式参数；阶段 C 升级成 ThreadLocal + 拦截器**（2026-12-08 决定） | 阶段 C：`CurrentUserContext`（ThreadLocal）+ `UserScopeLineHandler`（TenantLineHandler 变体） | 「显式参数」漏写一处就是一个洞；customer_work 的「拦截器强制补 where」从根上堵住。代价是 ThreadLocal 跨线程会丢、且要给无 user_id 的表白名单 —— 见 §3.4 |
 | **知识库（RAG）隔离** | 🔶 阶段 C | `cs_knowledge_vector` 加 `owner_scope`（`user`/`global`）+ 召回时过滤 | RAG 一旦上线，向量召回必须带范围过滤，否则会串 |
 
 ### 3.3 隔离必须贯穿的三条路径（customer_work 的教训）
 
 > 「能力不能只接在一条路上」—— 同步出口、SSE 出口、工具调用**三条路都要带同一个身份上下文**。
 > agent-mvp 现在的 `resolveSessionId(requested, userId)` 是同步与 SSE 各写一份（`ChatController.java:94-99` 与 `ChatStreamController.java:201-206` 完全重复）⇒ **改的时候要一起改**，否则又是一处漂移。
+
+### 3.4 Service 层怎么拿到 userId（四种方式与选型）
+
+> 这是「隔离能不能落地」的前提问题：**Service 不该自己「找」身份，应该被「告知」身份**。
+
+| # | 方式 | 身份从哪来 | 优点 | 代价 | agent-mvp 现状 |
+|---|---|---|---|---|---|
+| ① | **显式参数** | 调用方给 | 可测、无隐式依赖、审计清晰 | 每个方法都要带 | ✅ 阶段 A 已用（`OrderService.queryByOrderNo(orderNo, userId)`） |
+| ② | **Request 属性** | `AuthInterceptor` 放进 request attribute | Controller 层最省事 | **Service 不能用** —— 业务层耦合 Web | ✅ 仅 Controller 层在用（`AuthInterceptor.currentUserId(request)`） |
+| ③ | **框架上下文** | Agent 注入的 `RuntimeContext` | 工具层天然有 | **Service 不能依赖** —— 业务层耦合 Agent 框架 | ✅ 仅工具层在用（`OrderTools` 的 `context.getUserId()`） |
+| ④ | **ThreadLocal（ambient）** | 入口写入，全链路可读 | 「到处都要带」时最省事；DAO 层可自动补 where | **跨线程会丢**、隐式依赖、需表白名单 | 🔶 **阶段 C 计划中**（用户 2026-12-08 决定） |
+
+**三条来源路径在 agent-mvp 里的现状**：
+
+```
+Controller → Service :  AuthInterceptor.currentUserId(request)  →  显式传给 service
+Agent 工具 → Service :  RuntimeContext.getUserId()              →  显式传给 service
+内部调用 / 异步任务   :  没有环境来源 ⇒ 调用方必须显式携带（否则拒绝执行）
+```
+
+**为什么 Service 不该自己找身份**：
+① 可测（不��� Web 上下文就能单测）；② 不耦合（Service 不该认识 `HttpServletRequest`，
+更不该认识 AgentScope 的 `RuntimeContext`）；③ 可审计（谁在什么身份下查了什么）。
+
+**阶段 C 上 ThreadLocal 时必须一起解决的三件事**（照 customer_work 的做法）：
+
+1. **跨线程还原**：agent-mvp 虽然是 Spring MVC，但 **Agent 调用内部用了 Reactor** ——
+   `ChatController.java:75` 与 `ChatStreamController.java:121` 都是
+   `.subscribeOn(Schedulers.boundedElastic())`，工具跑在别的线程上 ⇒ ThreadLocal 是空的。
+   ⇒ 需要 `ThreadLocalAccessor` + `Hooks.enableAutomaticContextPropagation()`
+   （customer_work 的 `TenantConfig.java:35-42`），否则「入口写了、工具里读不到」。
+   ⚠️ **读不到时绝不能兜底成 null** —— 过滤条件消失 = 越权。
+2. **表白名单**（各表 user_id 情况实测）：
+
+   ```
+   cs_user ✅   cs_session ✅   cs_message ✅   cs_order ✅   cs_refund ✅   cs_audit_log ✅
+   cs_knowledge ❌ 无 user_id → 必须忽略
+   cs_knowledge_vector ❌ 无 user_id → 必须忽略
+   ```
+   知识库是全局的；不分白名单就给它补 `where user_id = ?`，RAG 召回会**一条都查不到**。
+3. **双真相规则**：显式参数与 ThreadLocal 同时存在时，**以显式参数为准**，
+   杜绝「方法签名说 A、拦截器补 B」的鬼故事。
 
 ---
 
@@ -436,6 +478,11 @@ Spring 不再自动选（4.3 之后只有「恰好一个构造器」才自动注
 | C1 | 工具调用留痕 | 工具调用记录 userId + 参数 + 结果摘要（脱敏后） | 库里有留痕；日志里能按 userId 追 | P1 |
 | C2 | 越权指标 | 统计「不是自己的会话/订单」被拒次数 | 指标可查询 | P2 |
 | C3 | 工具入参校验 | 订单号格式校验 + 长度上限（防注入/防枚举） | 单测 | P1 |
+| C4 | **当前身份上下文** | `CurrentUserContext`（ThreadLocal）：入口写入、`finally` 清理、作用域式 `callWith`（照 customer_work `TenantContext`） | 单测：作用域内可读、退出后为空 | P1 |
+| C5 | **跨线程还原** | `CurrentUserContextAccessor implements ThreadLocalAccessor` + `Hooks.enableAutomaticContextPropagation()` | 真机：工具线程里能读到当前用户（否则工具返回「无法确认当前用户身份」） | P1 |
+| C6 | **DAO 层自动过滤** | `UserScopeLineHandler implements TenantLineHandler`（列名 `user_id`），业务 SQL 不写过滤条件 | 单测：不带 where 的查询也只返回该用户的数据 | P1 |
+| C7 | **表白名单** | `cs_knowledge` / `cs_knowledge_vector` 进忽略名单（无 user_id，是全局的） | 真机：RAG 召回不被过滤条件查空 | P0（与 C6 同批） |
+| C8 | **双真相规则** | 显式参数优先于 ThreadLocal；两者冲突时以显式参数为准 | 单测：显式传 B、上下文是 A ⇒ 结果按 B | P0（与 C6 同批） |
 
 ### 阶段 D —— RAG（地基已就绪）
 
@@ -462,7 +509,12 @@ Spring 不再自动选（4.3 之后只有「恰好一个构造器」才自动注
    请求体里的 userId 一律忽略（防止前端被改包）。
 3. **工具不返回「无权访问」** —— 只说「订单不存在」，避免把「存在但不属于你」变成枚举 oracle。
 4. **多租户不在本轮范围** —— 但 `IdentityContext` 要留 tenantId 位置。
-5. **当前工作区有未提交改动**（10 改 + 2 增，含站 10 换库与配置命名空间修复），阶段 A 开工前先提交一次，避免后面混在一起。
+5. **ThreadLocal 的两个必答题**（阶段 C）：**跨线程还原**（Agent 调用在 `boundedElastic` 上跑，
+   ThreadLocal 会空）与**表白名单**（`cs_knowledge` / `cs_knowledge_vector` 没有 user_id，
+   被误过滤会让 RAG 一条都查不到）。详见 §3.4。
+6. **上下文读不到时必须拒绝，不能兜底成 null** —— 过滤条件消失 = 越权（与「工具拿不到身份就
+   fail-closed」是同一条纪律）。
+7. **阶段 A 已提交**（`bec81fe`）；工作区干净，可以按阶段推进。
 
 ---
 
