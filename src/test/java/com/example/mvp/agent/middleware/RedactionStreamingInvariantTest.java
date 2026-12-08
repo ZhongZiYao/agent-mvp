@@ -115,6 +115,41 @@ class RedactionStreamingInvariantTest {
     }
 
     @Test
+    @DisplayName("站16-10：★ 切分不变性 —— 同一段里两个手机号 + 贴在首尾边界，仍然逐字节一致")
+    void multiplePhonesAndBoundaryPositionsStayInvariant() {
+        // 两个手机号：一个在开头（紧贴边界）、一个在结尾；中间还有一段长文本
+        String text = "13800138000 是您的手机号，订单 SO202611250001 已发货，"
+                + "中间这段是为了把第二个手机号推到远离开头的地方，"
+                + "另一个号码 13900139000 备用。";
+
+        String expected = RedactionMiddleware.mask(text);
+        assertTrue(expected.contains("138****8000"), "第一个手机号应被脱敏: " + expected);
+        assertTrue(expected.contains("139****9000"), "第二个手机号应被脱敏: " + expected);
+        assertFalse(expected.contains("13800138000"), "不得残留原号码: " + expected);
+        assertFalse(expected.contains("13900139000"), "不得残留原号码: " + expected);
+
+        // 穷举切一刀（含两个手机号各自被劈成两半的切点）
+        for (int cut = 0; cut <= text.length(); cut++) {
+            List<String> chunks = List.of(text.substring(0, cut), text.substring(cut));
+            assertEquals(expected, stream(chunks),
+                    "在第 " + cut + " 个字符处切开，两个手机号的输出就变了");
+        }
+
+        // 随机多块
+        Random random = new Random(20261217L);
+        for (int trial = 0; trial < 100; trial++) {
+            List<String> chunks = new ArrayList<>();
+            int pos = 0;
+            while (pos < text.length()) {
+                int size = 1 + random.nextInt(9);
+                chunks.add(text.substring(pos, Math.min(text.length(), pos + size)));
+                pos += size;
+            }
+            assertEquals(expected, stream(chunks), "第 " + trial + " 组随机切分下输出不一致");
+        }
+    }
+
+    @Test
     @DisplayName("站16-09：打字机效果回来了 —— 正文不是最后一次性放出")
     void textIsReleasedIncrementally() {
         RedactionMiddleware middleware = new RedactionMiddleware();
