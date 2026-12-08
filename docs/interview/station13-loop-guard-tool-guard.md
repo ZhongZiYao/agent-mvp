@@ -86,6 +86,11 @@ EVT[2] ToolCallStartEvent   EVT[3] ToolCallEndEvent      ← 没有 Delta
 
 ### 2.5 事实 E：模型回复里**同时有正文和工具调用**时，那段正文**不流给用户**
 
+> ⚠️ **站 16 已修正本条**：它**不是框架的固有行为**，而是**我们自己挂的
+> `FinalAnswerFilterMiddleware` 造成的**（它缓冲推理阶段的文本块，整轮结束才放）。
+> 站 16 把它摘掉（默认关）后，那段正文**会**流给用户 —— 而这正是我们要的「逐字可见」。
+> 详见 `station16-streaming-ux-and-sse-identity.md` §2.1。
+
 【实测】`GuardIntegrationTest`（站 13-31）：第一轮模型返回
 `[TextBlock("好的，我帮您查一下。"), ToolUseBlock(query_order_status)]`，
 实测结果是：

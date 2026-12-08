@@ -137,9 +137,29 @@ class MiddlewareOrderContractTest {
     }
 
     @Test
-    @DisplayName("站3-10：框架自带件 order=1，稳定落在自建治理件（120~150）之内")
-    void frameworkProvidedMiddlewareStaysInnermost() {
+    @DisplayName("站16-01：框架自带件默认【不挂】——它会把 delta 缓冲到整轮结束（吃掉打字机效果）")
+    void frameworkProvidedMiddlewareIsOffByDefault() {
         AgentProperties properties = MvpTestFixtures.props();
+        MvpGovernanceAssembler governance = MvpTestFixtures.governance(properties);
+        MvpAgentFactory factory = new MvpAgentFactory(new MvpTestFixtures.CapturingModel(),
+                properties, governance, new InMemoryAgentStateStore());
+
+        ReActAgent agent = factory.create("u1", "u1-s");
+        List<MiddlewareBase> effective = agent.getMiddlewares();
+
+        assertTrue(positionOf(effective,
+                        io.agentscope.core.middleware.FinalAnswerFilterMiddleware.class) < 0,
+                "★ 默认不应挂 FinalAnswerFilterMiddleware（实测：它会让 3 个 delta 同时到达），实际链: " + effective);
+    }
+
+    @Test
+    @DisplayName("站16-02：显式打开时，它仍然落在自建治理件之内（order=1）")
+    void frameworkProvidedMiddlewareStaysInnermostWhenEnabled() {
+        AgentProperties base = MvpTestFixtures.props();
+        AgentProperties properties = new AgentProperties(
+                base.maxIters(), base.maxRetries(), base.modelMaxAttempts(), base.modelTimeoutSeconds(),
+                base.modelInitialBackoffMillis(), base.modelBackoffMultiplier(), base.useModelExecutionConfig(),
+                base.conflictPolicy(), base.permissionMode(), base.deniedTools(), Boolean.TRUE);
         MvpGovernanceAssembler governance = MvpTestFixtures.governance(properties);
         MvpAgentFactory factory = new MvpAgentFactory(new MvpTestFixtures.CapturingModel(),
                 properties, governance, new InMemoryAgentStateStore());
@@ -151,7 +171,7 @@ class MiddlewareOrderContractTest {
                 io.agentscope.core.middleware.FinalAnswerFilterMiddleware.class);
         int guardPos = positionOf(effective, InputGuardMiddleware.class);
 
-        assertTrue(finalAnswerPos >= 0, "框架自带件应装上，实际链: " + effective);
+        assertTrue(finalAnswerPos >= 0, "显式打开后框架自带件应装上，实际链: " + effective);
         assertTrue(finalAnswerPos > guardPos,
                 "FinalAnswerFilterMiddleware 的 order 是框架默认值 1，比治理件小 ⇒ 必须更靠内，"
                         + "实际: 框架件@" + finalAnswerPos + " 治理件@" + guardPos);
