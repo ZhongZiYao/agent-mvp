@@ -165,10 +165,12 @@ export const useChatStore = defineStore('chat', () => {
           const target = findById(placeholder.id)
           if (target) {
             target.status = 'done'
-            // ⚠️ 用流里累积的内容，不覆盖 —— done 帧的 reply 是完整答复，
-            //    但 delta 拼出来的内容才是用户实际看到的。
-            //    只有在气泡还空时（模型没吐 delta）才用 reply 兜底。
-            if (!target.content) {
+            // ★ 站 14：done 帧带的是【权威终稿】—— 治理链（脱敏 + 金额接地修正）改写后的正文。
+            //   delta 是逐片吐出的，模型抄错金额时来不及在流里修（站 17 实测过：
+            //   工具返回 299.00，模型写成 0.00），而终稿里已经按工具真值修正 ⇒ 以终稿为准。
+            //   这样「用户最终看到的 == 落库的 == 审计记录的」是同一份字符串。
+            //   没拿到终稿（reply 为空）时保留已收到的内容 —— 用户已经看到了它。
+            if (event.reply) {
               target.content = event.reply
             }
           }
