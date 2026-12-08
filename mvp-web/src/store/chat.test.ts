@@ -96,6 +96,38 @@ describe('chat store（流式一条路）', () => {
     expect(chat.messages[1].status).toBe('done')
   })
 
+  it('★ 站 14：done 帧的权威终稿覆盖气泡（模型抄错的金额在终稿里已修正）', async () => {
+    // 【实测，站 17】工具返回 299.00，模型在流里写成 0.00。
+    // 流式来不及修（delta 已出网），但 done 帧带的是治理链改写后的终稿 ⇒ 以终稿为准。
+    chatStream.mockReturnValue(
+      streamOf(
+        { type: 'delta', text: '- SO202611250003：已完成，' },
+        { type: 'delta', text: '0.00 元，显示器支架' },
+        { type: 'done', sessionId: 's-1', reply: '- SO202611250003：已完成，299.00 元，显示器支架' },
+      ),
+    )
+    const chat = useChatStore()
+
+    await chat.send('我的订单有哪些')
+
+    expect(chat.messages[1].content).toBe('- SO202611250003：已完成，299.00 元，显示器支架')
+    expect(chat.messages[1].content).not.toContain('0.00 元')
+  })
+
+  it('★ 站 14：done 帧没带终稿时，保留流里已收到的内容（不闪回空白）', async () => {
+    chatStream.mockReturnValue(
+      streamOf(
+        { type: 'delta', text: '已收到的半截' },
+        { type: 'done', sessionId: 's-1', reply: '' },
+      ),
+    )
+    const chat = useChatStore()
+
+    await chat.send('查询')
+
+    expect(chat.messages[1].content).toBe('已收到的半截')
+  })
+
   it('★ 流式过程中 sending 保持 true（streaming 状态也要算「在飞」）', async () => {
     // 造一个「吐一帧就停住」的流，用它检查中间态
     const { stream, release } = gatedStream({ type: 'done', sessionId: 's-1', reply: '正在打字' })

@@ -1,6 +1,7 @@
 package com.example.mvp.agent;
 
 import com.example.mvp.agent.middleware.AuditTrailMiddleware;
+import com.example.mvp.agent.middleware.FactGroundingMiddleware;
 import com.example.mvp.agent.middleware.InputGuardMiddleware;
 import com.example.mvp.agent.middleware.LoopGuardMiddleware;
 import com.example.mvp.agent.middleware.RedactionMiddleware;
@@ -215,6 +216,38 @@ class MiddlewareOrderContractTest {
         assertTrue(loopGuardPos > redactionPos,
                 "循环守卫必须在脱敏【之内】（说明要补进文本块、赶在块结束之前），实际: 守卫@" + loopGuardPos
                         + " 脱敏@" + redactionPos);
+    }
+
+    @Test
+    @DisplayName("站14-22：站 14 的相对次序 —— 接地校验比脱敏更内、比输入拦截更外")
+    void station14OrderingHolds() {
+        assertTrue(MvpMiddlewareOrders.FACT_GROUNDING < MvpMiddlewareOrders.REDACTION,
+                "接地校验必须比脱敏更内 —— 出站时它先改金额、脱敏后掩，两件事作用在同一段文本上");
+        assertTrue(MvpMiddlewareOrders.FACT_GROUNDING > MvpMiddlewareOrders.GUARD,
+                "接地校验必须比输入拦截更外 —— 它管的是【模型写的数字】，输入拦截管的是【用户原话】");
+    }
+
+    @Test
+    @DisplayName("站14-23：真实装配出来的生效链里，接地校验已挂上且位置符合契约")
+    void factGroundingIsMountedInTheRightPlace() {
+        AgentProperties properties = MvpTestFixtures.props();
+        MvpGovernanceAssembler governance = MvpTestFixtures.governance(properties);
+        MvpAgentFactory factory = new MvpAgentFactory(new MvpTestFixtures.CapturingModel(),
+                properties, governance, new InMemoryAgentStateStore());
+
+        ReActAgent agent = factory.create("u1", "u1-s");
+        List<MiddlewareBase> effective = agent.getMiddlewares();
+
+        int groundingPos = positionOf(effective, FactGroundingMiddleware.class);
+        int redactionPos = positionOf(effective, RedactionMiddleware.class);
+        int guardPos = positionOf(effective, InputGuardMiddleware.class);
+
+        assertTrue(groundingPos >= 0, "接地校验必须装上（否则模型抄错的金额直接出网），实际链: " + effective);
+        assertTrue(groundingPos > redactionPos,
+                "接地校验必须在脱敏【之内】（列表里更靠后 = 更内），实际: 接地@" + groundingPos
+                        + " 脱敏@" + redactionPos);
+        assertTrue(groundingPos < guardPos,
+                "接地校验必须在输入拦截【之外】，实际: 接地@" + groundingPos + " 拦截@" + guardPos);
     }
 
     /** 某个类型的中间件在生效链里的位置；找不到返回 -1。 */

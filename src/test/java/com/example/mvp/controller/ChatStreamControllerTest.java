@@ -4,6 +4,7 @@ import com.example.mvp.agent.MvpAgentFactory;
 import com.example.mvp.agent.MvpTestFixtures;
 import com.example.mvp.agent.state.InMemoryAgentStateStore;
 import com.example.mvp.agent.stream.OutboundFilter;
+import com.example.mvp.service.audit.LoggingAuditSink;
 
 import com.example.mvp.controller.ChatStreamController;
 import com.example.mvp.controller.SseFrame;
@@ -131,7 +132,7 @@ class ChatStreamControllerTest {
     @DisplayName("站7-04：SSE 端点返回 SseEmitter（不是 Flux）—— MVC 的形态")
     void endpointReturnsSseEmitter() {
         ChatStreamController controller = new ChatStreamController(
-                factory(new DripModel("您好")), chatSessionService());
+                factory(new DripModel("您好")), chatSessionService(), new LoggingAuditSink());
 
         Object result = controller.stream(
                 new ChatStreamController.ChatRequest("s-1", "你好"),
@@ -224,7 +225,8 @@ class ChatStreamControllerTest {
     @DisplayName("站7-07：会话号缺省时新建一个，不写死常量")
     void sessionIdIsGeneratedWhenAbsent() {
         MvpAgentFactory factory = factory(new DripModel("答复"));
-        ChatStreamController controller = new ChatStreamController(factory, chatSessionService());
+        ChatStreamController controller = new ChatStreamController(factory, chatSessionService(),
+                new LoggingAuditSink());
 
         // 端点方法本身不抛异常，且返回的 emitter 非空 —— 证明「缺省会话号」这条路是通的。
         SseEmitter emitter = controller.stream(
@@ -260,5 +262,12 @@ class ChatStreamControllerTest {
         // 没有消息时也要有一句
         assertTrue(ChatStreamController.userFacingMessage(new RuntimeException()).contains("稍后重试"));
         assertTrue(ChatStreamController.userFacingMessage(null).contains("稍后重试"));
+
+        // ★ 站 14：框架的重试耗尽异常 —— getMessage() 只有「Retries exhausted: 4/4」，
+        //   消息里没有 HTTP/JSON/异常类名，但用户一样看不懂 ⇒ 也要收敛。
+        RuntimeException retries = new RuntimeException("Retries exhausted: 4/4");
+        String retryMessage = ChatStreamController.userFacingMessage(retries);
+        assertFalse(retryMessage.contains("Retries"), "不得把框架内部的重试细节甩给用户，实际: " + retryMessage);
+        assertTrue(retryMessage.contains("稍后重试"));
     }
 }
