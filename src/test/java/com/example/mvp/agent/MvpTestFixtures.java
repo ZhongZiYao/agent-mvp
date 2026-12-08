@@ -1,6 +1,7 @@
 package com.example.mvp.agent;
 
 import com.example.mvp.config.AgentProperties;
+import com.example.mvp.config.GuardProperties;
 import io.agentscope.core.message.Msg;
 import io.agentscope.core.message.TextBlock;
 import io.agentscope.core.model.ChatResponse;
@@ -60,7 +61,24 @@ final class MvpTestFixtures {
 
     /** 治理装配器（无可插拔中间件）。 */
     static MvpGovernanceAssembler governance(AgentProperties properties) {
-        return new MvpGovernanceAssembler(properties, null);
+        return governance(properties, GuardProperties.defaults());
+    }
+
+    /** 治理装配器（可指定护栏参数）。 */
+    static MvpGovernanceAssembler governance(AgentProperties properties, GuardProperties guardProperties) {
+        return new MvpGovernanceAssembler(properties, guardProperties, null);
+    }
+
+    /**
+     * 护栏参数：循环守卫<b>开启</b>、阈值 3、轮次用尽时<b>给用户看</b>一段说明。
+     *
+     * <p>默认的 {@link GuardProperties#defaults()} 里说明是<b>空串</b> ——
+     * 单测不该被一段系统提示污染断言。要验「说明真的会补到用户看的那条路上」时用本方法。</p>
+     */
+    static GuardProperties guardPropsWithNotice(String exhaustedNotice) {
+        return new GuardProperties(
+                new GuardProperties.Loop(Boolean.TRUE, Integer.valueOf(3), exhaustedNotice),
+                GuardProperties.defaultTool());
     }
 
     /**

@@ -124,6 +124,32 @@ mvp:
   scope:
     user-filter-enabled: ${MVP_SCOPE_USER_FILTER_ENABLED:true}
 
+  # ── 站 13：治理护栏（循环守卫 + 工具护栏）─────────────────────
+  # ⚠️ 循环守卫【只告警不拦截】：中间件改不了写回 AgentState 的内容，
+  #    真正能影响模型的是 onReasoning 里的瞬态注入，而那条路取决于模型听不听劝，
+  #    无法在单测里验证 ⇒ 这里如实只做「检测 + 告警 + 去向说明」。
+  guard:
+    loop:
+      enabled: ${MVP_GUARD_LOOP_ENABLED:true}
+      # 同一「工具名 + 参数」连续出现几次算循环（低于 2 按 3 处理）
+      repeated-threshold: ${MVP_GUARD_LOOP_REPEATED_THRESHOLD:3}
+      # 轮次用尽时给用户看的说明；留空 = 只记日志，不往答复里塞话
+      exhausted-notice: "${MVP_GUARD_LOOP_EXHAUSTED_NOTICE:（系统提示：本次处理已达到轮次上限，上面的答复可能不完整。可以换个说法再问一次，或联系人工客服。）}"
+    tool:
+      enabled: ${MVP_GUARD_TOOL_ENABLED:true}
+      # 公共参数注入：参数名 → 值。⚠️ 注入的参数名必须在目标工具的 schema 里，
+      #    否则框架的参数校验会直接拦下这次调用（工具根本不会执行）。
+      inject-params: {}
+      # 数值上限钳制：参数名 → 上限
+      numeric-caps: {}
+      # 破坏性入参拦截：命中任一正则的字符串入参会被改写成 [BLOCKED_BY_TOOL_GUARD]
+      # ⚠️ 配成 [] 表示「一条规则都不启用」；不配（null）则用代码里的内置默认表。
+      destructive-patterns:
+        - "\\b(drop\\s+table|delete\\s+from|truncate\\s+table)\\b"
+        - "\\b(union\\s+select|insert\\s+into|update\\s+\\w+\\s+set)\\b"
+        - "\\brm\\s+-rf\\b"
+        - "\\b(mkfs|format\\s+/dev|shutdown\\s+-r|reboot)\\b"
+
   # ── 站 11 阶段 B6：记忆与上下文压缩 ─────────────────────────
   # ⚠️ 压缩【默认关闭】：它要调一次模型做摘要（花钱 + 延迟），
   #    短对话完全不需要。真有长对话时再打开。
