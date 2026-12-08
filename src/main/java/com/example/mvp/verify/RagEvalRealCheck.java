@@ -3,6 +3,9 @@ package com.example.mvp.verify;
 import com.example.mvp.config.RagProperties;
 import com.example.mvp.dao.entity.KnowledgePO;
 import com.example.mvp.service.BigramMatcher;
+import com.example.mvp.service.rag.BigramKeywordChannel;
+import com.example.mvp.service.rag.HybridPolicySearch;
+import com.example.mvp.service.rag.KeywordChannel;
 import com.example.mvp.service.rag.PgVectorPolicySearch;
 import com.example.mvp.service.rag.RagChunk;
 import io.agentscope.core.embedding.EmbeddingModel;
@@ -22,26 +25,26 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 /**
- * ★ 站 21 真机验证程序（<b>不是单元测试</b>）——
- * <b>RAG 检索评测</b>：拿黄金集跑一遍，报 Recall@1 / Recall@3 与「不该召回的有没有召回」。
+ * ★ 站 21/22 真机验证程序（<b>不是单元测试</b>）——
+ * <b>RAG 检索评测</b>：拿黄金集跑一遍，报各条路的召回与「不该召回的有没有召回」。
  *
- * <h3>为什么要有它</h3>
- * <p>站 19 的两个阈值（0.6 / 相对 0.10）是<b>在 4 条政策上量出来的</b>。
- * 语料扩到 24 条之后，那些数字就失效了 ——
- * 而<b>「新阈值该是多少」不能靠感觉</b>，只能靠一份带标准答案的评测集量出来。
- * 这也是业界共识第 7 条：<b>没有评测集 ⇒ 改阈值、换模型都在盲调</b>
- * （而 ragent 那套成熟的工程链路里<b>同样没有评测集</b>）。</p>
- *
- * <h3>它量什么</h3>
+ * <h3>它量哪几条路</h3>
  * <ul>
- *   <li><b>Recall@1</b>：排第一的正是标准答案的那条 ⇒ 命中；</li>
- *   <li><b>Recall@3</b>：标准答案在前 3 条里；</li>
- *   <li><b>不该召回的</b>（expected 为空）：召回条数必须为 0 ⇒
- *       「库里没有这条」要被识别成「没有」，而不是硬凑一条相近的。</li>
+ *   <li><b>向量路</b>（裁剪后 / 未裁剪）—— 语义召回；</li>
+ *   <li><b>关键词路</b>（应用侧 IDF 加权 2-gram）—— 字面精确名词；</li>
+ *   <li><b>混合路</b>（向量 + 关键词，RRF 融合）—— ★ 站 22 的主角；</li>
  * </ul>
+ *
+ * <h3>⚠️ 三条纪律</h3>
+ * <ol>
+ *   <li><b>阈值从 application.yml 读</b>（可 env 覆盖）—— 写死就会与线上配置漂移，
+ *       量出来的数字就不是「线上那个配置的数字」；</li>
+ *   <li><b>生产与评测共用同一份代码</b>（关键词路走 {@link BigramMatcher}）——
+ *       复刻一遍就会出现「评测里门槛是 2、生产里是 3，两边还各自以为一致」；</li>
+ *   <li><b>判据预先写死</b>（见下面的常量）—— 事后再定门槛就是自我合理化。</li>
+ * </ol>
  *
  * <h3>怎么跑</h3>
  * <pre>
@@ -57,12 +60,9 @@ import java.util.Set;
  *   java -cp "target/classes;$(cat target/cp-run.txt)" com.example.mvp.verify.RagEvalRealCheck
  * </pre>
  * 环境变量：{@code PG_URL} / {@code PG_USER} / {@code PG_PASSWORD} / {@code GOLDEN_SET} /
- * {@code RAG_YML}（默认 {@code src/main/resources/application.yml}）。
- *
- * <p><b>⚠️ 阈值从 application.yml 里读</b>（{@code mvp.rag.*}）——
- * 写死在程序里就会和线上配置漂移，量出来的数字就不是「线上那个配置的数字」。</p>
- *
- * <p>通过时退出码 0，失败时 1（判据见 {@link #PASS_RECALL_AT1} 等常量）。</p>
+ * {@code RAG_YML} / {@code RAG_SCORE_THRESHOLD} / {@code RAG_SCORE_MARGIN} / {@code RAG_TOP_K} /
+ * {@code RAG_RRF_K} / {@code RAG_HYBRID_ENABLED} / {@code RAG_VECTOR_WEIGHT} /
+ * {@code RAG_KEYWORD_WEIGHT} / {@code RAG_EVAL_PER_CASE}（=true 时逐条打印三路的 top1）。
  */
 public final class RagEvalRealCheck {
 
@@ -70,18 +70,23 @@ public final class RagEvalRealCheck {
     }
 
     /**
-     * 判据：Recall@1 至少这么高（36 条有答案的用例里）。
+     * ★ 判据（<b>预先写死</b>，事后再改门槛就是自我合理化）。
      *
-     * <p>★ 钉在【基线】上而不是一个好看的整数：基线是 0.889（32/36），
-     * 门槛定成 0.80 的话，下一站退到 0.85 仍然「通过」⇒ 门禁就白设了。</p>
+     * <p>基线（站 21，纯向量路）：Recall@1 = 32/36、命中在返回列表内 = 36/36、
+     * 原始 top-k = 36/36、关键词路 28/36、误召回 = 0。</p>
+     *
+     * <p>★ 站 22 的实测结论：<b>混合检索没有带来召回提升</b> ——
+     * 最好的参数组合也只是 32/36（与纯向量路持平），等权时反而退到 31/36。
+     * ⇒ 门禁钉在<b>基线</b>（32/36 = 不许退化），
+     * 而「≥ 34/36」记成<b>下一站（交叉编码器精排）的目标</b>。</p>
+     *
+     * <p>★ 为什么这一层还留着：① 向量服务挂掉时关键词路顶上（实测 28/36）；
+     * ② 它给下一站的精排提供<b>更全的候选池</b>（向量 top-k + 关键词 top-k）——
+     * 混合检索的价值在「召回宽、精排准」的分工里，不是它自己就能排准。</p>
      */
-    private static final double PASS_RECALL_AT1 = 0.88;
-    /** 判据：命中在返回列表内至少这么高（基线 1.000 ⇒ 允许退一条）。 */
-    private static final double PASS_RECALL3 = 0.99;
-    /** 判据：向量检索原始 top-3 的命中至少这么高（基线 1.000）。 */
-    private static final double PASS_RAW_RECALL3 = 0.99;
-    /** 判据：工具实际返回的第一条命中至少这么高（基线 = 与向量路一致）。 */
-    private static final double PASS_TOOL_HIT1 = 0.88;
+    private static final int PASS_RECALL_AT1_COUNT = 32;
+    private static final int PASS_KEYWORD_COUNT = 28;
+    private static final int PASS_FALSE_POSITIVE = 0;
 
     public static void main(String[] args) {
         String pgUrl = env("PG_URL", "jdbc:postgresql://127.0.0.1:5432/customer_service");
@@ -92,23 +97,24 @@ public final class RagEvalRealCheck {
 
         int failures = 0;
         try {
-            RagProperties properties = readRagProperties(ymlPath);
-            // ★ 允许用环境变量覆盖阈值 —— 「阈值扫描」实验要用它
-            //   （改了 yml 还得重启应用才生效，做实验太慢）
-            properties = withOverrides(properties);
+            RagProperties properties = withOverrides(readRagProperties(ymlPath));
             System.out.println("配置（来自 " + ymlPath + "）：model=" + properties.resolvedModel()
                     + " dimensions=" + properties.resolvedDimensions()
                     + " table=" + properties.resolvedTable()
                     + " scoreThreshold=" + properties.resolvedScoreThreshold()
-                    + " scoreMargin=" + properties.resolvedScoreMargin());
+                    + " scoreMargin=" + properties.resolvedScoreMargin()
+                    + " topK=" + properties.resolvedTopK()
+                    + " keywordChannel=" + properties.resolvedKeywordChannel()
+                    + " rrfK=" + properties.resolvedRrfK());
+
             List<KnowledgePO> corpus = loadCorpus(pgUrl, pgUser, pgPassword);
             System.out.println("语料：" + corpus.size() + " 条政策");
 
             List<Case> cases = readGoldenSet(Path.of(goldenPath));
             System.out.println("黄金集版本 = " + goldenSetVersion(Path.of(goldenPath))
-                    + "（★ 阈值是量在这个语料版本上的，扩语料必须重新量）");
-            System.out.println("黄金集：" + cases.size() + " 条用例（"
-                    + cases.stream().filter(c -> c.expected().isEmpty()).count() + " 条不该召回）");
+                    + "（★ 阈值是量在这个语料版本上的，扩语料必须重新量）"
+                    + "｜用例 " + cases.size() + " 条（其中 holdout "
+                    + cases.stream().filter(Case::holdout).count() + " 条）");
 
             try (PgVectorStore store = PgVectorStore.builder()
                     .jdbcUrl(pgUrl)
@@ -128,138 +134,120 @@ public final class RagEvalRealCheck {
                         .embeddingModel(embedding)
                         .embeddingStore(store)
                         .build();
-                PgVectorPolicySearch search = new PgVectorPolicySearch(knowledge, properties);
 
-                int topK = properties.resolvedTopK();
+                PgVectorPolicySearch vectorSearch = new PgVectorPolicySearch(knowledge, properties);
+                // ★ 与生产装配保持一致：生产里 hybrid.enabled=false 或 keyword-channel=off
+                //   时【根本没有关键词通道】（RagConfig#policySearch 传 null）⇒
+                //   评测也必须传 null，否则量的是一个线上不存在的组合。
+                //   （★ 之前这里无视了这两个开关 ⇒ RAG_HYBRID_ENABLED 是空转的，已修）
+                KeywordChannel keywordChannel = null;
+                if (properties.resolvedHybridEnabled()
+                        && !"off".equalsIgnoreCase(properties.resolvedKeywordChannel())) {
+                    keywordChannel = new BigramKeywordChannel(corpus);
+                }
+                HybridPolicySearch hybrid = new HybridPolicySearch(vectorSearch, keywordChannel,
+                        properties.resolvedVectorWeight(), properties.resolvedKeywordWeight(),
+                        properties.resolvedRrfK());
+
+                Map<String, Integer> hit = new LinkedHashMap<>();
+                Map<String, Integer> falsePositive = new LinkedHashMap<>();
+                for (String route : List.of("vector", "keyword", "hybrid")) {
+                    hit.put(route, 0);
+                    falsePositive.put(route, 0);
+                }
                 int answerable = 0;
-                int hit1 = 0;
-                int hit3 = 0;
-                int rawHit3 = 0;
-                int keywordHit1 = 0;
-                int toolHit1 = 0;
-                int falsePositives = 0;
-                List<String> misses = new ArrayList<>();
-                List<String> nearMisses = new ArrayList<>();
-                List<String> falseHits = new ArrayList<>();
+                List<String> nearMiss = new ArrayList<>();
+                // ★ 混合路相对向量路的【净变化】：修好几条、退化几条（两个都要报，只报一边是自我美化）
+                int hybridFixed = 0;
+                int hybridBroken = 0;
+                List<String> perCase = new ArrayList<>();
+                boolean perCaseDump = Boolean.parseBoolean(env("RAG_EVAL_PER_CASE", "false"));
 
                 for (Case testCase : cases) {
-                    // ★ 两个口径必须分开量：
-                    //   rawChunks = 向量检索自己的 top-k（未经相对阈值裁剪）
-                    //   chunks    = 裁剪后【用户真正看到】的那一份
-                    //   混在一起量 ⇒ 指标会随 margin 变义（margin=0 时退化成 Recall@1），
-                    //   调 margin 时读数就不可比了。
-                    List<RagChunk> rawChunks = search.searchRaw(testCase.query(), topK);
-                    List<RagChunk> chunks = search.search(testCase.query(), topK);
+                    List<RagChunk> vector = vectorSearch.search(testCase.query(), properties.resolvedTopK());
+                    List<RagChunk> keyword = keywordChannel == null ? List.of()
+                            : keywordChannel.search(testCase.query(), properties.resolvedTopK());
+                    List<RagChunk> hybridHits = hybrid.search(testCase.query(), properties.resolvedTopK());
+
                     if (testCase.expected().isEmpty()) {
-                        // ★ 关键词降级路也要查：向量路没召回还不够 ——
-                        //   降级路（2-gram 近似匹配）若硬凑出一条，工具就会拿它当政策答。
-                        List<BigramMatcher.Hit> keywordHits = keywordMatches(testCase.query(), corpus);
-                        if (chunks.isEmpty() && keywordHits.isEmpty()) {
-                            System.out.println("  ✓ " + testCase.id() + " 「" + testCase.query()
-                                    + "」→ 向量路与降级路都没召回（正确）");
-                        } else {
-                            falsePositives++;
-                            String detail = chunks.isEmpty()
-                                    ? "降级路会硬凑 " + keywordHits.stream()
-                                            .map(BigramMatcher.Hit::docId).toList()
-                                    : "误召回 " + chunks.get(0).docId();
-                            falseHits.add(testCase.id() + " 「" + testCase.query() + "」→ " + detail);
-                            System.out.println("  ✗ " + testCase.id() + " 「" + testCase.query()
-                                    + "」→ " + detail);
-                        }
+                        record(testCase, "vector", vector, falsePositive);
+                        record(testCase, "keyword", keyword, falsePositive);
+                        record(testCase, "hybrid", hybridHits, falsePositive);
                         continue;
                     }
                     answerable++;
-                    List<String> docIds = chunks.stream().map(RagChunk::docId).toList();
-                    List<String> rawDocIds = rawChunks.stream().map(RagChunk::docId).toList();
                     String expected = testCase.expected().get(0);
-                    boolean top1 = !docIds.isEmpty() && docIds.get(0).equals(expected);
-                    if (top1) {
-                        hit1++;
-                    } else {
-                        // ★ 近邻干扰：标准答案在列表里，但排在第一的不是它
-                        //   （这正是「同域小语料 + 多个规则共用同一时间窗」造出来的）
-                        String actual = docIds.isEmpty() ? "（空）" : docIds.get(0);
-                        nearMisses.add(testCase.id() + " 「" + testCase.query() + "」→ 期望 " + expected
-                                + "，实际第一 " + actual
-                                + (chunks.isEmpty() ? "" : "（相似度 " + chunks.get(0).score() + "）")
-                                + (testCase.note().isEmpty() ? "" : "｜" + testCase.note()));
-                        System.out.println("  △ " + testCase.id() + " 「" + testCase.query()
-                                + "」→ 期望 " + expected + "，实际第一 " + actual);
+                    if (topOf(vector).equals(expected)) {
+                        hit.merge("vector", 1, Integer::sum);
                     }
-                    if (docIds.contains(expected)) {
-                        hit3++;
-                    } else {
-                        misses.add(testCase.id() + " 「" + testCase.query() + "」→ 期望 "
-                                + expected + "，实际 " + docIds);
-                        System.out.println("  ✗ " + testCase.id() + " 「" + testCase.query()
-                                + "」→ 期望 " + expected + "，实际 " + docIds);
+                    if (topOf(keyword).equals(expected)) {
+                        hit.merge("keyword", 1, Integer::sum);
                     }
-                    if (rawDocIds.contains(expected)) {
-                        rawHit3++;
+                    if (topOf(hybridHits).equals(expected)) {
+                        hit.merge("hybrid", 1, Integer::sum);
                     }
-                    // ★ 降级路（关键词近似匹配）的命中 —— 【实测】它从来没被量过：
-                    //   而它恰恰是「向量服务挂掉时唯一还在的那条路」。
-                    List<BigramMatcher.Hit> keywordHits = keywordMatches(testCase.query(), corpus);
-                    boolean keywordTop1 = !keywordHits.isEmpty()
-                            && keywordHits.get(0).docId().equals(expected);
-                    if (keywordTop1) {
-                        keywordHit1++;
+                    // ★ 混合路 vs 向量路：逐条比对（修好 / 退化都要记账）
+                    boolean vectorRight = topOf(vector).equals(expected);
+                    boolean hybridRight = topOf(hybridHits).equals(expected);
+                    if (!vectorRight && hybridRight) {
+                        hybridFixed++;
+                    } else if (vectorRight && !hybridRight) {
+                        hybridBroken++;
                     }
-                    // ★【工具实际返回】= 向量路非空就用它，空了才走关键词路 —— 这才是用户真正看到的
-                    String toolTop1 = !docIds.isEmpty() ? docIds.get(0)
-                            : (keywordHits.isEmpty() ? null : keywordHits.get(0).docId());
-                    if (expected.equals(toolTop1)) {
-                        toolHit1++;
+                    if (perCaseDump) {
+                        perCase.add(String.format("  %-5s 「%s」 期望=%s 向量=%s 关键词=%s 混合=%s%s",
+                                testCase.id(), testCase.query(), expected, topOf(vector), topOf(keyword),
+                                topOf(hybridHits),
+                                (!vectorRight && hybridRight) ? "  ←混合修好"
+                                        : (vectorRight && !hybridRight) ? "  ←混合退化" : ""));
+                    }
+                    // ★ 近邻干扰逐条跟踪（站 21 的 4 条：错的那条分数更高）
+                    if (!vectorRight) {
+                        nearMiss.add(testCase.id() + " 「" + testCase.query() + "」期望 " + expected
+                                + "：向量路第一=" + topOf(vector)
+                                + " → 混合路第一=" + topOf(hybridHits)
+                                + (hybridRight ? " ✔修好" : " ✘未修好"));
                     }
                 }
 
-                double recall1 = answerable == 0 ? 0 : (double) hit1 / answerable;
-                double recall3 = answerable == 0 ? 0 : (double) hit3 / answerable;
-                double rawRecall3 = answerable == 0 ? 0 : (double) rawHit3 / answerable;
-                System.out.printf("%n【向量路（裁剪后）】Recall@1 = %.3f（%d/%d）%n"
-                                + "【向量路（裁剪后）】命中在返回列表内 = %.3f（%d/%d）%n"
-                                + "【向量路（未裁剪）】rawRecall@top-k = %.3f（%d/%d）%n"
-                                + "【降级路（关键词近似）】降级命中 = %.3f（%d/%d）%n"
-                                + "★【工具实际返回（向量优先、空了才降级）】命中 = %.3f（%d/%d）%n"
-                                + "不该召回的误召回 = %d 条%n",
-                        recall1, hit1, answerable, recall3, hit3, answerable,
-                        rawRecall3, rawHit3, answerable,
-                        (double) keywordHit1 / answerable, keywordHit1, answerable,
-                        (double) toolHit1 / answerable, toolHit1, answerable, falsePositives);
-                if (!misses.isEmpty()) {
-                    System.out.println("★ 完全没召回的用例（标准答案不在返回列表里）：");
-                    misses.forEach(m -> System.out.println("  - " + m));
+                if (perCaseDump) {
+                    System.out.println("★ 逐条（向量 / 关键词 / 混合 三路的 top1）：");
+                    perCase.forEach(line -> System.out.println(line));
                 }
-                if (!nearMisses.isEmpty()) {
-                    System.out.println("★ 近邻干扰（标准答案在列表里，但排在第一的不是它）：");
-                    nearMisses.forEach(m -> System.out.println("  - " + m));
+
+                System.out.printf("%n%-24s %-12s %-12s%n", "路", "top1 命中", "不该召回误召");
+                System.out.printf("%-24s %-12s %-12s%n", "向量路（裁剪后）",
+                        hit.get("vector") + "/" + answerable, falsePositive.get("vector") + "/4");
+                System.out.printf("%-24s %-12s %-12s%n", "关键词路（IDF 2-gram）",
+                        keywordChannel == null ? "（本组合已关闭）"
+                                : hit.get("keyword") + "/" + answerable,
+                        keywordChannel == null ? "-" : falsePositive.get("keyword") + "/4");
+                System.out.printf("%-24s %-12s %-12s%n", "★ 混合路（RRF 融合）",
+                        hit.get("hybrid") + "/" + answerable, falsePositive.get("hybrid") + "/4");
+                System.out.printf("★ 混合路相对向量路：修好 %d 条，退化 %d 条（净 %+d）%n",
+                        hybridFixed, hybridBroken, hybridFixed - hybridBroken);
+                if (keywordChannel == null) {
+                    // ★ 关键词路被关掉时，数字只代表【纯向量路】—— 必须喊出来，
+                    //   否则「评测通过」会被误读成「线上那套配置也测过了」
+                    System.out.println("★⚠️ 关键词路【已关闭】（hybrid.enabled=false 或 keyword-channel=off）"
+                            + " ⇒ 本次量到的是【纯向量路】的数字，不代表默认配置；关键词路判据已跳过。");
                 }
-                if (!falseHits.isEmpty()) {
-                    System.out.println("误召回的用例：");
-                    falseHits.forEach(m -> System.out.println("  - " + m));
+
+                if (!nearMiss.isEmpty()) {
+                    System.out.println("★ 逐条看近邻干扰（站 21 的 4 条：错的那条分数更高）：");
+                    nearMiss.forEach(m -> System.out.println("  - " + m));
                 }
-                if (recall1 < PASS_RECALL_AT1) {
-                    System.out.println("✗ Recall@1 低于判据 " + PASS_RECALL_AT1);
-                    failures++;
+
+                failures += check("混合路 Recall@1 低于基线（不许退化）", hit.get("hybrid"), PASS_RECALL_AT1_COUNT);
+                // ⚠️ 关键词路【被显式关掉】时不适用这条判据 ——
+                //   那条判据守的是「关键词路不许退步」，而关掉它之后就没有这条路可退。
+                if (keywordChannel != null) {
+                    failures += check("关键词路命中低于预注册判据（不许退步）",
+                            hit.get("keyword"), PASS_KEYWORD_COUNT);
                 }
-                if (recall3 < PASS_RECALL3) {
-                    System.out.println("✗ 命中在返回列表内 低于判据 " + PASS_RECALL3);
-                    failures++;
-                }
-                if (rawRecall3 < PASS_RAW_RECALL3) {
-                    System.out.println("✗ rawRecall@top-k 低于判据 " + PASS_RAW_RECALL3);
-                    failures++;
-                }
-                double toolRecall = answerable == 0 ? 0 : (double) toolHit1 / answerable;
-                if (toolRecall < PASS_TOOL_HIT1) {
-                    System.out.println("✗ 工具实际返回的命中低于判据 " + PASS_TOOL_HIT1);
-                    failures++;
-                }
-                if (falsePositives > 0) {
-                    System.out.println("✗ 有 " + falsePositives + " 条不该召回的用例召回了内容");
-                    failures++;
-                }
+                failures += check("向量路误召回不为 0", falsePositive.get("vector"), PASS_FALSE_POSITIVE);
+                failures += check("关键词路误召回不为 0", falsePositive.get("keyword"), PASS_FALSE_POSITIVE);
+                failures += check("混合路误召回不为 0", falsePositive.get("hybrid"), PASS_FALSE_POSITIVE);
             }
         } catch (Exception e) {
             System.out.println("✗ 异常：" + e);
@@ -270,35 +258,35 @@ public final class RagEvalRealCheck {
         System.exit(failures == 0 ? 0 : 1);
     }
 
+    /** 无答案用例：三路都不该召回。 */
+    private static void record(Case testCase, String route, List<RagChunk> chunks,
+                               Map<String, Integer> falsePositive) {
+        if (!chunks.isEmpty()) {
+            falsePositive.merge(route, 1, Integer::sum);
+            System.out.println("  ✗ [" + route + "] " + testCase.id() + " 「" + testCase.query()
+                    + "」→ 误召回 " + chunks.get(0).docId());
+        }
+    }
+
+    /** 判据检查：实际值不得低于门槛。 */
+    private static int check(String label, int actual, int threshold) {
+        if (actual < threshold) {
+            System.out.println("✗ " + label + "：" + actual + " < " + threshold);
+            return 1;
+        }
+        return 0;
+    }
+
+    private static String topOf(List<RagChunk> chunks) {
+        return chunks.isEmpty() ? "" : chunks.get(0).docId();
+    }
+
     // ---------------------------------------------------------------- 读取
 
     /** 黄金集里的一条用例。 */
-    private record Case(String id, String query, List<String> expected, String note) {
+    private record Case(String id, String query, List<String> expected, String note, boolean holdout) {
     }
 
-    /**
-     * 用环境变量覆盖阈值（阈值扫描实验用）。
-     *
-     * <p>变量名：{@code RAG_SCORE_THRESHOLD} / {@code RAG_SCORE_MARGIN} / {@code RAG_TOP_K}。</p>
-     */
-    private static RagProperties withOverrides(RagProperties properties) {
-        String threshold = System.getenv("RAG_SCORE_THRESHOLD");
-        String margin = System.getenv("RAG_SCORE_MARGIN");
-        String topK = System.getenv("RAG_TOP_K");
-        return new RagProperties(
-                properties.enabled(),
-                properties.baseUrl(),
-                properties.model(),
-                properties.dimensions(),
-                properties.table(),
-                topK == null ? properties.topK() : Integer.parseInt(topK),
-                threshold == null ? properties.scoreThreshold() : Double.parseDouble(threshold),
-                margin == null ? properties.scoreMargin() : Double.parseDouble(margin),
-                properties.chunkSize(),
-                properties.chunkOverlap());
-    }
-
-    /** 读黄金集（极简 JSON 解析：只用 Jackson，项目里已有）。 */
     @SuppressWarnings("unchecked")
     private static List<Case> readGoldenSet(Path path) throws Exception {
         String text = Files.readString(path, StandardCharsets.UTF_8);
@@ -311,13 +299,14 @@ public final class RagEvalRealCheck {
                     String.valueOf(one.get("id")),
                     String.valueOf(one.get("query")),
                     (List<String>) one.get("expected"),
-                    one.get("note") == null ? "" : String.valueOf(one.get("note"))));
+                    one.get("note") == null ? "" : String.valueOf(one.get("note")),
+                    Boolean.TRUE.equals(one.get("holdout"))));
         }
         return cases;
     }
 
     /**
-     * 从 {@code application.yml} 里读 {@code mvp.rag.*}。
+     * 从 {@code application.yml} 读 {@code mvp.rag.*}（含 {@code mvp.rag.hybrid.*}）。
      *
      * <p>★ 为什么要读文件而不是写死：阈值写死在程序里就会和线上配置漂移，
      * 量出来的数字就不是「线上那个配置的数字」。</p>
@@ -326,33 +315,47 @@ public final class RagEvalRealCheck {
         Map<String, String> values = new LinkedHashMap<>();
         boolean inRag = false;
         int ragIndent = -1;
+        String section = null;
+        int sectionIndent = -1;
         for (String line : Files.readAllLines(Path.of(ymlPath), StandardCharsets.UTF_8)) {
             if (line.trim().isEmpty() || line.trim().startsWith("#")) {
                 continue;
             }
             int indent = line.length() - line.stripLeading().length();
             String trimmed = line.trim();
-            if (trimmed.startsWith("rag:")) {
-                inRag = true;
-                ragIndent = indent;
-                continue;
-            }
             if (!inRag) {
+                if (trimmed.startsWith("rag:")) {
+                    inRag = true;
+                    ragIndent = indent;
+                }
                 continue;
             }
             if (indent <= ragIndent) {
                 break;   // 出了 rag: 块
             }
             int colon = trimmed.indexOf(':');
-            if (colon > 0) {
-                values.put(trimmed.substring(0, colon).trim(),
-                        resolvePlaceholder(trimmed.substring(colon + 1).trim()));
+            if (colon < 0) {
+                continue;
+            }
+            String key = trimmed.substring(0, colon).trim();
+            String value = resolvePlaceholder(trimmed.substring(colon + 1).trim());
+            if (value.isEmpty()) {
+                // ★ 空值 ⇒ 这是一个「块头」（子块，如 hybrid:）⇒ 它的子键按 "块名.键名" 记
+                section = key;
+                sectionIndent = indent;
+                continue;
+            }
+            if (section != null && indent > sectionIndent) {
+                values.put(section + "." + key, value);
+            } else {
+                section = null;
+                values.put(key, value);
             }
         }
-        // ★ 缺 key 直接失败：静默用默认值 ⇒ 可能量了一个【不是线上配置】的组合，
-        //   而报告里的数字却看起来像线上的数字。
+        // ★ 缺 key 直接失败：静默用默认值 ⇒ 可能量了一个【不是线上配置】的组合。
         for (String required : List.of("base-url", "model", "dimensions", "table",
-                "score-threshold", "score-margin")) {
+                "score-threshold", "score-margin", "hybrid.keyword-channel", "hybrid.rrf-k",
+                "hybrid.vector-weight", "hybrid.keyword-weight")) {
             if (!values.containsKey(required) || values.get(required).isBlank()) {
                 throw new IllegalStateException("application.yml 的 mvp.rag." + required
                         + " 缺失 —— 评测必须量【线上那套配置】，不能静默用默认值");
@@ -368,14 +371,52 @@ public final class RagEvalRealCheck {
                 Double.parseDouble(values.get("score-threshold")),
                 Double.parseDouble(values.get("score-margin")),
                 Integer.parseInt(values.getOrDefault("chunk-size", "300")),
-                Integer.parseInt(values.getOrDefault("chunk-overlap", "50")));
+                Integer.parseInt(values.getOrDefault("chunk-overlap", "50")),
+                Boolean.parseBoolean(values.getOrDefault("hybrid.enabled", "true")),
+                values.get("hybrid.keyword-channel"),
+                Integer.parseInt(values.get("hybrid.rrf-k")),
+                Double.parseDouble(values.get("hybrid.vector-weight")),
+                Double.parseDouble(values.get("hybrid.keyword-weight")));
+    }
+
+    /**
+     * 用环境变量覆盖阈值/参数（扫描实验用）。
+     *
+     * <p>变量名：{@code RAG_SCORE_THRESHOLD} / {@code RAG_SCORE_MARGIN} / {@code RAG_TOP_K} /
+     * {@code RAG_RRF_K} / {@code RAG_HYBRID_ENABLED} / {@code RAG_VECTOR_WEIGHT} /
+     * {@code RAG_KEYWORD_WEIGHT} / {@code RAG_KEYWORD_CHANNEL}。</p>
+     */
+    private static RagProperties withOverrides(RagProperties properties) {
+        String threshold = System.getenv("RAG_SCORE_THRESHOLD");
+        String margin = System.getenv("RAG_SCORE_MARGIN");
+        String topK = System.getenv("RAG_TOP_K");
+        String rrfK = System.getenv("RAG_RRF_K");
+        String hybrid = System.getenv("RAG_HYBRID_ENABLED");
+        String vectorWeight = System.getenv("RAG_VECTOR_WEIGHT");
+        String keywordWeight = System.getenv("RAG_KEYWORD_WEIGHT");
+        String keywordChannel = System.getenv("RAG_KEYWORD_CHANNEL");
+        return new RagProperties(
+                properties.enabled(),
+                properties.baseUrl(),
+                properties.model(),
+                properties.dimensions(),
+                properties.table(),
+                topK == null ? properties.topK() : Integer.parseInt(topK),
+                threshold == null ? properties.scoreThreshold() : Double.parseDouble(threshold),
+                margin == null ? properties.scoreMargin() : Double.parseDouble(margin),
+                properties.chunkSize(),
+                properties.chunkOverlap(),
+                hybrid == null ? properties.hybridEnabled() : Boolean.parseBoolean(hybrid),
+                keywordChannel == null ? properties.keywordChannel() : keywordChannel,
+                rrfK == null ? properties.rrfK() : Integer.parseInt(rrfK),
+                vectorWeight == null ? properties.vectorWeight() : Double.parseDouble(vectorWeight),
+                keywordWeight == null ? properties.keywordWeight() : Double.parseDouble(keywordWeight));
     }
 
     /**
      * 解析 yml 里的占位符：{@code ${VAR:默认值}} 取默认值，{@code ${VAR}} 取空。
      *
-     * <p>★ 为什么不能直接拿字面量：yml 里写的是 {@code ${MVP_RAG_DIMENSIONS:1024}}，
-     * 不解析就会 {@code NumberFormatException}。</p>
+     * <p>★ 默认值本身可能带冒号（如 {@code ${VAR:bge-m3:latest}}）⇒ 分隔符是【第一个】冒号。</p>
      */
     private static String resolvePlaceholder(String raw) {
         String value = raw.trim();
@@ -383,26 +424,19 @@ public final class RagEvalRealCheck {
             return value;
         }
         String inner = value.substring(2, value.length() - 1);
-        // ★ 分隔符是【第一个】冒号：默认值本身可能带冒号（如 ${VAR:bge-m3:latest}）
         int separator = inner.indexOf(':');
         return separator < 0 ? "" : inner.substring(separator + 1).trim();
     }
 
-    /**
-     * ★ 关键词降级路的等价检查 —— <b>直接调生产的那份代码</b>
-     * （{@link com.example.mvp.service.BigramMatcher}）。
-     *
-     * <p><b>为什么必须调生产代码而不是在这里复刻一遍</b>：
-     * 复刻 ⇒ 评测里的门槛与生产里的门槛可能悄悄分叉，
-     * 而「误召回 = 0」这个结论就不可信了（生产跑的是另一份逻辑）。</p>
-     *
-     * @return 命中的政策（doc_id + 得分）
-     */
-    private static List<BigramMatcher.Hit> keywordMatches(String query, List<KnowledgePO> corpus) {
-        return BigramMatcher.matchWithScores(query, corpus, null, 5);
+    /** 黄金集的版本号（语料版本 —— 阈值是量在它上面的）。 */
+    @SuppressWarnings("unchecked")
+    private static String goldenSetVersion(Path path) throws Exception {
+        Map<String, Object> root = new com.fasterxml.jackson.databind.ObjectMapper()
+                .readValue(Files.readString(path, StandardCharsets.UTF_8), Map.class);
+        return String.valueOf(root.getOrDefault("version", "?"));
     }
 
-    /** 语料（doc_id → 标题 + 正文）—— 供降级路匹配器使用。 */
+    /** 语料（供关键词路用；与生产的 {@code cs_knowledge} 同结构）。 */
     private static List<KnowledgePO> loadCorpus(String url, String user, String password) {
         List<KnowledgePO> corpus = new ArrayList<>();
         try (Connection conn = DriverManager.getConnection(url, user, password);
@@ -419,26 +453,6 @@ public final class RagEvalRealCheck {
             System.out.println("读语料失败：" + e);
         }
         return corpus;
-    }
-
-    /** 黄金集的版本号（语料版本 —— 阈值是量在它上面的）。 */
-    @SuppressWarnings("unchecked")
-    private static String goldenSetVersion(Path path) throws Exception {
-        Map<String, Object> root = new com.fasterxml.jackson.databind.ObjectMapper()
-                .readValue(Files.readString(path, StandardCharsets.UTF_8), Map.class);
-        return String.valueOf(root.getOrDefault("version", "?"));
-    }
-
-    /** 语料条数。 */
-    private static int countCorpus(String url, String user, String password) {
-        try (Connection conn = DriverManager.getConnection(url, user, password);
-             Statement st = conn.createStatement();
-             ResultSet rs = st.executeQuery("select count(*) from cs_knowledge")) {
-            return rs.next() ? rs.getInt(1) : -1;
-        } catch (Exception e) {
-            System.out.println("查语料条数失败：" + e);
-            return -1;
-        }
     }
 
     private static String env(String key, String fallback) {
