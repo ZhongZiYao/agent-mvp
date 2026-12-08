@@ -244,32 +244,37 @@ COMMENT ON COLUMN cs_knowledge.update_time IS '更新时间';
 CREATE INDEX IF NOT EXISTS idx_knowledge_category ON cs_knowledge (category);
 
 -- ── 知识库向量表（RAG 的检索侧）────────────────────────────────────────
--- ★ 结构照搬 ragent 的 t_knowledge_vector：业务元数据与向量同表，
---   向量列建 HNSW 索引、元数据建 GIN —— 「先按元数据过滤、再按向量排序」
---   这类带过滤的召回必须靠索引，否则会出现「召回悬崖」。
+-- ★ 站 19 更新：结构改为对齐【AgentScope 框架的 PgVectorStore】（不是 ragent 的表）。
+--   【实测，javap 核实】框架的 PgVectorStore 写这 6 列：
+--     id (VARCHAR(64) PK) / embedding (vector(N)) / doc_id / chunk_id / content / payload(JSONB)
+--   而框架的建表语句是 CREATE TABLE IF NOT EXISTS —— 表已存在时它【不会】改结构，
+--   所以本表的列名必须与它一致，否则第一次写入就报「column chunk_id does not exist」。
+--   （迁移见 postgres/migrations/V3__rag_vector_store.sql）
 --
--- ⚠️ 维度必须与 embedding 模型输出一致（这里按 1536 建，与 ragent 一致）。
---    维度对不上时 pgvector 会直接拒绝写入 —— 这是好事，比静默错配强。
+-- ⚠️ 维度必须与【本项目实际使用的 embedding 模型】一致：
+--   本站用本地 Ollama 的 bge-m3（【实测】1024 维）⇒ 这里建 1024。
+--   维度对不上时 pgvector 会直接拒绝写入 —— 这是好事，比静默错配强。
+--   （站 10 建的 1536 是 ragent 用百炼 text-embedding-v4 的选择，本站不跟。）
 CREATE TABLE IF NOT EXISTS cs_knowledge_vector (
     id              VARCHAR(64) PRIMARY KEY,
     doc_id          VARCHAR(64) NOT NULL,
-    collection_name VARCHAR(64) NOT NULL DEFAULT 'default',
+    chunk_id        VARCHAR(64) NOT NULL DEFAULT 'default',
     content         TEXT,
-    metadata        JSONB,
-    embedding       vector(1536),
+    payload         JSONB,
+    embedding       vector(1024),
     create_time     TIMESTAMP NOT NULL DEFAULT now()
 );
-COMMENT ON TABLE  cs_knowledge_vector                IS '知识库向量存储表';
-COMMENT ON COLUMN cs_knowledge_vector.id             IS '分块 ID';
+COMMENT ON TABLE  cs_knowledge_vector                IS '知识库向量存储表（AgentScope PgVectorStore 结构）';
+COMMENT ON COLUMN cs_knowledge_vector.id             IS '分块 ID（框架的主键，upsert 用它）';
 COMMENT ON COLUMN cs_knowledge_vector.doc_id         IS '所属知识文档 id（关联 cs_knowledge.doc_id）';
-COMMENT ON COLUMN cs_knowledge_vector.collection_name IS '知识库 Collection';
+COMMENT ON COLUMN cs_knowledge_vector.chunk_id       IS '分块序号（框架的 chunk_id 列）';
 COMMENT ON COLUMN cs_knowledge_vector.content        IS '分块文本内容';
-COMMENT ON COLUMN cs_knowledge_vector.metadata       IS '元数据';
-COMMENT ON COLUMN cs_knowledge_vector.embedding      IS '向量（1536 维）';
+COMMENT ON COLUMN cs_knowledge_vector.payload        IS '元数据（框架的 payload 列，JSONB）';
+COMMENT ON COLUMN cs_knowledge_vector.embedding      IS '向量（1024 维 = 本地 bge-m3）';
 COMMENT ON COLUMN cs_knowledge_vector.create_time    IS '创建时间';
-CREATE INDEX IF NOT EXISTS idx_kv_collection_name ON cs_knowledge_vector (collection_name);
-CREATE INDEX IF NOT EXISTS idx_kv_metadata       ON cs_knowledge_vector USING gin (metadata);
-CREATE INDEX IF NOT EXISTS idx_kv_embedding       ON cs_knowledge_vector USING hnsw (embedding vector_cosine_ops);
+CREATE INDEX IF NOT EXISTS idx_cs_knowledge_vector_doc_id  ON cs_knowledge_vector (doc_id);
+CREATE INDEX IF NOT EXISTS idx_cs_knowledge_vector_payload ON cs_knowledge_vector USING gin (payload);
+CREATE INDEX IF NOT EXISTS idx_cs_knowledge_vector_vector  ON cs_knowledge_vector USING hnsw (embedding vector_cosine_ops);
 
 -- ── 上下文压缩留痕（站 11 阶段 B6）────────────────────────────────────
 -- ★ 结构对齐 ragent 的 t_agent_context_compaction：
