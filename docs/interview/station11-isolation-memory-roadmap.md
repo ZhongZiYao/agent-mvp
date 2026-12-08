@@ -1,0 +1,443 @@
+# 站 11 —— 数据隔离 / 会话模型 / 记忆分层 / 上下文管理：调研与工程进展表
+
+> 采集日期：2026-12-08
+> **每条结论都带出处**：代码结论标【读码】（文件:行号），机器验证过的标【实测】。
+> 参照对象：**ragent**（会话与记忆的生产实现）、**customer_work**（多租户与工具权限的生产实现）、
+> **AgentScope Java 2.0.5 + harness 2.0.5**（框架提供的积木）。
+> 本文档只做**调研 + 排期**，不夹带代码实现。
+
+---
+
+## 〇、一页结论
+
+| # | 结论 | 性质 |
+|---|---|---|
+| 1 | **订单工具没有任何用户范围** —— `OrderService#queryByOrderNo` 只按 `order_no` 查，`OrderTools` 不带身份参数 ⇒ 任何登录用户都能查到全部订单 | 越权缺陷【读码】 |
+| 2 | **写路径没有归属校验** —— 前端传什么 `sessionId` 就写进什么会话 ⇒ A 往 B 的会话里写一条消息后，`ownsSession(A, B会话)` 变 true ⇒ A 能读到 B 的全部历史 | 越权缺陷【读码】 |
+| 3 | **会话模型基本不存在** —— `cs_session` 表建了没人写；会话号由前端自造 `web-xxxxxxxx`（不带用户前缀）；没有会话列表、没有标题、没有切换 | 能力缺失【读码】 |
+| 4 | **前端「新建会话」语义是错的** —— 现在只是换了个随机号；重复点会得到一串空窗口。ragent 的正确做法见 §2.1 | 实现偏差【读码】 |
+| 5 | **记忆只有一层** —— 框架 state store（Redis）+ `cs_message` 落库；**没有摘要、没有长期记忆、没有上下文压缩** | 能力缺失【读码】 |
+| 6 | **隔离级别：用户级必做，租户级暂不做但要预留** —— 框架已给 `IsolationScope{SESSION,USER,AGENT,GLOBAL}`，customer_work 是租户级三层隔离；agent-mvp 是「一个平台的客服」，现阶段按 **userId（终端消费者）** 隔离最贴合 | 决策【调研】 |
+
+> **优先级判断**：1 和 2 是**生产不能带出去的洞**（数据越权），其余是「达不到生产级」的功能缺口。
+> 进展表把 1、2 放在最前面（§六 阶段 A）。
+
+---
+
+## 一、现状审计（agent-mvp）
+
+### 1.1 订单数据范围 —— 越权
+
+```java
+// OrderService.java:67-69
+OrderPO order = orderMapper.selectOne(
+        new LambdaQueryWrapper<OrderPO>()
+                .eq(OrderPO::getOrderNo, orderNo.trim()));   // ← 只有订单号，没有 user_id
+```
+
+```java
+// OrderTools.java:57-61
+@Tool(name = "query_order_status", ...)
+public String queryOrderStatus(
+        @ToolParam(name = "orderId", ...) String orderId) {   // ← 工具签名里没有身份
+```
+
+后果【实测可复现路径】：种子数据 5 条订单的 `user_id` 全是 `'demo'`，
+登录用户 `alice`（`u-aa6c69f7cb3a4c0b`）照样能查到它们；
+换成另一个账号 `bob_probe` 也一样 —— **订单与提问者无关**。
+
+### 1.2 会话写入 —— 越权
+
+```java
+// ChatController.java:66-70
+String sessionId = resolveSessionId(request.sessionId(), userId);   // 前端传了就沿用
+try (ChatSessionService.Lease lease = chatSessionService.open(userId, sessionId)) {
+    chatSessionService.recordUser(sessionId, userId, request.message());  // 直接写
+```
+（`ChatStreamController.java:70/84/105` 同形）
+
+写的时候不校验这个会话是不是你的；而归属判定是「会话里有没有我的消息」：
+
+```java
+// ChatSessionService.java:94-100
+return store.findBySession(sessionId, null, 200).stream()
+        .anyMatch(m -> userId.equals(m.userId()));
+```
+
+⇒ **A 往 B 的会话写一条 → A 就「拥有」了 B 的会话 → 能读 B 的历史**。
+另外这个判定只看**最近 200 条**（`ORDER BY id DESC LIMIT 200`），长会话里若自己的消息都在更早处会误判「无权访问」。
+
+### 1.3 会话模型 —— 空表
+
+`postgres/init/01-schema.sql` 里 `cs_session` 表结构齐全（`session_id`/`user_id`/`title`/`channel`/`status`/`agent_name` + `idx_user_update` 复合索引），
+但**全仓 grep 不到任何写它的地方** —— 它是站 9 画靶子时留的，代码从没接上。
+
+### 1.4 记忆与上下文 —— 只有一层
+
+| 能力 | agent-mvp 现状 | 证据 |
+|---|---|---|
+| 短期记忆（会话状态） | 框架 `AgentStateStore`，`memory`（自建内存）/ `redis`（框架扩展件）两种实现 | `MvpStateStoreConfig.java:63-95` |
+| 状态槽位键 | `(userId, sessionId)` —— 框架按这个落槽 | `MvpGovernanceAssembler.contextFor` → `RuntimeContext.builder().userId().sessionId()` |
+| 会话消息 | 落 `cs_message`（带 `user_id` + `session_id`） | `postgres/init/01-schema.sql` + `MybatisChatMessageStore` |
+| 会话摘要（L1） | ❌ 无 | — |
+| 长期记忆（L2） | ❌ 无 | — |
+| 上下文压缩 | ❌ 无（agent-mvp 用的是 `ReActAgent`，不是 `HarnessAgent`） | `MvpAgentFactory.create()` 返回 `ReActAgent` |
+
+### 1.5 前端「新建会话」
+
+```ts
+// mvp-web/src/store/chat.ts:127-131
+function clear(): void {
+  messages.value = []
+  hint.value = ''
+  sessionId.value = newSessionId()      // ← 前端自造 web-xxxxxxxx
+}
+```
+```ts
+// mvp-web/src/store/chat.ts:163-165
+function newSessionId(): string {
+  return `web-${Math.random().toString(36).slice(2, 10)}`
+}
+```
+
+三个问题：
+1. **会话号不归服务端管** —— 前端随机生成，后端「传了就沿用」，且不带用户前缀（§〇-3）。
+2. **重复点会得到一串空窗口** —— 没有「当前是否已是空会话」的判断，也不落库（所以侧栏也看不到，但用户会以为每次都新建了）。
+3. **与后端的历史接口对不上** —— `api/session.ts:82-85` 有 `history(sessionId)`，但**前端没有任何地方调用它**；刷新页面会话号重新随机 ⇒ 历史回看这条路事实上是断的。
+
+---
+
+## 二、参照实现调研
+
+### 2.1 ragent 的会话模型：**不预创建空会话**（这正是你要的 DeepSeek 语义）
+
+```ts
+// ragent/frontend/src/stores/chatStore.ts:132-162
+createSession: async () => {
+  const state = get();
+  if (state.messages.length === 0 && !state.currentSessionId) {
+    // 已经是空的新对话窗口 ⇒ 什么都不做，只复位瞬态标志
+    set({ isCreatingNew: true, isLoading: false, thinkingStartAt: null, ... });
+    return "";
+  }
+  if (state.isStreaming) {
+    get().cancelGeneration();          // 先取消在飞的流
+  }
+  set({ currentSessionId: null, messages: [], isStreaming: false, isCreatingNew: true, ... });
+  return "";
+}
+```
+
+三条设计要点：
+- **空会话幂等**：已经在空窗口（`messages.length === 0 && !currentSessionId`）时再点 ⇒ **原地复用，不新建**。
+- **不落库空会话**：前端只把 `currentSessionId` 置 `null`；**会话由后端在第一条消息到达时才创建**：
+  ```java
+  // ragent/rag/.../RAGChatServiceImpl.java:52
+  String actualConversationId = StrUtil.isBlank(conversationId) ? IdUtil.getSnowflakeNextIdStr() : conversationId;
+  ```
+  ⇒ 侧栏永远不会出现一堆空会话（**空会话从不入库**）。
+- **会话列表来自后端**（不是本地拼的）：
+  ```ts
+  // ragent/frontend/src/stores/chatStore.ts:110-125
+  const data = await listSessions();     // GET /agent/v1/conversations
+  const sessions = data.map(item => ({ id: item.conversationId, title: item.title || "新对话", lastTime: item.lastTime }))
+                       .sort((a, b) => b.lastTime - a.lastTime);
+  ```
+  分组（DeepSeek 那种「今天/昨天/7 天内」）在前端做：
+  ```ts
+  // ragent/frontend/src/components/agent/AgentSidebar.tsx:46-66
+  const buckets = { 今天: [], 昨天: [], "7 天内": [], 更早: [] };
+  const dayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  label = t >= dayStart ? "今天" : t >= dayStart - 864e5 ? "昨天" : t >= dayStart - 7*864e5 ? "7 天内" : "更早";
+  ```
+- **标题由模型生成**（不是截断首条消息）：
+  ```java
+  // ragent/rag/.../ConversationTitleGenerator.java:53-71
+  public String generate(String question) {
+      int maxLen = memoryProperties.getTitleMaxLength();      // 默认 30
+      String prompt = promptTemplateLoader.render(CONVERSATION_TITLE_PROMPT_PATH, Map.of("title_max_chars", ..., "question", question));
+      ... ChatRequest ... temperature 0.7 / topP 0.3 / thinking(false)
+  }
+  ```
+- 相关接口（ragent 前端 `services/agentService.ts:25-43`）：
+  `GET /agent/v1/conversations`、`GET /agent/v1/conversations/{id}/messages`、
+  `PUT /agent/v1/conversations/{id}/title`、`DELETE /agent/v1/conversations/{id}`、
+  `POST /agent/v1/conversations/batch-delete`。
+  **注意：没有「创建会话」接口** —— 创建是发消息时的副作用。
+
+### 2.2 ragent 的会话表：唯一键带 user_id
+
+```sql
+-- ragent/resources/database/schema_pg.sql:32-43
+CREATE TABLE t_conversation (
+    id              VARCHAR(20) NOT NULL PRIMARY KEY,
+    conversation_id VARCHAR(20) NOT NULL,
+    user_id         VARCHAR(20) NOT NULL,
+    title           VARCHAR(128) NOT NULL,
+    last_time       TIMESTAMP,
+    ...
+    deleted         SMALLINT    DEFAULT 0,
+    CONSTRAINT uk_conversation_user UNIQUE (conversation_id, user_id)
+);
+CREATE INDEX idx_user_time ON t_conversation (user_id, last_time);
+```
+```java
+// ragent/rag/.../ConversationServiceImpl.java:59-69, 92-97
+conversationMapper.selectList(Wrappers.lambdaQuery(ConversationDO.class)
+        .eq(ConversationDO::getUserId, userId)          // ← 列表按 user_id 过滤
+        .eq(ConversationDO::getDeleted, 0)
+        .orderByDesc(ConversationDO::getLastTime));
+...
+conversationMapper.selectOne(Wrappers.lambdaQuery(ConversationDO.class)
+        .eq(ConversationDO::getConversationId, conversationId)
+        .eq(ConversationDO::getUserId, userId)          // ← 查重也带 user_id
+        .eq(ConversationDO::getDeleted, 0));
+```
+⇒ **即便 conversationId 撞了，跨用户也不会互相命中**。这就是 agent-mvp 缺的「会话归属」。
+
+### 2.3 ragent 的记忆分层：4 张表，各司其职
+
+| 层 | 表 | 键 | 存什么 | 出处 |
+|---|---|---|---|---|
+| **L0 短期状态** | `t_agent_state` | PK `(user_id, session_id, state_key)` | AgentScope 状态（JSONB payload） | `schema_pg.sql:489-498` |
+| **L0′ 消息** | `t_message` / `t_agent_message` | conversation_id + user_id | 消息正文 | `schema_pg.sql:67+` |
+| **L1 会话摘要** | `t_conversation_summary` | `(conversation_id, user_id)` | 摘要正文（**与消息表分离**） | `schema_pg.sql:54-66` |
+| **L1′ 压缩留痕** | `t_agent_context_compaction` | `(conversation_id, user_id)` + `generation` | 摘要、material_msg_count、压缩前后字符数 | `schema_pg.sql:500-513` |
+| **L2 长期记忆** | `t_agent_memory` | `user_id`（**部分索引** `WHERE invalid_at IS NULL`） | 事实条目：`content/source_type/invalid_at/expressed_at/source_message_id` | `schema_pg.sql:516-529` |
+| **L2′ 整理游标** | `t_agent_memory_cursor` | PK `user_id` | `last_message_id`（增量整理用） | `schema_pg.sql:531-537` |
+
+两个值得抄的细节：
+- **失效而不是删除**：`t_agent_memory.invalid_at` —— 长期记忆可以「作废」而不是物理删。
+- **游标式增量整理**：长期记忆不是每轮全量重算，而是按 `last_message_id` 增量推进（`t_agent_memory_cursor`）。
+
+### 2.4 customer_work 的隔离：三层，租户维度
+
+```java
+// customer_work/.../tool/OrderTools.java:28-34
+@Tool(description = "根据订单号查询订单状态…")
+public Mono<String> queryOrder(
+        @ToolParam(name = "orderId", ...) String orderId,
+        RuntimeContext context) {                      // ← ① 工具签名带 RuntimeContext
+    return withInvocationIdentity(context, () -> queryOrder(orderId));
+}
+```
+```java
+// customer_work/.../core/agent/AgentGovernanceAssembler.java:134-154
+RuntimeContext.Builder b = RuntimeContext.builder()
+        .userId(tenantResolver.resolve(sessionId))   // ← ② 身份进 RuntimeContext
+        .sessionId(effectiveSession);
+b.put(ConversationTurn.class, ConversationTurn.open(effectiveSession));
+String org = properties.getHarness().getOrg();
+if (org != null && !org.isBlank()) {
+    b.put("org", org);                               // ← ③ org 维度写 KV 命名空间（session/user/org 多维隔离）
+}
+```
+```java
+// customer_work/.../safety/tenant/CustomerWorkTenantLineHandler.java:23-56
+public class CustomerWorkTenantLineHandler implements TenantLineHandler {
+    @Override public Expression getTenantId() { return new StringValue(TenantContext.require()); }
+    @Override public String getTenantIdColumn() { return columnName; }     // tenant_id
+    @Override public boolean ignoreTable(String tableName) { ... }         // 白名单表不加条件
+}
+```
+```java
+// customer_work/.../core/middleware/TenantContextMiddleware.java:21-29
+String tenantNote = String.format(
+    "%n%n[运行时上下文] 当前租户=%s，会话=%s。请在该租户口径下作答，不得泄露其它租户信息。", ...);
+```
+
+**关键设计**：`TenantLineInnerInterceptor` 让**业务 SQL 根本不用写 `tenant_id` 条件**，由 DAO 层强制补上
+（`SemanticCacheMapper.java:53` 的注释原话：「SQL 刻意不写 WHERE，由生产租户拦截器强制补入」）。
+这比「每个查询记得手写 user_id」**更不容易漏** —— 漏写一处就是一个越权洞。
+
+### 2.5 框架 2.0.5 已提供的积木（javap 实测）
+
+| 积木 | 位置 | 关键 API |
+|---|---|---|
+| **隔离粒度枚举** | `io.agentscope.harness.agent.IsolationScope` | `SESSION` / `USER` / `AGENT` / `GLOBAL` |
+| **上下文压缩** | `io.agentscope.harness.agent.middleware.CompactionMiddleware` | `(WorkspaceManager, Model, CompactionConfig)` |
+| 压缩参数 | `CompactionConfig` | `triggerMessages/triggerTokens/reserved/keepMessages/keepTokens/keepTokensRatio/summaryPrompt/flushBeforeCompact/offloadBeforeCompact/pruneConfig/truncateArgsConfig` |
+| **长期记忆写入** | `MemoryFlushMiddleware` / `MemoryConfig` | `flushTrigger`、`consolidationPrompt`、`dailyFileRetentionDays`、`sessionRetentionDays` |
+| 长期记忆接口 | `io.agentscope.core.memory.LongTermMemory` + `LongTermMemoryMode` | `AGENT_CONTROL` / `STATIC_CONTROL` / `BOTH` |
+| 记忆读写工具 | `LongTermMemoryTools` | `recordToMemory(...)` / `retrieveFromMemory(...)` |
+| 记忆与状态打通 | `Memory` / `StateBackedMemory` / `InMemoryMemory` | `saveTo/loadFrom(AgentStateStore, userId, sessionId)` ⇒ **短期记忆天然按 (userId, sessionId) 落槽** |
+| 摘要钩子 | `io.agentscope.core.hook.SummaryEvent` / `PreSummaryEvent` / `PostSummaryEvent` | 压缩事件 |
+| 工作区/记忆文件 | `WorkspaceManager` | `readMemoryMd` / `appendMemoryFileUtf8` / `writeMemoryFileUtf8`（按 RuntimeContext 解析路径） |
+
+> ⚠️ 注意：`CompactionMiddleware` / `MemoryFlushMiddleware` 实现的是 **`HarnessRuntimeMiddleware`**（不是 core 的 `MiddlewareBase`），
+> 挂到普通 `ReActAgent` 上不生效 ⇒ **要用压缩就得换 `HarnessAgent`**（customer_work 正是这么做的）。
+
+---
+
+## 三、隔离设计决策：用户级 vs 租户级
+
+### 3.1 两个项目的定位差异（决定答案）
+
+| | customer_work | ragent | agent-mvp（我们） |
+|---|---|---|---|
+| 隔离主体 | **租户**（B 端商家） | **用户**（`t_conversation.user_id`） | 单平台的电商客服 |
+| 终端消费者 | 租户名下的消费者 | — | **就是登录用户本人** |
+| 现成的隔离维度 | `tenant_id`（多表）+ `org`（KV 命名空间） | `user_id`（会话表/状态表/记忆表） | 无 |
+
+⇒ **agent-mvp 现在该做的是「用户级」**：消费者就是登录用户，「我的订单」= `cs_order.user_id = 当前 userId`。
+这跟 ragent 的 `t_conversation.user_id` 是同一维度，只是我们还缺「订单数据也按 user_id 过滤」。
+
+### 3.2 决策表
+
+| 维度 | 现在做吗 | 落点 | 理由 |
+|---|---|---|---|
+| **用户级（终端消费者）** | ✅ **现在就做，阶段 A** | ① 工具签名注入 `RuntimeContext`；② SQL 显式 `where user_id = ?`；③ 会话表/消息表按 user_id 过滤 | 这是用户明确要求的能力；也是越权洞的正解 |
+| **会话归属** | ✅ 阶段 A | `cs_session.user_id` + 写前校验 + 唯一键 `(session_id, user_id)` | 没有它，「读」隔离了但「写」还能污染别人的会话 |
+| **租户级（多商家）** | ⏸ **暂不做，但预留** | 现在**不加** `tenant_id` 列；把「当前身份」收敛到**一个上下文对象**（`IdentityContext{userId, tenantId?}`），将来加租户 = 加一列 + 一个拦截器 | 现在只有一个商家 ⇒ 加租户列会给每张表、每个唯一键、每个查询都加维度，**收益为零、成本很大**。但**架构上必须留口子**，否则将来是改表结构的灾难 |
+| **DAO 层强制过滤（拦截器）** | 🔶 阶段 A 做「用户级简化版」，阶段 B 再考虑拦截器 | 先在 service 层显式 `where user_id`（可读、可测）；等查询变多了再上 MyBatis-Plus `TenantLineInnerInterceptor` 统一强制 | customer_work 的做法最稳，但 agent-mvp 现在查询少，显式写更直观；**上拦截器的前提是所有表都有该列**（与 3.2 的「租户暂不做」冲突，所以先不做） |
+| **知识库（RAG）隔离** | 🔶 阶段 C | `cs_knowledge_vector` 加 `owner_scope`（`user`/`global`）+ 召回时过滤 | RAG 一旦上线，向量召回必须带范围过滤，否则会串 |
+
+### 3.3 隔离必须贯穿的三条路径（customer_work 的教训）
+
+> 「能力不能只接在一条路上」—— 同步出口、SSE 出口、工具调用**三条路都要带同一个身份上下文**。
+> agent-mvp 现在的 `resolveSessionId(requested, userId)` 是同步与 SSE 各写一份（`ChatController.java:94-99` 与 `ChatStreamController.java:201-206` 完全重复）⇒ **改的时候要一起改**，否则又是一处漂移。
+
+---
+
+## 四、会话模型设计（目标形态）
+
+### 4.1 表：把 `cs_session` 接上
+
+```sql
+-- 现有 cs_session 结构基本够用，需要确认/补充：
+--   session_id  唯一（建议改为 UNIQUE(session_id, user_id)，与 ragent 对齐）
+--   user_id     ← 归属判定用
+--   title       ← 模型生成（ragent 的 ConversationTitleGenerator 做法）
+--   status      ACTIVE / CLOSED
+--   create_time / update_time
+--   idx_user_update(user_id, update_time) ← 会话列表按「用户 + 最近活跃」查
+```
+
+**不需要**「空会话入库」：会话在**第一条消息到达时**创建（ragent 做法）⇒
+`cs_session` 里永远不会出现空会话；前端「新建对话」只是把 `currentSessionId` 置空。
+
+### 4.2 接口（与 ragent 同形）
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/api/conversations` | 会话列表（按当前 userId 过滤，按最近活跃倒序） |
+| GET | `/api/conversations/{id}/messages` | 会话消息（游标翻页 + **归属校验**） |
+| POST | `/api/conversations/{id}/title` | 改标题（可选） |
+| DELETE | `/api/conversations/{id}` | 删会话 |
+| — | **无「创建会话」接口** | 创建是发消息的副作用 |
+
+> 兼容期：`GET /api/sessions/{id}/messages`（站 9 已有）保留，内部转调新实现，避免前端一次性大改。
+
+### 4.3 前端「新建对话」的目标语义
+
+```
+状态：currentConversationId = null 表示「新的空对话窗口」
+按钮「新建对话」：
+  if (messages.length === 0 && currentConversationId === null)  → 什么都不做（复用当前空窗口）★
+  else if (isStreaming)                                          → 先取消在飞的流
+  else                                                          → currentConversationId = null, messages = []
+```
+外加：切换会话时拉历史；列表按「今天/昨天/7 天内/更早」分组；标题缺失显示「新对话」。
+
+---
+
+## 五、记忆分层与上下文管理（目标形态）
+
+```
+┌─ L0 短期：框架 AgentStateStore（Redis），键 (userId, sessionId) ── 已在跑
+│    └─ AgentScope 的 StateBackedMemory 把对话消息与状态绑在一起
+├─ L0′ 会话消息：cs_message（user_id + session_id）──────────── 已在跑
+├─ L1 会话摘要：t_conversation_summary 同款表 ──────────────── 缺（阶段 B）
+├─ L2 长期记忆：t_agent_memory + t_agent_memory_cursor ────── 缺（阶段 B）
+└─ 上下文压缩：CompactionMiddleware（框架提供）────────────── 缺（阶段 B）
+
+上下文管理三档（ragent/customer_work 的做法）：
+  ① 正常：窗口内直接带
+  ② 裁剪：接近上限时只换掉老工具结果的正文（保留配对 id）
+  ③ 压缩：超阈值时把老消息摘要成一条（声明有损），失败退回裁剪
+     —— 框架 CompactionConfig 已给：triggerTokens / keepTokens / keepTokensRatio /
+        pruneConfig / truncateArgsConfig / summaryPrompt
+```
+
+**长期记忆的两种模式**（框架 `LongTermMemoryMode`）：
+- `AGENT_CONTROL`：模型自己调 `LongTermMemoryTools.recordToMemory` 写；
+- `STATIC_CONTROL`：系统按 `MemoryConfig.flushTrigger` 自动整理；
+- `BOTH`：两者都开。ragent 用的是**表 + 游标增量整理**（`t_agent_memory_cursor`）。
+
+---
+
+## 六、工程进展表
+
+> 阶段划分原则：**先把越权洞堵上（A），再做会话模型（B），再做记忆与上下文（C），最后做 RAG（D）**。
+> 每行的验收标准都必须是「能跑的命令」或「能看见的断言」，不接受「代码写完了」。
+
+### 阶段 A —— 堵越权洞（数据范围 + 会话归属）
+
+| # | 事项 | 改动点 | 验收标准 | 依赖 | 优先级 |
+|---|---|---|---|---|---|
+| A1 | 工具身份注入 | `OrderTools.queryOrderStatus(orderId, RuntimeContext ctx)`；`ctx.getUserId()` 取当前用户 | 单测：注入 userId=A 的 ctx，查 A 的订单 → 有结果；查 B 的订单 → 返回「订单不存在」 | — | P0 |
+| A2 | 查询按 user_id 过滤 | `OrderService.queryByOrderNo(orderNo, userId)` → `eq(order_no).eq(user_id)`；找不到时**统一说「订单不存在」**（不区分「无权」与「无此单」，防枚举） | 单测 + 真机：alice 查 bob 的订单 → 工具返回「订单不存在」；库表里查不到那行 | A1 | P0 |
+| A3 | 种子数据带真实归属 | `cs_order` 种子数据的 `user_id` 从 `'demo'` 改成注册用户的 userId（或插入时按当前登录用户） | 真机：注册用户后自己下的单能查到 | A2 | P0 |
+| A4 | 写路径归属校验 | 同步 + SSE **两条出口**共用一个 `resolveSessionId`；写入前校验会话归属（空会话放行） | 真机：A 往 B 的 sessionId 发消息 → 10002；且 B 的会话消息数不变 | — | P0 |
+| A5 | `ownsSession` 改精确判定 | 从「最近 200 条里有没有我的消息」改成 SQL `EXISTS`（或 `count where user_id=?`） | 单测：构造 userId 只出现在第 201 条之前的会话 → 仍判定拥有 | — | P1 |
+| A6 | 会话号由服务端生成 | 后端生成 `${userId}-${uuid}`（或雪花）；前端不再自造 `web-xxxx` | 真机：抓包看请求体里的 sessionId 以 `u-` 开头 | A4 | P1 |
+| A7 | 身份上下文收敛 | 抽 `IdentityContext`（userId，tenantId 预留位）；同步/SSE/工具三条路共用 | 读码检查：不再出现两份 `resolveSessionId` | A4 | P1 |
+
+### 阶段 B —— 会话模型 + 记忆分层 + 上下文压缩
+
+| # | 事项 | 改动点 | 验收标准 | 依赖 | 优先级 |
+|---|---|---|---|---|---|
+| B1 | 会话落库 | 接上 `cs_session`：首条消息到达时创建会话（title 用模型生成，参考 ragent `ConversationTitleGenerator`） | 真机：发第一条消息后 `cs_session` 有一行，`title` 非空 | A | P0 |
+| B2 | 会话列表接口 | `GET /api/conversations`（按 userId 过滤 + 最近活跃倒序） | 真机：alice 只看到自己的会话；bob 看到 0 条 | B1 | P0 |
+| B3 | 前端会话列表 | 侧栏列表 + 「今天/昨天/7 天内/更早」分组 + 点击切换（拉历史） | 浏览器验证：能切换历史会话，消息正确加载 | B2 | P0 |
+| B4 | 「新建对话」正确语义 | 前端 store：`messages.length===0 && !currentConversationId` ⇒ 复用当前空窗口；流式中先取消 | 单测（store 状态机）：连点两次「新建对话」⇒ 仍然只有一个空窗口；浏览器：侧栏不出现空会话 | B3 | P0 |
+| B5 | 会话摘要（L1） | 加 `cs_conversation_summary` 表 + 摘要服务（参考 ragent `t_conversation_summary`） | 真机：长会话压缩后摘要落库且可读 | B1 | P1 |
+| B6 | 上下文压缩 | 换 `HarnessAgent` 或挂 `CompactionMiddleware`（`CompactionConfig` 配 triggerTokens/keepTokensRatio） | 真机：超阈值会话出现压缩事件；`t_agent_context_compaction` 留痕 | B5 | P1 |
+| B7 | 长期记忆（L2） | 加 `cs_agent_memory`（`user_id` + `content` + `invalid_at` + 部分索引）+ 游标表；写入用框架 `LongTermMemoryTools` | 真机：说「我住杭州」→ 下一轮 agent 能说出「杭州」 | B6 | P2 |
+| B8 | 刷新可恢复 | 会话 id 落 URL/localStorage；刷新后恢复当前会话与消息 | 浏览器：刷新后回到同一会话且消息完整 | B3 | P1 |
+
+### 阶段 C —— 工具治理与可观测
+
+| # | 事项 | 改动点 | 验收标准 | 优先级 |
+|---|---|---|---|---|
+| C1 | 工具调用留痕 | 工具调用记录 userId + 参数 + 结果摘要（脱敏后） | 库里有留痕；日志里能按 userId 追 | P1 |
+| C2 | 越权指标 | 统计「不是自己的会话/订单」被拒次数 | 指标可查询 | P2 |
+| C3 | 工具入参校验 | 订单号格式校验 + 长度上限（防注入/防枚举） | 单测 | P1 |
+
+### 阶段 D —— RAG（地基已就绪）
+
+| # | 事项 | 改动点 | 验收标准 | 优先级 |
+|---|---|---|---|---|
+| D1 | 切块 + 入库 | `cs_knowledge` 切块 → embedding → 写 `cs_knowledge_vector`（1536 维，MiniMax embo-01） | 库里有向量行，`vector_dims=1536` | P1 |
+| D2 | 召回接口 | 封装召回：HNSW + `vector_cosine_ops`，过滤条件带 `owner_scope` | `EXPLAIN` 走 `idx_kv_embedding`（站 10 已验证过这条链路） | P1 |
+| D3 | 召回挂 Agent | 走 `KnowledgeRetrievalTools` + `RAGMode.AGENTIC`（绕开已标 `forRemoval` 的 `rag.Knowledge`） | 真机：问「退款多久到账」→ 答复含知识库原文 | P2 |
+| D4 | 引用来源 | 答复带来源，`cs_message.answer_evidence` 存引用（`TEXT`→`jsonb` 需 TypeHandler 或 `stringtype=unspecified`） | 库里有引用 JSON | P2 |
+
+### 阶段 E —— 多租户（**先不做**）
+
+| # | 事项 | 说明 |
+|---|---|---|
+| E1 | 引入 `tenant_id` | 等真有第二个商家再做：所有表加列 + 唯一键加维度 + 复用 customer_work 的 `TenantLineInnerInterceptor` + `TenantContext`。**现在做 = 给每张表加负担，收益为零** |
+| E2 | `org` 维度命名空间 | customer_work 用 `RuntimeContext.put("org", ...)` 写 KV 命名空间；单租户时无需 |
+
+---
+
+## 七、明确不做 / 风险提示
+
+1. **不做「预创建空会话」** —— 那是产生一堆空会话的根源（ragent 已经踩过并用「不预创建」解决）。
+2. **不在请求体里传 userId** —— 身份只能来自 JWT → `AuthInterceptor` → `RuntimeContext`；
+   请求体里的 userId 一律忽略（防止前端被改包）。
+3. **工具不返回「无权访问」** —— 只说「订单不存在」，避免把「存在但不属于你」变成枚举 oracle。
+4. **多租户不在本轮范围** —— 但 `IdentityContext` 要留 tenantId 位置。
+5. **当前工作区有未提交改动**（10 改 + 2 增，含站 10 换库与配置命名空间修复），阶段 A 开工前先提交一次，避免后面混在一起。
+
+---
+
+## 附：一句话版（面试可讲）
+
+> 「我的 demo 第一版订单工具只按订单号查，没带用户 —— 等于任何登录用户都能查别人的订单。
+> 我参考自己另一个生产项目（customer_work）的做法，把身份放进 `RuntimeContext`、工具签名注入它、
+> 查询强制带 `user_id`；会话这块参考 ragent：**不预创建空会话**，前端空窗口再点「新建对话」原地复用，
+> 会话由后端在第一条消息到达时才创建并生成标题。
+> 记忆分了四层：短期状态在 Redis（键是 userId+sessionId）、消息落库、会话摘要单独存、长期记忆用事实表 + 游标增量整理；
+> 上下文超了用框架的 CompactionMiddleware 裁剪和压缩。」
