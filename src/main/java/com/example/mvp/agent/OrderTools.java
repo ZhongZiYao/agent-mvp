@@ -70,7 +70,7 @@ public class OrderTools {
             name = "query_order_status",
             description = "根据订单号查询订单的当前状态、金额、商品与物流单号。"
                     + "当用户询问订单进度、金额、或想查物流时，先调用本工具。"
-                    + "订单号形如 SO202611250001（SO + 12 位数字）。"
+                    + "订单号形如 SO202611250001（SO 开头 + 12~20 位数字或大写字母）。"
                     + "只返回事实状态，不承诺送达时间。")
     public String queryOrderStatus(
             @ToolParam(name = "orderId", description = "订单号，形如 SO202611250001") String orderId,
