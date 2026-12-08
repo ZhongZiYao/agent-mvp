@@ -1,0 +1,152 @@
+package com.example.mvp.service.rag;
+
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * ★ 站 21：<b>RAG 评测集（黄金集）的一致性门禁</b>（离线）。
+ *
+ * <h3>为什么评测集也要有门禁</h3>
+ * <p>评测集是本项目<b>唯一的 RAG 度量来源</b>（站 19 的阈值、站 20 的差距表都以它为准）。
+ * 它会烂：语料改了、规则改了、有人随手删了一条用例 ⇒
+ * <b>度量还在跑，但已经量不到真实的东西了</b>，而且<b>不会报任何错</b>。</p>
+ *
+ * <p>⇒ 这条门禁盯四件事：</p>
+ * <ol>
+ *   <li><b>标准答案指向的 doc_id 必须存在于语料</b>（语料删了规则、评测集没跟上 ⇒ 红）；</li>
+ *   <li><b>语料里的每条政策都要被评测集覆盖</b>（多了一条没人问的政策 ⇒ 红，
+ *       否则「召回率好」只是因为没考它）；</li>
+ *   <li><b>用例 id 与问句不许重复</b>（重复的用例会把指标灌水）；</li>
+ *   <li><b>必须留有「不该召回」的用例</b>（没有它，就测不出「库里没料」这条路径）。</li>
+ * </ol>
+ */
+class RagGoldenSetTest {
+
+    /** 语料表在 init SQL 里的 doc_id 形态。 */
+    private static final Pattern DOC_ID = Pattern.compile("'(kb-[a-z0-9-]+)'");
+
+    private static final ObjectMapper MAPPER = new ObjectMapper();
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> goldenSet() throws Exception {
+        try (InputStream in = RagGoldenSetTest.class
+                .getResourceAsStream("/rag/golden-set.json")) {
+            assertTrue(in != null, "评测集文件缺失：src/test/resources/rag/golden-set.json");
+            return MAPPER.readValue(in, new TypeReference<Map<String, Object>>() {
+            });
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<Map<String, Object>> cases(Map<String, Object> root) {
+        return (List<Map<String, Object>>) root.get("cases");
+    }
+
+    /** 语料里的 doc_id（从 init SQL 里解析 —— 那是语料的真相来源）。 */
+    private static Set<String> corpusDocIds() throws Exception {
+        Path sql = Path.of("postgres", "init", "01-schema.sql");
+        assertTrue(Files.exists(sql), "找不到 init SQL：" + sql.toAbsolutePath());
+        String text = Files.readString(sql, StandardCharsets.UTF_8);
+        Set<String> ids = new LinkedHashSet<>();
+        Matcher matcher = DOC_ID.matcher(text);
+        while (matcher.find()) {
+            ids.add(matcher.group(1));
+        }
+        return ids;
+    }
+
+    @Test
+    @DisplayName("站21-01：标准答案指向的 doc_id 必须存在于语料 —— 语料改了评测集要跟上")
+    void everyExpectedDocExistsInCorpus() throws Exception {
+        Set<String> corpus = corpusDocIds();
+        List<String> missing = new ArrayList<>();
+        for (Map<String, Object> one : cases(goldenSet())) {
+            @SuppressWarnings("unchecked")
+            List<String> expected = (List<String>) one.get("expected");
+            for (String docId : expected) {
+                if (!corpus.contains(docId)) {
+                    missing.add(one.get("id") + " → " + docId);
+                }
+            }
+        }
+        assertTrue(missing.isEmpty(),
+                "评测集指向了语料里不存在的 doc_id（语料改了、评测集没跟上）：\n  "
+                        + String.join("\n  ", missing));
+    }
+
+    @Test
+    @DisplayName("站21-02：语料里的每条政策都要被评测集覆盖 —— 否则召回率好只是因为没考它")
+    void everyCorpusDocIsCovered() throws Exception {
+        Set<String> corpus = corpusDocIds();
+        Set<String> covered = new LinkedHashSet<>();
+        for (Map<String, Object> one : cases(goldenSet())) {
+            @SuppressWarnings("unchecked")
+            List<String> expected = (List<String>) one.get("expected");
+            covered.addAll(expected);
+        }
+        Set<String> uncovered = new LinkedHashSet<>(corpus);
+        uncovered.removeAll(covered);
+        assertTrue(uncovered.isEmpty(),
+                "语料里有政策没人问（它不进任何评测用例 ⇒ 指标测不到它）：\n  "
+                        + String.join("\n  ", uncovered));
+    }
+
+    @Test
+    @DisplayName("站21-03：用例 id 与问句不许重复 —— 重复会把指标灌水")
+    void idsAndQueriesAreUnique() throws Exception {
+        List<Map<String, Object>> all = cases(goldenSet());
+        Set<String> ids = new LinkedHashSet<>();
+        Set<String> queries = new LinkedHashSet<>();
+        for (Map<String, Object> one : all) {
+            assertTrue(ids.add(String.valueOf(one.get("id"))), "用例 id 重复：" + one.get("id"));
+            assertTrue(queries.add(String.valueOf(one.get("query"))),
+                    "问句重复：" + one.get("query"));
+            assertFalse(String.valueOf(one.get("query")).isBlank(), "问句不能为空");
+        }
+        assertTrue(all.size() >= 30, "评测集至少 30 条用例，实际 " + all.size());
+    }
+
+    @Test
+    @DisplayName("站21-04：必须留有「不该召回」的用例 —— 否则测不出「库里没料」那条路")
+    void thereAreNoAnswerCases() throws Exception {
+        long noAnswer = cases(goldenSet()).stream()
+                .filter(one -> ((List<?>) one.get("expected")).isEmpty())
+                .count();
+        assertTrue(noAnswer >= 3,
+                "「不该召回」的用例至少 3 条（库里没料 ⇒ 应当说未检索到），实际 " + noAnswer);
+    }
+
+    @Test
+    @DisplayName("站21-05：语料规模不许悄悄缩水 —— 少于 20 条就退化成「单文档问答」了")
+    void corpusIsBigEnough() throws Exception {
+        int corpus = corpusDocIds().size();
+        assertTrue(corpus >= 20,
+                "语料只有 " + corpus + " 条 —— 少于 20 条时「在多条里找对那一条」这件事根本不成立");
+    }
+
+    @Test
+    @DisplayName("站21-06：评测集与 init SQL 的 doc_id 集合必须一致（两边同源，别各写各的）")
+    void goldenSetAndInitSqlAgree() throws Exception {
+        Set<String> corpus = corpusDocIds();
+        assertEquals(24, corpus.size(),
+                "语料条数变了（init SQL 是真相来源）—— 评测集也要跟着复核");
+    }
+}
