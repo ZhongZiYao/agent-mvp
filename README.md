@@ -99,6 +99,19 @@ mvn -B spring-boot:run     # 起在 8088
 
 `application.yml` 用 `spring.config.import: optional:file:.env[.properties]` 导入密钥，文件不存在也能启动（只是没 Key）。
 
+**★ 站 24：没有云端额度时，用本机模型跑通全链路（零 Key、零下载）**
+
+```powershell
+ollama serve                                        # 本机已有 qwen3:8b 与 bge-m3:latest
+$env:MVP_MODEL_BASE_URL='http://127.0.0.1:11434/v1' # 指到本机（回环地址 ⇒ 不需要 API Key）
+$env:MVP_MODEL_MODEL='qwen3:8b'
+$env:MVP_DATASOURCE_ENABLED='true'
+mvn -B spring-boot:run
+```
+
+> 本地端点允许没有 Key（本地模型服务不鉴权）；**云端端点漏配 Key 仍然启动即失败**。
+> 代价：CPU 上 8B 模型每轮 12~13 s —— 适合离线自测与演示，不是生产延迟方案。
+
 接口：
 
 ```
