@@ -106,8 +106,7 @@ class MiddlewareOrderContractTest {
 
     @Test
     @DisplayName("站3-9：真实装配出来的生效链满足契约 —— 按 order 降序，且审计在脱敏之外")
-    void effectiveChainSatisfiesContract() {
-        AgentProperties properties = MvpTestFixtures.props();
+    void effectiveChainSatisfiesContract() {        AgentProperties properties = MvpTestFixtures.props();
         MvpGovernanceAssembler governance = MvpTestFixtures.governance(properties);
         MvpAgentFactory factory = new MvpAgentFactory(new MvpTestFixtures.CapturingModel(),
                 properties, governance, new InMemoryAgentStateStore());
@@ -149,6 +148,46 @@ class MiddlewareOrderContractTest {
         assertTrue(finalAnswerPos > guardPos,
                 "FinalAnswerFilterMiddleware 的 order 是框架默认值 1，比治理件小 ⇒ 必须更靠内，"
                         + "实际: 框架件@" + finalAnswerPos + " 治理件@" + guardPos);
+    }
+
+    @Test
+    @DisplayName("站13-29：站13 的相对次序 —— 工具护栏比循环守卫更外，循环守卫比脱敏更内")
+    void station13OrderingHolds() {
+        assertTrue(MvpMiddlewareOrders.TOOL_GUARD > MvpMiddlewareOrders.LOOP_GUARD,
+                "工具护栏必须比循环守卫更外 —— 改写发生在工具执行之前，"
+                        + "循环守卫统计到的应该是【改写后】真正执行的那份参数");
+        assertTrue(MvpMiddlewareOrders.LOOP_GUARD < MvpMiddlewareOrders.REDACTION,
+                "循环守卫必须比脱敏更内 —— 脱敏按块缓冲、块结束才放行，"
+                        + "去向说明必须补在块结束之前");
+        assertTrue(MvpMiddlewareOrders.TOOL_GUARD < MvpMiddlewareOrders.REDACTION,
+                "工具护栏比脱敏更内");
+        assertTrue(MvpMiddlewareOrders.TOOL_GUARD < MvpMiddlewareOrders.GUARD,
+                "工具护栏比输入拦截更内 —— 输入拦截管的是【用户原话】，工具护栏管的是【模型给的参数】");
+    }
+
+    @Test
+    @DisplayName("站13-30：真实装配出来的生效链里，两个守卫都在，且位置符合契约")
+    void guardsAreMountedInTheRightPlace() {
+        AgentProperties properties = MvpTestFixtures.props();
+        MvpGovernanceAssembler governance = MvpTestFixtures.governance(properties);
+        MvpAgentFactory factory = new MvpAgentFactory(new MvpTestFixtures.CapturingModel(),
+                properties, governance, new InMemoryAgentStateStore());
+
+        ReActAgent agent = factory.create("u1", "u1-s");
+        List<MiddlewareBase> effective = agent.getMiddlewares();
+
+        int toolGuardPos = positionOf(effective, ToolGuardMiddleware.class);
+        int loopGuardPos = positionOf(effective, LoopGuardMiddleware.class);
+        int redactionPos = positionOf(effective, RedactionMiddleware.class);
+
+        assertTrue(toolGuardPos >= 0, "工具护栏必须装上（否则模型拿着的危险参数直接进工具），实际链: " + effective);
+        assertTrue(loopGuardPos >= 0, "循环守卫必须装上（否则智能体绕圈没人知道），实际链: " + effective);
+        assertTrue(toolGuardPos < loopGuardPos,
+                "工具护栏必须在循环守卫【之外】（列表里更靠前 = 更外），实际: 护栏@" + toolGuardPos
+                        + " 守卫@" + loopGuardPos);
+        assertTrue(loopGuardPos > redactionPos,
+                "循环守卫必须在脱敏【之内】（说明要补进文本块、赶在块结束之前），实际: 守卫@" + loopGuardPos
+                        + " 脱敏@" + redactionPos);
     }
 
     /** 某个类型的中间件在生效链里的位置；找不到返回 -1。 */

@@ -1,6 +1,7 @@
 package com.example.mvp.agent;
 
 import com.example.mvp.config.AgentProperties;
+import com.example.mvp.config.GuardProperties;
 import io.agentscope.core.ReActAgent;
 import io.agentscope.core.agent.RuntimeContext;
 import io.agentscope.core.middleware.FinalAnswerFilterMiddleware;
@@ -67,13 +68,22 @@ public class MvpGovernanceAssembler {
     /** 自建中间件（站 2）：工具调用审计。 */
     private final ToolAuditMiddleware toolAudit = new ToolAuditMiddleware(100);
 
+    /** 自建治理件（站 13）：工具入参护栏 —— 在工具执行前改写入参。 */
+    private final ToolGuardMiddleware toolGuard;
+
+    /** 自建治理件（站 13）：循环守卫 —— 观测整轮，重复调用与轮次耗尽。 */
+    private final LoopGuardMiddleware loopGuard;
+
     /** 框架自带的最终答复过滤。框架<b>不会自动注入</b>它，必须显式注册。 */
     private final FinalAnswerFilterMiddleware finalAnswerFilter = new FinalAnswerFilterMiddleware();
 
     public MvpGovernanceAssembler(AgentProperties properties,
+                                  GuardProperties guardProperties,
                                   ObjectProvider<MiddlewareBase> pluggableMiddlewares) {
         this.properties = properties;
         this.pluggableMiddlewares = pluggableMiddlewares;
+        this.toolGuard = new ToolGuardMiddleware(guardProperties);
+        this.loopGuard = new LoopGuardMiddleware(guardProperties);
     }
 
     /**
@@ -93,6 +103,8 @@ public class MvpGovernanceAssembler {
         builder.middleware(auditTrail);      // order 150：审计，出站最后执行，记录最终发出的内容
         builder.middleware(redaction);       // order 125：脱敏，比审计更内 ⇒ 审计看到的是脱敏后的版本
         builder.middleware(inputGuard);      // order 120：入站拦截，命中即短路
+        builder.middleware(toolGuard);       // order 118：工具入参护栏，在工具执行前改写入参
+        builder.middleware(loopGuard);       // order 115：循环守卫，比脱敏更内 ⇒ 说明能补进收尾文本块
         builder.middleware(toolAudit);       // order 100：工具调用审计
 
         // 框架自带中间件：最终答复过滤。
@@ -134,7 +146,7 @@ public class MvpGovernanceAssembler {
      * 那是框架排序之后的真正生效顺序。</p>
      */
     public List<MiddlewareBase> selfRegistered() {
-        return List.of(auditTrail, redaction, inputGuard, toolAudit, finalAnswerFilter);
+        return List.of(auditTrail, redaction, inputGuard, toolGuard, loopGuard, toolAudit, finalAnswerFilter);
     }
 
     /** 站 3：自建的三个治理件，供真机观测与测试断言。 */
@@ -155,5 +167,15 @@ public class MvpGovernanceAssembler {
     /** 站 2：工具调用审计中间件。 */
     public ToolAuditMiddleware toolAudit() {
         return toolAudit;
+    }
+
+    /** 站 13：工具入参护栏。 */
+    public ToolGuardMiddleware toolGuard() {
+        return toolGuard;
+    }
+
+    /** 站 13：循环守卫。 */
+    public LoopGuardMiddleware loopGuard() {
+        return loopGuard;
     }
 }

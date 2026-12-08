@@ -68,7 +68,9 @@ agent-mvp 的 5 层（`MvpMiddlewareOrders`）：审计 150 / 脱敏 125 / 入�
 **差距的性质**：不是「少 21 个类」这么简单，而是**缺了整类语义带**：
 - **入站防护只差一层**：customer_work 有 `PROMPT_INJECTION_GUARD`（提示注入）+ `INDIRECT_INJECTION_GUARD`（间接注入，经工具结果注入）+ `SENSITIVE_WORD`；agent-mvp 只有一个 `InputGuardMiddleware`（关键词拦截）。
 - **工具治理整块缺**：授权闸门、人工审批、风险策略、工具守卫。
+  → ★ **站 13 已补「工具守卫」**（`ToolGuardMiddleware`）：公共参数注入 / 数值钳制 / 破坏性入参改写，见 `station13-loop-guard-tool-guard.md`；授权闸门与人工审批仍缺。
 - **内容质量整块缺**：`LOOP_GUARD`（循环守卫）、`SELF_CORRECTION`（自我纠错）、`TASK_PLAN_CAPTURE`。
+  → ★ **站 13 已补「循环守卫」**（`LoopGuardMiddleware`）：同名同参工具调用计数 + 轮次耗尽去向说明；自我纠错与任务规划捕获仍缺。
 - **上下文组装整块缺**：预算控制、动态 options、知识注入。
 
 ### 2.2 工具的数据范围与授权（= 你最初那个问题的生产版答案）
@@ -269,8 +271,8 @@ ai:
 
 | # | 抄什么 | 出处 | 为什么值（原文的判断） |
 |---|---|---|---|
-| 1 | **循环守卫** | `LoopGuardMiddleware.java:83`：① 消费 `ExceedMaxItersEvent` ② 同名同参工具重复调用计数（阈值 3）③ 耗尽时补去向说明 + 自动转人工 | 成本最低、收益最高。⚠️ 代码注释警告「只改 `AgentResultEvent` 在流式路径上是假性生效」⇒ agent-mvp 有 SSE，**必须同时补增量** |
-| 2 | **工具入参护栏** | `ToolGuardMiddleware.java:41`：公共参数注入 + 数值上限钳制 + 破坏性字符串改写为 `[BLOCKED_BY_TOOL_GUARD]` | 危险指令正则表照抄 `HooksProperties.java:160-164`（递归强制删除 / 删工作区目录 / 删根目录 / 格式化磁盘）—— 约 150 行 |
+| 1 | **循环守卫** | `LoopGuardMiddleware.java:83`：① 消费 `ExceedMaxItersEvent` ② 同名同参工具重复调用计数（阈值 3）③ 耗尽时补去向说明 + 自动转人工 | 成本最低、收益最高。⚠️ 代码注释警告「只改 `AgentResultEvent` 在流式路径上是假性生效」⇒ agent-mvp 有 SSE，**必须同时补增量**。<br>✅ **站 13 已完成**（计数口径与 customer_work 不同，见站 13 文档事实 B） |
+| 2 | **工具入参护栏** | `ToolGuardMiddleware.java:41`：公共参数注入 + 数值上限钳制 + 破坏性字符串改写为 `[BLOCKED_BY_TOOL_GUARD]` | 危险指令正则表照抄 `HooksProperties.java:160-164`（递归强制删除 / 删工作区目录 / 删根目录 / 格式化磁盘）—— 约 150 行<br>✅ **站 13 已完成**（规则表做成可配置 + 内置默认表） |
 | 3 | **工具超时 + 显式串行** | `ToolkitConfigs#sequentialWith`（`:59`）：框架默认 **5 分钟**超时 → 改 15s，并显式 `parallel(false)` | 同时抄「**重试默认 1**」这个决定（`ToolExecutionProperties.java:29-38`）：框架重试对整个工具集统一生效、不区分幂等性 ⇒ **退款类工具重试一次就退两次** |
 | 4 | **状态并发写冲突计数指标** | `AgentStateConflictMetrics.java:39`：Agent 释放那一刻读 `getStateConflictCount()` 打点 | 约 60 行，能把「乐观并发到底冲突了多少次」变成可见数字 |
 | 5 | **HITL 审批闭环** | `PendingApprovalService#executeApproval`（`:114-137`）：claimExecution 带**租约** → 执行 → completeExecution 带 **fencing token** 校验 | 约 200 行。fencing token 是防「审批期间进程重启、别人抢先执行」的关键 |
