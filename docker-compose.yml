@@ -78,6 +78,85 @@ services:
       timeout: 3s
       retries: 20
 
+  # ── MinIO（对象存储：上传的原始文件）───────────────────────────────
+  # ⚠️ 镜像说明：官方镜像（minio/minio、quay.io/minio/minio:RELEASE.2025-07-23）
+  #    已先后从 Docker Hub 与 quay.io 撤下（【实测】2026-12-09 docker manifest inspect 均失败）
+  #    ⇒ 改用 Bitnami 归档仓库的同版本构建：入口脚本自行以 /bitnami/minio/data 启动服务，
+  #    **不接受 `server /data` 参数**（与客户项目的 CI 同一处理）。
+  minio:
+    image: docker.io/bitnamilegacy/minio:2025.7.23
+    container_name: mvp-minio
+    restart: unless-stopped
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY:-minioadmin}
+    ports:
+      - "${MINIO_PORT:-9000}:9000"
+      - "${MINIO_CONSOLE_PORT:-9001}:9001"
+    volumes:
+      - minio-data:/bitnami/minio/data
+    networks:
+      - mvp-net
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:9000/minio/health/live || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+
+  # ── RocketMQ 5.2.0（异步切块的消息通道，照 ragent 的 dev-infra 栈）──────
+  # ⚠️ 为什么不用 Redis Streams 顶替：用户要的是 ragent 的做法（真 MQ + 消费者）⇒
+  #    RocketMQ 自带重试 / 死信 / 事务消息，这正是「上传后异步切块」需要的语义。
+  rmqnamesrv:
+    image: apache/rocketmq:5.2.0
+    container_name: mvp-rmqnamesrv
+    restart: unless-stopped
+    ports:
+      - "${ROCKETMQ_NAMESRV_PORT:-9876}:9876"
+    environment:
+      JAVA_OPT_EXT: "-Xms256m -Xmx400m"
+    command: sh mqnamesrv
+    networks:
+      - mvp-net
+    healthcheck:
+      test: ["CMD-SHELL", "grep -q 'The Name Server boot success' /home/rocketmq/logs/rocketmqlogs/namesrv.log || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  rmqbroker:
+    image: apache/rocketmq:5.2.0
+    container_name: mvp-rmqbroker
+    restart: unless-stopped
+    ports:
+      - "${ROCKETMQ_BROKER_PORT:-10911}:10911"
+      - "10909:10909"
+      - "8081:8081"
+    environment:
+      NAMESRV_ADDR: "rmqnamesrv:9876"
+      JAVA_OPT_EXT: "-Xms512m -Xmx512m"
+    depends_on:
+      rmqnamesrv:
+        condition: service_healthy
+    command:
+      - sh
+      - -c
+      - |
+        cat > /home/rocketmq/rocketmq-5.2.0/conf/broker.conf << EOF
+        brokerClusterName = DefaultCluster
+        brokerName = broker-a
+        brokerId = 0
+        deleteWhen = 04
+        fileReservedTime = 48
+        brokerRole = ASYNC_MASTER
+        flushDiskType = ASYNC_FLUSH
+        brokerIP1 = 127.0.0.1
+        timerMaxDelaySec = 31622400
+        EOF
+        sh mqbroker --enable-proxy \
+          -c /home/rocketmq/rocketmq-5.2.0/conf/broker.conf
+    networks:
+      - mvp-net
+
   # ── 应用（默认不启动：本地开发用 mvn spring-boot:run 更方便）─────────
   app:
     profiles: ["app"]
@@ -109,6 +188,15 @@ services:
       MVP_DB_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-customer_service}
       MVP_DB_USERNAME: ${POSTGRES_USER:-postgres}
       MVP_DB_PASSWORD: ${POSTGRES_PASSWORD:-123456}
+      # ── 站 28：知识管理面（上传 → 异步切块）──
+      MVP_KNOWLEDGE_ENABLED: "true"
+      MVP_KNOWLEDGE_STORAGE_TYPE: minio
+      MINIO_ENDPOINT: http://minio:9000
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-minioadmin}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-minioadmin}
+      MINIO_BUCKET: ${MINIO_BUCKET:-mvp-knowledge}
+      ROCKETMQ_NAME_SERVER: rmqnamesrv:9876
+      ROCKETMQ_TOPIC_KNOWLEDGE_CHUNK: ${ROCKETMQ_TOPIC_KNOWLEDGE_CHUNK:-mvp-knowledge-chunk}
     healthcheck:
       test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8088 && echo ok"]
       interval: 15s
@@ -123,3 +211,4 @@ networks:
 volumes:
   postgres-data:
   redis-data:
+  minio-data:

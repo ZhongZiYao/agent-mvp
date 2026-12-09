@@ -1,0 +1,102 @@
+package com.example.mvp.knowledge.controller;
+
+import com.example.mvp.common.Result;
+import com.example.mvp.knowledge.mq.ChunkTaskDispatcher;
+import com.example.mvp.knowledge.service.KnowledgeAdminService;
+import com.example.mvp.knowledge.vo.KnowledgeDocumentVO;
+import com.example.mvp.security.RequireAdmin;
+import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.util.List;
+import java.util.Map;
+
+/**
+ * ★ 站 28：<b>知识管理面</b>的上传 / 状态 / 重切 / 删除 / 预览。
+ *
+ * <h3>★ 为什么写侧要 {@code @RequireAdmin}</h3>
+ * <p>读侧（{@code search_policy}）对所有登录用户开放；
+ * <b>写侧只给管理员</b> —— 否则任何能登录的人都能改掉售后政策，
+ * 而模型会把改后的政策当真话说出去（提示注入的放大器）。</p>
+ *
+ * <h3>★ 这个面在 agent-mvp 里，不另起 admin 应用</h3>
+ * <p>理由：写侧与读侧<b>同应用同库</b>（{@code cs_knowledge} 与
+ * {@code cs_knowledge_vector} 都在这个 PG 里）⇒ 上传后写规则与建索引
+ * <b>没有跨库事务问题</b>；另起一个 admin 应用（像 customer_work 那样）
+ * 会把 RAG 的写侧与读侧拆到两个进程，事务边界立刻变复杂。</p>
+ */
+@RestController
+@RequestMapping("/api/knowledge")
+@RequireAdmin
+public class KnowledgeAdminController {
+
+    private final KnowledgeAdminService adminService;
+
+    public KnowledgeAdminController(KnowledgeAdminService adminService) {
+        this.adminService = adminService;
+    }
+
+    /**
+     * 上传文档。
+     *
+     * @param file     文件（txt / md / csv / html / pdf / docx / xlsx / pptx）
+     * @param category 默认分类（文档里没声明分类时用）
+     */
+    @PostMapping("/documents")
+    public Result<KnowledgeDocumentVO> upload(@RequestParam("file") MultipartFile file,
+                                              @RequestParam(value = "category", required = false) String category,
+                                              HttpServletRequest request) {
+        return Result.success(adminService.upload(file, category, currentUser(request)));
+    }
+
+    /** 文档列表。 */
+    @GetMapping("/documents")
+    public Result<List<KnowledgeDocumentVO>> list(@RequestParam(value = "limit", defaultValue = "50") int limit) {
+        return Result.success(adminService.list(limit));
+    }
+
+    /** 文档详情（状态 / 规则数 / 分块数 / 最后一次错误）。 */
+    @GetMapping("/documents/{docId}")
+    public Result<KnowledgeDocumentVO> get(@PathVariable String docId) {
+        return Result.success(adminService.get(docId));
+    }
+
+    /**
+     * 重新切块（重建索引）。
+     *
+     * @param mode {@code async}（发 MQ，默认）/ {@code sync}（当前线程当场做）
+     */
+    @PostMapping("/documents/{docId}/reindex")
+    public Result<KnowledgeDocumentVO> reindex(@PathVariable String docId,
+                                                @RequestParam(value = "mode", defaultValue = "async") String mode,
+                                                HttpServletRequest request) {
+        ChunkTaskDispatcher.Mode dispatchMode = "sync".equalsIgnoreCase(mode)
+                ? ChunkTaskDispatcher.Mode.SYNC : ChunkTaskDispatcher.Mode.ASYNC;
+        return Result.success(adminService.reindex(docId, dispatchMode, currentUser(request)));
+    }
+
+    /** 删文档（连带规则行、向量分块与原始文件）。 */
+    @DeleteMapping("/documents/{docId}")
+    public Result<Void> delete(@PathVariable String docId, HttpServletRequest request) {
+        adminService.delete(docId, currentUser(request));
+        return Result.success(null);
+    }
+
+    /** 预览原文。 */
+    @GetMapping("/documents/{docId}/preview")
+    public Result<Map<String, String>> preview(@PathVariable String docId) {
+        return Result.success(Map.of("content", adminService.preview(docId)));
+    }
+
+    private static String currentUser(HttpServletRequest request) {
+        Object value = request.getAttribute("mvp.username");
+        return value == null ? "unknown" : String.valueOf(value);
+    }
+}

@@ -47,6 +47,14 @@ public class UserAccountPO {
     /** ACTIVE / DISABLED。 */
     private String status;
 
+    /**
+     * ★ 站 28：用户角色。
+     *
+     * <p>{@code USER} = 普通用户（可用 search_policy 查政策）；
+     * {@code ADMIN} = 可管理知识库（上传 / 重切 / 删除）。</p>
+     */
+    private String role;
+
     private LocalDateTime createTime;
 
     private LocalDateTime updateTime;
@@ -101,6 +109,15 @@ public class UserAccountPO {
 
     public String getStatus() {
         return status;
+    }
+
+    /** 角色（USER / ADMIN）；空视为 USER。 */
+    public String getRole() {
+        return role == null || role.isBlank() ? com.example.mvp.security.UserRole.USER : role;
+    }
+
+    public void setRole(String role) {
+        this.role = role;
     }
 
     public void setStatus(String status) {

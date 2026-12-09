@@ -26,6 +26,10 @@
       ⚠️ 主仓库 customer_work 仍锁 JDK 17，两边不要混用编译产物。
     -->
     <java.version>21</java.version>
+    <!-- ★ 站 28：知识管理面的依赖（多格式解析 / 对象存储 / 异步消息） -->
+    <tika.version>3.2.3</tika.version>
+    <minio.version>8.5.17</minio.version>
+    <rocketmq-spring-boot-starter.version>2.3.6</rocketmq-spring-boot-starter.version>
     <maven.compiler.source>21</maven.compiler.source>
     <maven.compiler.target>21</maven.compiler.target>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
@@ -141,8 +145,14 @@
         一个文档解析器都用不到 ⇒ 不进镜像。
 
         ⚠️ 排除是有风险的（真用到 Reader 会 NoClassDefFoundError）——
-        本站只涉及 PgVectorStore / SimpleKnowledge / TextChunker 三件，
+        站 19 时本站只涉及 PgVectorStore / SimpleKnowledge / TextChunker 三件，
         站 19 的真机冒烟测（insert + retrieve）就是这条边界的证据。
+
+        ★ 站 28 反转了这个决定：知识管理面要支持【上传文档 → 多格式解析】，
+        所以 Tika 要进来 —— 但【显式引入、版本自己定】（见下面的 tika-core /
+        tika-parsers-standard-package 依赖），而不是靠扩展件的传递依赖
+        （那个版本不可控）。
+        ⇒ 这条排除仍然有价值：它保证【框架扩展件不会偷偷拖进一整套解析器】。
       -->
       <exclusions>
         <exclusion>
@@ -154,6 +164,44 @@
           <artifactId>*</artifactId>
         </exclusion>
       </exclusions>
+    </dependency>
+
+    <!--
+      ★ 站 28：多格式文档解析（Tika）。
+      【实测】parsers-standard-package 带进来 30 个 jar、28.5 MB —— 这是本站为
+      「上传 PDF/Word/Markdown 就能进 RAG」付出的代价（用户拍板：全套）。
+      ⚠️ Tika 的 parseToString 只抽纯文本；表格/图片的【版面结构】不做
+        （本站的知识是「一条规则一行」的文本形态，不需要版面还原）。
+    -->
+    <dependency>
+      <groupId>org.apache.tika</groupId>
+      <artifactId>tika-core</artifactId>
+      <version>${tika.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>org.apache.tika</groupId>
+      <artifactId>tika-parsers-standard-package</artifactId>
+      <version>${tika.version}</version>
+    </dependency>
+
+    <!--
+      ★ 站 28：对象存储（上传的原始文件）—— 与客户项目同款 MinIO 客户端。
+      端点/凭据由环境变量给；bucket 不存在时自动建。
+    -->
+    <dependency>
+      <groupId>io.minio</groupId>
+      <artifactId>minio</artifactId>
+      <version>${minio.version}</version>
+    </dependency>
+
+    <!--
+      ★ 站 28：异步切块的消息通道（照 ragent 的做法：真 MQ + 消费者）。
+      RocketMQ 5.2.0 自带重试 / 死信 / 事务消息 —— 这正是「上传后异步切块」需要的语义。
+    -->
+    <dependency>
+      <groupId>org.apache.rocketmq</groupId>
+      <artifactId>rocketmq-spring-boot-starter</artifactId>
+      <version>${rocketmq-spring-boot-starter.version}</version>
     </dependency>
 
     <!--

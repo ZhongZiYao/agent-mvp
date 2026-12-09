@@ -19,7 +19,10 @@ import java.sql.Statement;
  * ⇒ 文档里引用 target 下的脚本，别人照着做就会「文件不存在」。</p>
  *
  * <p>⚠️ 按分号切语句：这些迁移里没有字符串内含 {@code ';'} 的情况，
- * 且整行 {@code --} 注释会先被剥掉。</p>
+ * 且整行 {@code --} 注释会先被剥掉。
+ * <b>★ 但 {@code DO $$ ... $$} 块里有分号</b> ⇒ 切之前先把整块挖出来占位，
+ * 切完再放回去（否则 PL/pgSQL 块会被切碎 ⇒ 语法错误）。
+ * 【实测】这是站 28 跑真机时踩到的：V6 的幂等补丁是 DO 块，被切碎后直接语法错误。</p>
  */
 public class ApplySql {
 
@@ -36,7 +39,7 @@ public class ApplySql {
             for (String file : args) {
                 String sql = Files.readString(Path.of(file), StandardCharsets.UTF_8);
                 int applied = 0;
-                for (String stmt : sql.split(";")) {
+                for (String stmt : splitStatements(sql)) {
                     String one = stripComments(stmt).trim();
                     if (one.isEmpty()) {
                         continue;
@@ -48,12 +51,62 @@ public class ApplySql {
                 }
                 System.out.println(file + " => 执行 " + applied + " 条语句");
             }
-            try (Statement st = c.createStatement();
-                 java.sql.ResultSet rs = st.executeQuery("select count(*) from cs_knowledge")) {
-                rs.next();
-                System.out.println("cs_knowledge 当前条数 = " + rs.getInt(1));
-            }
+            printCount(c, "cs_knowledge");
+            // ★ 向量表也看一眼：上传/删除文档后它必须跟着变（不然召回的是「已下架」的内容）
+            printCount(c, "cs_knowledge_vector");
         }
+    }
+
+    /** 打印一张表的行数（表不存在时跳过）。 */
+    private static void printCount(Connection c, String table) {
+        try (Statement st = c.createStatement();
+             java.sql.ResultSet rs = st.executeQuery("select count(*) from " + table)) {
+            rs.next();
+            System.out.println(table + " 当前条数 = " + rs.getInt(1));
+        } catch (Exception e) {
+            System.out.println(table + " 统计跳过：" + e.getMessage());
+        }
+    }
+
+    /**
+     * 按分号切语句，但<b>保护 {@code $$ ... $$} 块</b>（PL/pgSQL 的 DO 块里有分号）。
+     */
+    private static java.util.List<String> splitStatements(String sql) {
+        java.util.List<String> parts = new java.util.ArrayList<>();
+        java.util.List<String> blocks = new java.util.ArrayList<>();
+        StringBuilder current = new StringBuilder();
+        int i = 0;
+        while (i < sql.length()) {
+            if (sql.startsWith("$$", i)) {
+                int end = sql.indexOf("$$", i + 2);
+                if (end < 0) {
+                    current.append(sql, i, sql.length());
+                    break;
+                }
+                blocks.add(sql.substring(i, end + 2));
+                current.append("\u0000BLOCK").append(blocks.size() - 1).append("\u0000");
+                i = end + 2;
+                continue;
+            }
+            char c = sql.charAt(i);
+            if (c == ';') {
+                parts.add(current.toString());
+                current.setLength(0);
+            } else {
+                current.append(c);
+            }
+            i++;
+        }
+        parts.add(current.toString());
+        java.util.List<String> result = new java.util.ArrayList<>();
+        for (String part : parts) {
+            String restored = part;
+            for (int index = 0; index < blocks.size(); index++) {
+                restored = restored.replace("\u0000BLOCK" + index + "\u0000", blocks.get(index));
+            }
+            result.add(restored);
+        }
+        return result;
     }
 
     /** 去掉整行注释（SQL 里没有字符串内的 ';'，所以按行剥注释是安全的）。 */

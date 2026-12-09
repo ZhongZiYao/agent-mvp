@@ -35,7 +35,7 @@ public class UserScopeConfig {
     public MybatisPlusInterceptor mybatisPlusInterceptor() {
         MybatisPlusInterceptor interceptor = new MybatisPlusInterceptor();
         interceptor.addInnerInterceptor(new TenantLineInnerInterceptor(new UserScopeLineHandler()));
-        log.info("[scope] DAO 层用户范围过滤已启用（列 = user_id，忽略 = cs_user / cs_knowledge / cs_knowledge_vector）");
+        log.info("[scope] DAO 层用户范围过滤已启用（列 = user_id，忽略 = cs_user / cs_knowledge / cs_knowledge_vector / cs_knowledge_document）");
         return interceptor;
     }
 }

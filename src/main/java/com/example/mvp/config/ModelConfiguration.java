@@ -40,7 +40,9 @@ import org.springframework.context.annotation.Configuration;
         // 站 19：RAG 参数（向量库 / 嵌入模型 / 召回条数 / 阈值 / 切块）
         RagProperties.class,
         // 站 23：精排 + 证据闸门参数
-        RerankProperties.class})
+        RerankProperties.class,
+        // 站 28：知识管理面参数（对象存储 / 解析 / 消息通道）
+        com.example.mvp.knowledge.KnowledgeProperties.class})
 public class ModelConfiguration {
 
     /**
