@@ -195,6 +195,11 @@ services:
       MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-minioadmin}
       MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-minioadmin}
       MINIO_BUCKET: ${MINIO_BUCKET:-mvp-knowledge}
+    depends_on:
+      minio:
+        condition: service_healthy
+      rmqnamesrv:
+        condition: service_healthy
       ROCKETMQ_NAME_SERVER: rmqnamesrv:9876
       ROCKETMQ_TOPIC_KNOWLEDGE_CHUNK: ${ROCKETMQ_TOPIC_KNOWLEDGE_CHUNK:-mvp-knowledge-chunk}
     healthcheck:

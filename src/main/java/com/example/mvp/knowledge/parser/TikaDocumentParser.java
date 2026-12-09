@@ -3,6 +3,7 @@ package com.example.mvp.knowledge.parser;
 import org.apache.tika.Tika;
 import org.apache.tika.metadata.Metadata;
 import org.apache.tika.parser.AutoDetectParser;
+import org.apache.tika.parser.AutoDetectParserConfig;
 import org.apache.tika.parser.ParseContext;
 import org.apache.tika.sax.BodyContentHandler;
 import org.slf4j.Logger;
@@ -55,8 +56,41 @@ public class TikaDocumentParser implements DocumentParser {
             "application/vnd.ms-powerpoint",
             "application/vnd.openxmlformats-officedocument.presentationml.presentation");
 
+    /** 抽取文本的长度上限（防「一个 10 MB 文件抽出 200 MB 文本」把内存打爆）。 */
+    private static final int MAX_STRING_LENGTH = 200_000;
+    /** 单次解析的时限（秒）—— 解析器遇到畸形文件可能卡死，不能把消费者线程占住。 */
+    private static final int PARSE_TIMEOUT_SECONDS = 30;
+
     private final Tika tika = new Tika();
+    /**
+     * ★ 解析器加固（上传是【不可信输入】）：
+     * <ul>
+     *   <li>{@code maximumCompressionRatio} —— zip 炸弹防护（解压比上限）；</li>
+     *   <li>{@code maximumDepth} / {@code maximumPackageEntryDepth} —— 嵌套文档深度上限；</li>
+     *   <li>{@link #MAX_STRING_LENGTH} —— 抽取文本的长度上限（配合 BodyContentHandler）；</li>
+     *   <li>{@link #PARSE_TIMEOUT_SECONDS} —— 单次解析的时限（畸形文件不能占住消费者线程）。</li>
+     * </ul>
+     * ⚠️ 残余风险：Tika 自身的解析器 CVE —— 用【版本锁定】（3.2.3）+ 文件大小上限兜底，
+     *   真正的修法是跟着 Tika 升版本。
+     */
+    private final AutoDetectParserConfig parserConfig = new AutoDetectParserConfig();
     private final AutoDetectParser parser = new AutoDetectParser();
+
+    public TikaDocumentParser() {
+        // zip 炸弹：解压比上限（超过就判为异常文档）
+        parserConfig.setMaximumCompressionRatio(100L);
+        // 嵌套文档深度上限（doc 里套 doc）
+        parserConfig.setMaximumDepth(10);
+        parserConfig.setMaximumPackageEntryDepth(10);
+        parser.setAutoDetectParserConfig(parserConfig);
+    }
+    /** 解析跑在独立线程上 ⇒ 能给它一个超时（卡死的解析器不能占住 MQ 消费者）。 */
+    private final java.util.concurrent.ExecutorService executor =
+            java.util.concurrent.Executors.newSingleThreadExecutor(runnable -> {
+                Thread thread = new Thread(runnable, "tika-parser");
+                thread.setDaemon(true);   // 守护线程：不拖住 JVM 退出
+                return thread;
+            });
 
     @Override
     public boolean canParse(String mimeType) {
@@ -78,13 +112,32 @@ public class TikaDocumentParser implements DocumentParser {
 
     @Override
     public ParsedDocument parse(InputStream content, String mimeType) {
+        // ★ 加超时：畸形文件（zip 炸弹、坏 PDF）可能让解析器卡很久 ⇒ 不能占住消费者线程
+        java.util.concurrent.Future<ParsedDocument> future =
+                executor.submit(() -> doParse(content, mimeType));
+        try {
+            return future.get(PARSE_TIMEOUT_SECONDS, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (java.util.concurrent.TimeoutException e) {
+            future.cancel(true);
+            throw new IllegalStateException("文档解析超时（>" + PARSE_TIMEOUT_SECONDS + "s）");
+        } catch (java.util.concurrent.ExecutionException e) {
+            throw new IllegalStateException("文档解析失败：" + e.getMessage(), e.getCause());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("文档解析被中断");
+        }
+    }
+
+    /** 真正干活的解析（跑在独立线程上）。 */
+    private ParsedDocument doParse(InputStream content, String mimeType) {
         try {
             Metadata metadata = new Metadata();
             if (mimeType != null && !mimeType.isBlank()) {
                 metadata.set(Metadata.CONTENT_TYPE, mimeType);
             }
-            BodyContentHandler handler = new BodyContentHandler(-1);
-            parser.parse(content, handler, metadata, new ParseContext());
+            BodyContentHandler handler = new BodyContentHandler(MAX_STRING_LENGTH);
+            ParseContext context = new ParseContext();
+            parser.parse(content, handler, metadata, context);
             String text = handler.toString();
             String detected = metadata.get(Metadata.CONTENT_TYPE);
             return new ParsedDocument(text, detected == null ? mimeType : detected, text.length());
