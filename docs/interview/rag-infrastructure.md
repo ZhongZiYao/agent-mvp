@@ -51,6 +51,12 @@ public interface io.agentscope.core.rag.Knowledge {
 `VDBStoreBase` 接口只有 3 个方法（`add` / `search` / `delete`）。
 
 > **JD 说「熟悉数据库（MySQL/PostgreSQL/Redis 等）」** ——
+> ★ **站 10 已落地**：agent-mvp 现在就是 **PostgreSQL 17 + pgvector** ——
+> 业务表与向量表同库，`cs_knowledge_vector` 配 HNSW 索引（`vector_cosine_ops`）。
+> 这条不再需要「为了贴 JD 而多挂一个依赖」，而是**已经有一个 PG + 向量检索的落地**
+> （实测：`vector(1536)` 写入、`metadata->>'category'` JSONB 查询、`<=>` 余弦召回、
+> `EXPLAIN` 确认走 `idx_kv_embedding` 的 HNSW 索引）。
+> 框架侧仍可用 `PgVectorStore` 接管检索面，或直接用我们自己的表。
 > 如果想在这条上加分，用 `PgVectorStore` 会更贴（PostgreSQL + 向量扩展正好在 JD 列表里）。
 > 但**面试前不建议**：多一个外部依赖 = 多一个失败点，而 `InMemoryStore` 已经够证明「RAG 跑通了」。
 

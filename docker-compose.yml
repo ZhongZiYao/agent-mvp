@@ -2,13 +2,22 @@
 # agent-mvp —— 基础设施编排（本地开发与演示）
 #
 # 起法参照【苍穹外卖】的 .devops/docker-compose.yml：
-#   container_name: sky-mysql / sky-redis → 本项目 mvp-mysql / mvp-redis
+#   container_name: sky-mysql / sky-redis → 本项目 mvp-postgres / mvp-redis
 #   同一份 mysql:8.0 + redis:7-alpine、独立命名卷、健康检查、bridge 网络。
+#
+# ★ 站 10：MySQL → PostgreSQL
+#   换库原因（实测 + 选型）：
+#     ① RAG 与向量存储：pgvector 提供 vector 类型 + HNSW 索引，MySQL 8 没有原生向量类型；
+#        做法照搬 ragent（resources/docker/dev-infra.compose.yaml + resources/database/schema_pg.sql）。
+#     ② 字符集：PG 的数据库编码固定 UTF-8，不存在 MySQL 那套四层协商 ——
+#        站 9 在 MySQL 上踩过「官方镜像加载 init 脚本时客户端按 latin1 声明字节
+#        ⇒ 种子数据中文双重编码」的坑（实测复现），换到 PG 后这类 bug 从根上消失。
+#     ③ DDL 事务化：迁移脚本可整体回滚。
 #
 # 与苍穹外卖的四处【有意改动】：
 #   ① 容器名前缀 sky- → mvp-（避免与本机其它容器冲突）
 #   ② 密钥从硬编码改为环境变量（.env 提供），不落文件
-#   ③ MySQL 建表脚本从 ./sql/sky.sql 单文件 → ./mysql/init 目录（可放多个脚本）
+#   ③ MySQL 建表脚本从 ./sql/sky.sql 单文件 → ./postgres/init 目录（可放多个脚本）
 #   ④ 额外加了 app 服务（默认不启动），本地开发仍用 mvn spring-boot:run
 #
 # ⚠️ 去掉了 version 字段 —— 苍穹外卖那份有，但 Compose v2 已废弃该字段
@@ -24,35 +33,34 @@
 # =============================================================================
 
 services:
-  # ── MySQL 8.0（对应 sky-mysql）────────────────────────────────────
-  mysql:
-    image: mysql:8.0
-    container_name: mvp-mysql
+  # ── PostgreSQL 17 + pgvector（对应 sky-mysql）────────────────────────
+  postgres:
+    # ⚠️ 必须带 pgvector —— 知识库向量表 cs_knowledge_vector 依赖 vector 类型与 hnsw 索引
+    image: pgvector/pgvector:pg17
+    container_name: mvp-postgres
     restart: unless-stopped
     environment:
-      MYSQL_ROOT_PASSWORD: ${MYSQL_PASSWORD:-123456}
-      MYSQL_DATABASE: ${MYSQL_DATABASE:-customer_service}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-123456}
+      POSTGRES_DB: ${POSTGRES_DB:-customer_service}
       TZ: Asia/Shanghai
-    command:
-      # ⚠️ 字符集必须显式指定 —— MySQL 默认的 latin1 会让中文知识库内容变成乱码，
-      #    而这种 bug 只在真机读数据时才暴露。
-      - --character-set-server=utf8mb4
-      - --collation-server=utf8mb4_unicode_ci
     ports:
-      - "${MYSQL_PORT:-3306}:3306"
+      - "${POSTGRES_PORT:-5432}:5432"
     volumes:
-      - mysql-data:/var/lib/mysql
-      # 首次启动自动执行 SQL；如需重置库，删除 mysql-data 卷再 up。
-      - ./mysql/init:/docker-entrypoint-initdb.d:ro
+      - postgres-data:/var/lib/postgresql/data
+      # 首次启动自动执行 SQL；如需重置库，删除 postgres-data 卷再 up。
+      # ⚠️ 官方镜像用 psql -v ON_ERROR_STOP=1 跑这些脚本 —— 有一条失败就整体失败，
+      #    不会留下「建了一半的库」。
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
     networks:
       - mvp-net
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-p${MYSQL_PASSWORD:-123456}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-customer_service}"]
       interval: 5s
       timeout: 5s
       retries: 20
 
-  # ── Redis 7（对应 sky-redis）──────────────────────────────────────
+  # ── Redis 7（对应 sky-redis）────────────────────────────────────────
   redis:
     image: redis:7-alpine
     container_name: mvp-redis
@@ -79,7 +87,7 @@ services:
     container_name: mvp-app
     restart: unless-stopped
     depends_on:
-      mysql:
+      postgres:
         condition: service_healthy
       redis:
         condition: service_healthy
@@ -90,15 +98,17 @@ services:
     environment:
       # ⚠️ 密钥【不】写在这里、也不进镜像 —— 由 .env 提供。
       MINIMAX_API_KEY: ${MINIMAX_API_KEY:-}
-      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-123456}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-123456}
       REDIS_PASSWORD: ${REDIS_PASSWORD:-123456}
       MVP_STATE_STORE: redis
+      MVP_CHAT_LOG_STORE: jdbc
       REDIS_HOST: redis
       REDIS_PORT: "6379"
       REDIS_KEY_PREFIX: agent-mvp
-      MVP_DB_URL: jdbc:mysql://mysql:3306/${MYSQL_DATABASE:-customer_service}?useUnicode=true&characterEncoding=utf8&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai
-      MVP_DB_USERNAME: root
-      MVP_DB_PASSWORD: ${MYSQL_PASSWORD:-123456}
+      MVP_DATASOURCE_ENABLED: "true"
+      MVP_DB_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-customer_service}
+      MVP_DB_USERNAME: ${POSTGRES_USER:-postgres}
+      MVP_DB_PASSWORD: ${POSTGRES_PASSWORD:-123456}
     healthcheck:
       test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8088 && echo ok"]
       interval: 15s
@@ -111,5 +121,5 @@ networks:
     driver: bridge
 
 volumes:
-  mysql-data:
+  postgres-data:
   redis-data:

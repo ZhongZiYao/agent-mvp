@@ -4,10 +4,10 @@
 
 **定位**：AgentScope Java 单模块 Agent 示例工程，后端 Spring Boot + WebFlux，前端 Vue 3。
 
-**技术栈**：AgentScope Java 2.0.5 · Spring Boot 4.1.3 · Java 21 · WebFlux
-**前端**：Vue 3.5 + TypeScript 6 + Vite 8 + Pinia 2
-**持久化**：Redis（框架扩展件，自带版本 CAS）· Docker 多阶段构建 · GitHub Actions
-**测试**：后端 84 条 + 前端 24 条全绿，全部用假模型，不联网、不烧 token
+**技术栈**：AgentScope Java 2.0.5 · Spring Boot 4.1.3 · Java 21 · Spring MVC（站 7 从 WebFlux 换掉）
+**前端**：Vue 3.5 + TypeScript 6 + Vite 8 + Pinia 2 + Element Plus（站 9）
+**持久化**：PostgreSQL 17 + pgvector（业务库与向量库同库）· Redis（框架扩展件，自带版本 CAS）· Docker 多阶段构建 · GitHub Actions
+**测试**：后端 106 条 + 前端 32 条全绿，全部用假模型，不联网、不烧 token
 
 ---
 
@@ -20,7 +20,7 @@
 | 零件 | 作用 |
 |---|---|
 | `OpenAIChatModel`（`SwappableModel` 包装） | 模型接入，可运行时热替换 |
-| `Toolkit` + `OrderTools` | 工具定义与调用（`@Tool` / `@ToolParam`，schema 由框架生成） |
+│   │   ├── OrderTools                 业务工具（查 cs_order 真表）
 | `MvpGovernanceAssembler` | 治理唯一入口：中间件链 + 冲突策略 + `contextFor` |
 | `permissionContext` | 框架 `PermissionEngine` 的权限判定 |
 | `InMemoryAgentStateStore` | 短期记忆（会话状态） |
@@ -73,7 +73,7 @@ order 数值只决定执行顺序（框架按 `order()` 降序重排），定义
 
 1. **知识检索（RAG）** —— 知识库挂载 + 检索注入（绕开已标 `forRemoval` 的 `rag.Knowledge`，
    走 `KnowledgeRetrievalTools` + `RAGMode.AGENTIC`）。
-2. **真实业务数据** —— `OrderTools` 现在是假数据，需要接到真实订单/退款数据源。
+2. **真实业务数据** —— ★ 站 7 已接真表：`OrderTools` 查 `cs_order`（PostgreSQL），不再编状态。
 3. **MCP 工具接入** —— 通过 `toolkit.registerMcpClient` 挂外部工具。
 4. **接入层工程** —— 鉴权、幂等、多租户、后台管理。
 5. **多 Agent 编排** —— 站 7 的框架真空区（core 有 `SubagentEventBus`，无编排器）。
@@ -111,6 +111,41 @@ GET  /api/assembly
 > ⚠️ **Windows Git Bash 的 `curl -d` 会把中文按本地编码发送**（不是 UTF-8）⇒ 服务端回 400。
 > 用 `curl --data-binary @file.json` 或 Python 的 UTF-8 请求体。**这是客户端的问题，不是服务端。**
 
+### 站 10：PostgreSQL + pgvector（真机）
+
+```powershell
+docker compose up -d postgres          # PG 17 + pgvector（5432），init 脚本自动建表 + 灌种子数据
+$env:MVP_DATASOURCE_ENABLED='true'     # 默认 false —— 不装数据库也能跑起来
+$env:MVP_CHAT_LOG_STORE='jdbc'         # 默认 memory
+mvn -B spring-boot:run
+```
+
+连接信息（本地）：`127.0.0.1:5432`，库 `customer_service`，账号 `postgres` / `123456`。
+
+> ⚠️ 换库不只是改连接串：DDL 方言（`AUTO_INCREMENT`→identity、`ON UPDATE`→触发器）、
+> 排序规则语义（`utf8mb4_unicode_ci`→`CITEXT`）、类型映射（`json`→`TEXT`/`jsonb`）都要跟着走。
+> 换库前还在 MySQL 上实测踩过一次字符集坑（官方镜像加载 init 脚本时客户端按 latin1 声明字节
+> ⇒ 种子数据中文双重编码）—— PG 的数据库编码固定 UTF-8，这类问题从根上消失。
+> 详见 `docs/interview/station10-postgres-migration.md`。
+
+### 本地启动配置放在 `.env`（IDEA 里点「运行」也生效）
+
+`spring.config.import` 把 `.env` 当 properties 文件导入，于是这些开关不必靠 shell 环境变量：
+
+```
+MVP_DATASOURCE_ENABLED=true   # 数据库装配（OrderService / UserAccountService）
+MVP_CHAT_LOG_STORE=jdbc       # 消息落 cs_message
+MVP_STATE_STORE=redis         # 短期记忆外置
+REDIS_PASSWORD=123456
+MVP_JWT_SECRET=...            # JWT 签名密钥（换值 → 旧 token 全部失效）
+```
+
+> ⚠️ 这些键对应的属性名是 `mvp.datasource.enabled` / `mvp.chat-log.store` / `mvp.auth.jwt-secret`
+> —— **必须写在 `mvp:` 命名空间下**。站 10 之前它们误写在 `spring:` 下，
+> 而代码读的是 `mvp.*` ⇒ 开关全部失效；只是因为当时一直用 OS 环境变量启动
+> （环境变量源有「下划线→点」映射）才歪打正着。详见
+> `docs/interview/station10-postgres-migration.md` 的 5.5 节。
+
 ### 站 5：Redis 状态持久化（真机）
 
 ```powershell
@@ -138,7 +173,7 @@ npm run build      # vue-tsc -b && vite build
 
 ```powershell
 docker build -t agent-mvp:ci .        # 多阶段构建：build 阶段跑测试，runtime 只带 jar
-docker compose up                     # app + redis，密钥从 .env 注入，不进镜像
+docker compose up                     # app + postgres(pgvector) + redis，密钥从 .env 注入，不进镜像
 ```
 
 - `Dockerfile` —— 多阶段；**`.env` 被 `.dockerignore` 挡在镜像外**；运行阶段用非 root 用户。
@@ -185,12 +220,13 @@ agent-mvp/
 │   ├── ChatStreamController           站 6：SSE 出口
 │   └── model/                         SwappableModel（模型热替换）
 ├── src/main/resources/application.yml
-├── src/test/java/com/example/mvp/    16 个测试类 / 84 条
+├── src/test/java/com/example/mvp/    19 个测试类 / 106 条
 ├── src/test/http/mvp-api.http
-├── mvp-web/                         前端（流式对话 / 24 条测试）
+├── mvp-web/                         前端（流式对话 / 32 条测试）
 │   └── narrow-check.html            窄屏布局核对工具（仅 dev server 可见，不进生产构建）
+├── postgres/init/01-schema.sql      PG schema + 种子数据（8 张表，含向量表与 HNSW 索引）
 ├── Dockerfile                       多阶段构建（非 root，.env 不入镜像）
-├── docker-compose.yml               app + redis
+├── docker-compose.yml               app + postgres(pgvector) + redis
 ├── .github/workflows/ci.yml         后端 + 前端 + 镜像三道门禁（零 secret）
 └── scripts/                         check-minimax.ps1 · mock_openai.py
 ```
