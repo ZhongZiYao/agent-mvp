@@ -84,8 +84,14 @@ public class MinerUTasksDocumentParser implements StructuredDocumentParser {
         MinerUTasksClient.TaskReceipt receipt =
                 client.createTask(fileName, content.length, sha256(content));
         // ② PUT 字节（用回执里给的 headers）
-        client.upload(receipt.uploadUrl(), receipt.uploadHeaders(), content);
-        log.info("[knowledge] MinerU 自建源文件上传完毕 taskId={} fileName={}", receipt.taskId(), fileName);
+        //    ★ 回执里没有 upload ⇒ 哈希缓存命中，服务端已有这份字节 ⇒ 【不用传】，直接轮询
+        if (receipt.uploadUrl() != null && !receipt.uploadUrl().isBlank()) {
+            client.upload(receipt.uploadUrl(), receipt.uploadHeaders(), content);
+            log.info("[knowledge] MinerU 自建源文件上传完毕 taskId={} fileName={}", receipt.taskId(), fileName);
+        } else {
+            log.info("[knowledge] MinerU 自建命中哈希缓存，跳过上传 taskId={} fileName={}",
+                    receipt.taskId(), fileName);
+        }
 
         // ③ 轮询到该文件完成 / 失败 / 超时
         MinerUTasksClient.FileState state = awaitCompletion(receipt.taskId());

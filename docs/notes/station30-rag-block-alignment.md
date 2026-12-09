@@ -128,7 +128,7 @@
 
 | 项 | 结果 |
 |---|---|
-| 后端全量 `mvn -o test` | ✅ **366 tests / 0 failures / 0 errors**（站 29 是 323；+43 = 解析层 32 + 分块内核 8 + MinerU 轻量 API 3，另减去已删用例） |
+| 后端全量 `mvn -o test` | ✅ **371 tests / 0 failures / 0 errors**（站 29 是 323；+48 = 解析层 32 + 分块内核 8 + MinerU SaaS 轻量 3 + 自建 Tasks 5，另减去已删用例） |
 | 前端 `npm run test` | ✅ 22 tests / 3 files |
 | 前端 `npm run build` | ✅ |
 
@@ -198,7 +198,45 @@
 ⚠️ **只验过轻量模式的 `/pdf/…/full.md` 这条路径**；
 精准模式的 `full_zip_url`（另一个前缀）未验（OSS 对另一个前缀返回 403）⇒ 用精准模式时若兜底没生效，属预期。
 
-### 4.6 与站 29 的对比（同一份 PDF）
+### 4.6 ★ 自建 MinerU（Tasks API）真机实测 —— 三条 MinerU 通路全部验过
+
+**部署（省资源路线）**：`deploy/mineru/Dockerfile` = `python:3.12-slim` + `pip install mineru>=4.0,<5`
+（4.x 基础包自带 ONNX 小模型运行时 + llama.cpp，**CPU 可跑**）⇒ **镜像只有 479 MB**
+（官方 compose 那个基于 vllm 的镜像是 8~15 GB，且官方文档明说非 NVIDIA 设备的 Docker 部署待更新）。
+
+```bash
+docker build -t mvp-mineru:4 -f deploy/mineru/Dockerfile deploy/mineru
+docker run --rm -e MINERU_MODEL_SOURCE=modelscope -v mvp-mineru-home:/root/.mineru \
+  mvp-mineru:4 mineru-kit models download --tier basic        # basic 档模型，ModelScope 源 22~25 MB/s
+docker run -d --name mvp-mineru -p 8000:8000 -e MINERU_MODEL_SOURCE=modelscope \
+  -v mvp-mineru-home:/root/.mineru mvp-mineru:4 \
+  mineru-kit api-server --host 0.0.0.0 --port 8000 --tier basic
+# 应用侧：MVP_MINERU_SELF_HOSTED=true MVP_MINERU_TIER=basic
+```
+
+【实测】
+
+| 项 | 结果 |
+|---|---|
+| `/v1/health` | `{"status":"ok","version":"4.4.0","features":{"task_output_formats":["default","docx","html","latex"],"sources":["upload","url"]}}` |
+| `/v1/tiers` | `flash` + `basic`（没有 standard/advanced ⇒ 显存 8GB 不够 vlm） |
+| 空载内存 | **68 MiB**（模型按需加载） |
+| **解析 2 页 PDF（basic 档，纯 CPU）** | **7.0 秒**，产出 **4 个段落块**，每块都是完整句子/段落 |
+| **应用侧完整上传**（自建模式） | `PENDING` → `READY`，**blockCount=1 / chunkCount=1**（4 个段落块被打包器并成 1 块：466 字 < 1024，按「一节一块」的口径） |
+
+★ **三条 MinerU 通路现在全部真机验过**：
+
+| 通路 | 需要 Key | 2 页 PDF 的结果 |
+|---|---|---|
+| SaaS 精准解析（`/api/v4/file-urls/batch`） | ✅ 要 | 未验（本机没 Token） |
+| SaaS Agent 轻量（`/api/v1/agent/parse/file`） | ❌ 不要 | ✅ 1 个块（整篇，466 字） |
+| **自建 Tasks API（`/v1/tasks`）** | ❌ 不要 | ✅ **4 个段落块**，应用侧打包成 1 块 |
+
+★ **踩到并修掉的一个协议细节**：同一个文件第二次提交时 MinerU **命中哈希缓存** ⇒
+创建回执里**没有 `upload` 对象**（官方文档：「有效哈希缓存命中会跳过上传」）⇒
+第一版客户端把它当成「uploadUrl 不能为空」的错误抛了；现在**跳过 PUT 直接轮询**，并补了契约用例。
+
+### 4.7 与站 29 的对比（同一份 PDF）
 
 | | 站 29（Tika 抽纯文本 + 空行分段） | 站 30（MinerU 版面还原 + 结构化 Block） |
 |---|---|---|
@@ -234,12 +272,12 @@ PDF / Word / PPT 的版面还原是**云端服务**（MinerU 官方托管算力�
 
 ## 6. 局限（诚实写在前面）
 
-1. ★ **PDF 路径已真机验证过**（走免 Token 的 Agent 轻量 API）：2 页政策 PDF ⇒ **1 个完整段落的块**。
-   但**精准解析 API（要 Token、ragent 用的那套）还没验过** —— 本机没有 Token；
-   它与轻量模式的差别在：表格与公式识别、zip 输出（图片/版面 JSON）、≤200MB / ≤600页 / 批量。
-   要验它需要 `MVP_MINERU_API_KEY`（官网「API 管理 → Token」自助创建，每天 2000 页免费额度）。
-   ⇒ **另外**：本机代理连不上 MinerU 的结果 CDN 域名 ⇒ 客户端做了同 bucket 兜底（§4.5），
-   这条兜底是本机网络环境的产物，别的环境未必需要（但留着无害）。
+1. ★ **PDF 路径已真机验证过两条**（免 Token 的 SaaS 轻量 API、**自建 Tasks API**）。
+   还差一条：**SaaS 精准解析 API（要 Token、ragent 用的那套）** —— 本机没有 Token；
+   它与另两条的差别在：表格与公式识别、zip 输出（图片/版面 JSON）、≤200MB / ≤600页 / 批量。
+   要验它需要 `MVP_MINERU_API_KEY`（官网「API 管理 → Token」自助创建）。
+   ⇒ **另外**：本机代理连不上 MinerU 的结果 CDN 域名 ⇒ SaaS 客户端做了同 bucket 兜底（§4.5），
+   这条兜底是本机网络环境的产物，别的环境未必需要（但留着无害）；自建模式不涉及 CDN。
 2. **表结构还原没做**：Tika 只抽纯文本这条路已经不用了，但 MinerU 的表格是 HTML ⇒
    `HtmlTableChunker` 按 `<tr>` 切并渲染成 KV；**没验过真实 MinerU 表格的形态**。
 3. **不做图生文**：图片块的向量文本回落成图注/链接（划线了，不在范围）。
