@@ -109,9 +109,12 @@ class MinerUDocumentParserTest {
     }
 
     @Test
-    @DisplayName("站30-30：★ 没有 API Key ⇒ 明确报错（提示环境变量），不退回 Tika")
+    @DisplayName("站30-30：★ 没有 API Key 且【关掉轻量模式】⇒ 明确报错（提示环境变量），不退回 Tika")
     void missingApiKeyFailsInsteadOfFallingBackToTika() {
         MinerUProperties properties = properties(null);
+        // ★ 站 30：默认会改走 MinerU 官方的 Agent 轻量 API（免 Token、≤10MB/≤20页）——
+        //   那仍然是 Markdown（不是 Tika 那种碎行解析）；关掉它才是"明确失败"。
+        properties.setAgentApiEnabled(false);
         MinerUPollingExecutor polling = new MinerUPollingExecutor(new MinerUClient(properties), properties);
         try {
             MinerUDocumentParser parser = parser(properties, polling);
