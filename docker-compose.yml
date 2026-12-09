@@ -170,6 +170,10 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      minio:
+        condition: service_healthy
+      rmqnamesrv:
+        condition: service_healthy
     ports:
       - "${APP_PORT:-8088}:8088"
     networks:
@@ -195,11 +199,7 @@ services:
       MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-minioadmin}
       MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-minioadmin}
       MINIO_BUCKET: ${MINIO_BUCKET:-mvp-knowledge}
-    depends_on:
-      minio:
-        condition: service_healthy
-      rmqnamesrv:
-        condition: service_healthy
+      # ★ 站 30：这两行原本被误写在第二个 depends_on 里（YAML 重复键 ⇒ 整份 compose 解析失败）
       ROCKETMQ_NAME_SERVER: rmqnamesrv:9876
       ROCKETMQ_TOPIC_KNOWLEDGE_CHUNK: ${ROCKETMQ_TOPIC_KNOWLEDGE_CHUNK:-mvp-knowledge-chunk}
     healthcheck:
