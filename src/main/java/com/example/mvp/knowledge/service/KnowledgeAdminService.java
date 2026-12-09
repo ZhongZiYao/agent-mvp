@@ -240,6 +240,12 @@ public class KnowledgeAdminService {
         }
     }
 
+    /** 文档是否存在（消费者用它判断「这消息是不是来晚了」）。 */
+    public boolean exists(String docId) {
+        return documentMapper.selectCount(new LambdaQueryWrapper<KnowledgeDocumentDO>()
+                .eq(KnowledgeDocumentDO::getDocId, docId)) > 0;
+    }
+
     /** 取文档行（不存在就抛 404 语义的客户端异常）。 */
     public KnowledgeDocumentDO require(String docId) {
         KnowledgeDocumentDO document = documentMapper.selectOne(

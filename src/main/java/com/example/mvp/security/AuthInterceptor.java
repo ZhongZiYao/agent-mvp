@@ -170,7 +170,7 @@ public class AuthInterceptor implements HandlerInterceptor {
             response.setStatus(HttpServletResponse.SC_FORBIDDEN);
             response.setContentType("application/json;charset=UTF-8");
             response.getWriter().write(
-                    "{\"code\":10003,\"message\":\"" + message + "\",\"data\":null}");
+                    "{\"code\":10005,\"message\":\"" + message + "\",\"data\":null}");
         } catch (Exception e) {
             // 响应已提交时写不进去 —— 客户端已断开，忽略
         }
