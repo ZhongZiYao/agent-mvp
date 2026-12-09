@@ -116,7 +116,7 @@ mvp:
     base-url: ${MVP_MODEL_BASE_URL:https://api.minimaxi.com/v1}
     # 模型 ID —— 以「你账号实际可用」为准，一键自查：
     #   powershell -ExecutionPolicy Bypass -File scripts\check-minimax.ps1
-    model: ${MVP_MODEL_MODEL:MiniMax-M4}
+    model: ${MVP_MODEL_MODEL:MiniMax-M3.1-Flash}
     stream: true
     temperature: 0.3
     # 注意字段名：MiniMax 已弃用 max_tokens，要求用 max_completion_tokens
