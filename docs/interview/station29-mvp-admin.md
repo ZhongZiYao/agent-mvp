@@ -20,11 +20,16 @@
    顶栏（品牌 + 状态推送徽标 + 用户下拉）、左侧导航、面包屑、标签页四件套齐活，
    而壳里目前只有「知识库」一个模块 —— 站点 28 的结论是「不另起 admin 应用」，
    本站做的是**另起 admin 前端**（同应用、同库、同一个 JWT 体系）。
-3. ★ **真机抓到 5 个坑**，其中两个是**「文档写了什么就以为是什么」的复发**：
+3. ★ **真机抓到 7 个坑**，其中三个是**「文档写了什么就以为是什么」的复发**：
    ① Vite 8 的 CSS 压缩默认走 `lightningcss` ⇒ 本机 WASM 报错，
       **而且它会静默丢掉 `:root` 整块**（构建不报错、测试全绿、页面上所有 `var()` 失效）；
    ② `unplugin-auto-import` / `unplugin-vue-components` 生成的类型声明
-   **必须提交** —— 不提交的话，干净克隆上第一次 `vue-tsc -b` 就报「找不到 `ElMessage`」。
+   **必须提交** —— 不提交的话，干净克隆上第一次 `vue-tsc -b` 就报「找不到 `ElMessage`」；
+   ③ ★ **测量的工具本身要先体检**：本机 `npx` 缓存里的 Playwright（1.66-alpha）
+      与已装的 Chromium（1243）**版本不匹配**，硬指定 `executablePath` 启动后，
+      **那个浏览器不加载 UA 样式表**（连 `about:blank` 里的 `div` 都算成 `display:inline`）
+      ⇒ 我据此得出的「1440 宽下上传区错位」**完全是假的**
+      （详见 §9 坑 7 —— 换 `playwright-cli` 复测，布局本来就是对的）。
 
 ---
 
@@ -200,6 +205,29 @@ mvp-admin/
 （不是签在 token 里）⇒ 后台给账号提权/降权**立即生效**，不需要重新登录。
 这正是 403 页上那个「刷新权限」按钮存在的理由。
 
+### 8.1 桌面宽度（1440×900）复测 —— 量出来的，不是看出来的
+
+窄面板（内置浏览器 835px 宽）看着正常**不等于**桌面宽度也正常 ⇒ 用 `playwright-cli`
+`resize 1440 900` 再量一遍盒模型：
+
+| 量什么 | 结果 |
+|---|---|
+| 统计条 5 张卡的行位置 | 全部 `y=151` ⇒ **一行排开**（窄面板里会 4+1 换行，那是正常的响应式） |
+| 表格 9 列 | 全部可见；`scrollWidth == clientWidth == 1154` ⇒ **无横向滚动** |
+| 拖拽区 `.el-upload` | `display:block`，1154×184 ⇒ 撑满整行 |
+| 提示文字 `.el-upload__tip` | `display:block`，`y=487` ⇒ **落在拖拽区下方**，不重叠 |
+| 「默认分类」输入框 | 内层可用 216px，而占位文字实测 **222px** ⇒ **末尾几个字被裁** ⇒ 已把宽度从 260px 提到 300px（内层 256px） |
+
+★ **占位文字那一处是真实修复**（用同字体 span 量文字宽度，与 input 可用宽度相比，量出来的）。
+
+### 8.2 关于验收样例文件
+
+仓库里的样例是 `docs/interview/fixtures/upload-demo-policy.md`；
+**浏览器里实际上传的是同内容的一份临时副本**（`station29-upload-fixture.md`，放在工作区根目录）——
+因为内置浏览器的上传接口只接受「当前会话附件」或「活动工作区内的文件」，
+agent-mvp 的绝对路径与联接路径都不在工作区（详见 §9 坑 5）。
+验收结束后临时副本已删除，仓库里只留 `upload-demo-policy.md`。
+
 ### 构建与测试（我自己复跑了一遍，不是转述）
 
 | 命令 | 结果 |
@@ -220,10 +248,18 @@ mvp-admin/
 | 4 | 并发提交把半成品扫进了 `8ecd4d3`（本该只提交后端） | 提交时用了 `git add -A`，撞上并行 worker 正在写的文件 | 提交前 `git show --stat` 看清楚带进去了什么；前端单独提交一次 |
 | 5 | 浏览器里「上传文件」选不了 agent-mvp 里的样例 | 浏览器工具只认**当前会话附件**或**活动工作区内的文件**；agent-mvp 的绝对路径与联接路径都不在工作区 | 验收样例临时放工作区根，事后清掉（★ 这是**工具的授权边界**，不是产品问题） |
 | 6 | Playwright 的快照/截图落在 `customer_work` 根目录，删不掉 | 它的 CWD 就是仓库根；该路径被硬安全策略保护 | `git clean -fd -- .playwright-cli`（未跟踪文件，精确清理） |
+| 7 | ★ **「1440 宽下上传区错位」——其实是我这边的浏览器坏了，页面一直是对的** | `npx` 缓存里的 Playwright（1.66-alpha）要的 Chromium 是 1255，本机只有 1243；我硬指定 `executablePath` 用 1243 启动 ⇒ **那个浏览器不加载 UA 样式表**（`div` 的 computed `display` 是 `inline` 而不是 `block`）⇒ 凡是没显式写 `display` 的元素全成了行内盒 | 体检三连：① 同一个浏览器里 `document.createElement('div')` 插进 body，`getComputedStyle().display` 是不是 `block`；② `about:blank` 上再测一次；③ 换 `playwright-cli` 复测 ⇒ 布局本来就正常（dragger 1154×184、tip 在下方） |
+| 8 | 「默认分类」输入框的占位文字末尾被裁掉 | 内层 input 只有 216px，而占位文字实测 222px（原生 input 的 placeholder 不换行，直接裁） | 宽度 260px → 300px（内层 256px） |
 
 ★ **第 2 条是本站最值得记住的一个**：
 「构建成功 + 测试全绿」**不等于**「样式是对的」。
 **凡是有「默认实现会静默改语义」的地方（CSS 转换器、序列化器、解析器），就显式写死。**
+
+★ **第 7 条是本站第二值得记住的一个**：
+**「测量的工具」本身要先体检，否则你会把工具的毛病当成产品的毛病。**
+这次差一步就在文档里写下了一个**假 bug**（还顺手写了一段并不需要的 CSS 去「修」它）。
+判定办法很便宜：一个新建的 `div` 在正常浏览器里必然是 `display:block`；
+不是 `block`，那就是浏览器坏了，不是页面坏了。
 
 ---
 
@@ -276,9 +312,20 @@ java @target/java-args.txt com.example.mvp.MvpApplication --server.port=8093
 cd mvp-admin
 npm install && npm run build && npm run test     # 22 tests / 3 files
 npm run dev                                       # 5181，/api 走 Vite proxy ⇒ 后端不需要 CORS
+
+# ── 桌面宽度的布局核查（可选，但值得做一次）─────────────────
+export PWCLI="$HOME/.codex/skills/playwright/scripts/playwright_cli.sh"
+cd target                                        # ★ 让 playwright-cli 的产物落进 target/（gitignored）
+bash "$PWCLI" open http://localhost:5181/
+bash "$PWCLI" resize 1440 900                     # ★ 窄面板看着正常 ≠ 桌面宽度正常
+bash "$PWCLI" snapshot                            # 拿 refs → fill / click 登录
+bash "$PWCLI" eval "() => { const d=document.createElement('div'); document.body.appendChild(d); return getComputedStyle(d).display; }"
+#  ↑ 这一步是【体检】：返回 "block" 才说明这个浏览器是好的；
+#    返回 "inline" 说明浏览器没加载 UA 样式表 ⇒ 测出来的布局全是假的（本站踩过）
 ```
 
 【实测】当前状态（2026-12-09）：后端 **323 tests / 0 failures / 0 errors**，BUILD SUCCESS；
 前端 **22 tests / 3 files** 全绿、构建通过；
-浏览器端到端走通（登录 → 上传 → **不刷新页面**自动变「就绪」→ 详情/规则/预览 → 降权出 403 → 刷新权限恢复 → 移除后库归位）。
+浏览器端到端走通（登录 → 上传 → **不刷新页面**自动变「就绪」→ 详情/规则/预览 → 降权出 403 → 刷新权限恢复 → 移除后库归位）；
+桌面宽度 1440×900 复测（统计条一行、表格 9 列无横向滚动、上传区不重叠）。
 验收样例文件见 `docs/interview/fixtures/upload-demo-policy.md`。
