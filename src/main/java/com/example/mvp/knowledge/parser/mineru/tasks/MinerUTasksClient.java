@@ -118,6 +118,9 @@ public class MinerUTasksClient {
         if (fileNode == null) {
             throw new IllegalStateException("MinerU Tasks createTask 返回缺少 files，body=" + root);
         }
+        // ★ upload 可能整个不存在 —— 官方文档：「有效哈希缓存命中会跳过上传」，
+        //   同一个文件第二次提交时回执里【没有 upload 对象】⇒ 这不是错误，是「不用传了，直接轮询」。
+        //   （实测踩到：同一个 PDF 第二次走应用侧上传 ⇒ uploadUrl 为空 ⇒ 当成错误抛了。）
         String uploadUrl = fileNode.path("upload").path("url").asText(null);
         Map<String, String> headers = new java.util.LinkedHashMap<>();
         JsonNode headerNode = fileNode.path("upload").path("headers");
@@ -128,8 +131,8 @@ public class MinerUTasksClient {
                 headers.put(entry.getKey(), entry.getValue().asText());
             }
         }
-        log.info("[knowledge] MinerU Tasks 创建任务成功 taskId={} fileId={} fileName={}",
-                taskId, fileNode.path("file_id").asText(), fileName);
+        log.info("[knowledge] MinerU Tasks 创建任务成功 taskId={} fileId={} fileName={} 需上传={}",
+                taskId, fileNode.path("file_id").asText(), fileName, uploadUrl != null && !uploadUrl.isBlank());
         return new TaskReceipt(taskId, root.path("status").asText(), fileNode.path("file_id").asText(),
                 fileNode.path("file_name").asText(), uploadUrl, headers);
     }

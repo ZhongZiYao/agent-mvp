@@ -38,9 +38,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       libgl1 libglib2.0-0 fonts-noto-cjk \
     && rm -rf /var/lib/apt/lists/*
 
-# MinerU 4.x 基础包（国内源）
-RUN pip install --no-cache-dir -U "mineru>=4.0,<5" \
-      -i https://mirrors.aliyun.com/pypi/simple
+# MinerU 4.x 基础包
+# ★ 源选清华：实测（同一台机、同一份 wheel）清华 ~838 kB/s、阿里云 ~184 kB/s，快 4.5 倍。
+# ★ 不用 --no-cache-dir，改挂 BuildKit 缓存卷：万一某层失败重跑，不必把 1~2 GB 依赖全量重下一遍
+#   （第一次用阿里云源时踩过：它返回的 hf-xet 包哈希与索引不符 ⇒ 整层失败 ⇒ 全量重来）。
+RUN --mount=type=cache,target=/root/.cache/pip \
+    pip install -U "mineru>=4.0,<5" \
+      -i https://pypi.tuna.tsinghua.edu.cn/simple \
+      --retries 5 --timeout 60
 
 # ★ 关掉 Doclib 的遥测（默认开启）—— 文档内容/文件名/路径不在采集范围，但我们不想有任何外发
 ENV MINERU_TELEMETRY_DISABLED=1
