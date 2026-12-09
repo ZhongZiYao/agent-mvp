@@ -34,6 +34,8 @@ public record RagProperties(
         Integer dimensions,
         String table,
         Integer topK,
+        // ★ 站 27：每通道的召回预算（漏斗第一段）
+        Integer recallBudget,
         Double scoreThreshold,
         Double scoreMargin,
         Integer chunkSize,
@@ -54,7 +56,20 @@ public record RagProperties(
     private static final String DEFAULT_MODEL = "bge-m3:latest";
     private static final int DEFAULT_DIMENSIONS = 1024;
     private static final String DEFAULT_TABLE = "cs_knowledge_vector";
+    /**
+     * 最终进 LLM 的条数（漏斗第三段，ragent 叫 {@code contextTopK}）。
+     *
+     * <p>★ 站 27：以前一个 {@code topK} 同时当「召回条数」与「最终条数」用
+     * ⇒ 模型多要几条，检索就少召几条（<b>要得多反而拿得少</b>）。</p>
+     */
     private static final int DEFAULT_TOP_K = 3;
+    /**
+     * 每通道的召回条数（漏斗第一段，ragent 叫 {@code recallBudget}）。
+     *
+     * <p>【实测】站 27：这是「要多召回」的那一段 —— 与最终条数<b>解耦</b>，
+     * 候选池（第二段）再从中挑，最后裁到 {@code contextTopK}。</p>
+     */
+    private static final int DEFAULT_RECALL_BUDGET = 10;
     /**
      * 默认相似度阈值。
      *
@@ -147,8 +162,41 @@ public record RagProperties(
         return table == null || table.isBlank() ? DEFAULT_TABLE : table;
     }
 
+    /** 最终条数（漏斗第三段）。 */
     public int resolvedTopK() {
         return topK == null || topK <= 0 ? DEFAULT_TOP_K : topK;
+    }
+
+    /** 每通道的召回预算（漏斗第一段）。 */
+    public int resolvedRecallBudget() {
+        return recallBudget == null || recallBudget <= 0 ? DEFAULT_RECALL_BUDGET : recallBudget;
+    }
+
+    /**
+     * ★ 站 27：<b>漏斗单调不变式的启动期校验</b>（照 ragent 的 {@code SearchChannelProperties}）。
+     *
+     * <p>不变式：{@code recallBudget ≥ contextTopK} 且 {@code candidateLimit ≥ contextTopK}。
+     * 违反 ⇒ <b>启动即失败并说明怎么改</b> ——
+     * 「召回还没最终条数多」或「送进精排的候选池还没最终条数多」，
+     * 这两种配置在运行期表现为「要得多反而拿得少」，很难查。</p>
+     *
+     * @param candidateLimit 送进精排的候选池上限（第二段）
+     */
+    public void validateFunnel(int candidateLimit) {
+        int contextTopK = resolvedTopK();
+        int recall = resolvedRecallBudget();
+        // ⚠️ 「最终条数 ≤ 0」这一条不查了：resolvedTopK() 会把它回退成默认值（永远 > 0）
+        //   ⇒ 那条分支不可达，写在那里只是装饰（★ 门禁也要「可达」，不可达的检查等于没检查）。
+        if (recall < contextTopK) {
+            throw new IllegalStateException(
+                    "mvp.rag.recall-budget(" + recall + ") 必须 ≥ mvp.rag.top-k(" + contextTopK + ")"
+                            + "：召回还没最终条数多 ⇒ 模型多要几条反而拿得更少。请调大 recall-budget。");
+        }
+        if (candidateLimit < contextTopK) {
+            throw new IllegalStateException(
+                    "mvp.rag.rerank.candidate-limit(" + candidateLimit + ") 必须 ≥ mvp.rag.top-k(" + contextTopK + ")"
+                            + "：送进精排的候选池还没最终条数多 ⇒ 精排无从产出足量结果。请调大 candidate-limit。");
+        }
     }
 
     public double resolvedScoreThreshold() {

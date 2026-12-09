@@ -174,16 +174,20 @@ public class RagConfig {
         if (properties.resolvedHybridEnabled()
                 && !"off".equalsIgnoreCase(properties.resolvedKeywordChannel())) {
             keywordChannel = new BigramKeywordChannel(knowledgeService,
-                    properties.resolvedKeywordMinScore(), properties.resolvedKeywordMinGrams());
+                    properties.resolvedKeywordMinScore(), properties.resolvedKeywordMinGrams(),
+                    properties.resolvedRecallBudget());
         }
         log.info("[rag] 混合检索：keywordChannel={} 命中下限={} 最少gram={} rrfK={} 权重 向量={} 关键词={}",
                 keywordChannel == null ? "off" : properties.resolvedKeywordChannel(),
                 properties.resolvedKeywordMinScore(), properties.resolvedKeywordMinGrams(),
                 properties.resolvedRrfK(),
                 properties.resolvedVectorWeight(), properties.resolvedKeywordWeight());
+        // ★ 站 27：检索漏斗的第一段（召回预算）
+        log.info("[rag] 检索漏斗：召回预算={}（每通道） → 最终条数={}",
+                properties.resolvedRecallBudget(), properties.resolvedTopK());
         return new HybridPolicySearch(policyVectorSearch, keywordChannel,
                 properties.resolvedVectorWeight(), properties.resolvedKeywordWeight(),
-                properties.resolvedRrfK());
+                properties.resolvedRrfK(), properties.resolvedRecallBudget());
     }
 
     /**
@@ -225,7 +229,15 @@ public class RagConfig {
     @Primary
     public PolicySearch policySearch(HybridPolicySearch hybridPolicySearch,
                                     RerankClient rerankClient,
-                                    RerankProperties rerankProperties) {
+                                    RerankProperties rerankProperties,
+                                    RagProperties ragProperties) {
+        // ★ 站 27：漏斗不变式的启动期校验（照 ragent）——
+        //   「召回还没最终条数多」「候选池还没最终条数多」这两种配置在运行期表现为
+        //   「模型要得多反而拿得少」，很难查 ⇒ 启动即失败并说明怎么改。
+        ragProperties.validateFunnel(rerankProperties.resolvedCandidateLimit());
+        log.info("[rag] 检索漏斗：召回预算={}（每通道） → 候选池={} → 最终条数={}",
+                ragProperties.resolvedRecallBudget(), rerankProperties.resolvedCandidateLimit(),
+                ragProperties.resolvedTopK());
         return new RerankedPolicySearch(hybridPolicySearch, rerankClient,
                 rerankProperties.resolvedCandidateLimit(), rerankProperties.resolvedMinScore());
     }
