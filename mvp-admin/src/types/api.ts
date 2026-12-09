@@ -1,0 +1,103 @@
+/**
+ * 前后端契约的类型落点 —— <b>这份文件就是「协议」本身</b>。
+ *
+ * <p>后端用 record（{@code KnowledgeDocumentVO} 等），这里是 TS interface ——
+ * <b>两边没有任何编译期关联</b>：字段名拼错了两边都绿，跑起来才发现。
+ * 所以字段名必须与后端逐字对齐。</p>
+ */
+
+/**
+ * 统一响应体 —— 对应后端 {@code com.example.mvp.common.Result}。
+ *
+ * <p>⚠️ 与后端的字段名必须一致：{@code code} 为 0 表示成功，非 0 是业务错误码
+ * （10001 参数非法 / 10002 未登录 / 10004 系统繁忙 / 10005 需要管理员）。</p>
+ */
+export interface Result<T> {
+  /** 0 表示成功，非 0 是业务错误码。 */
+  code: number
+  /** 给人看的提示 —— 不用于程序判断。 */
+  message: string
+  /** 业务数据；失败时为 null。 */
+  data: T | null
+}
+
+// ────────────────────────────── 鉴权契约 ──────────────────────────────
+
+/** 登录响应 —— 对应后端 {@code AuthController.AuthReply}。 */
+export interface AuthReply {
+  userId: string
+  username: string
+  nickname?: string
+  token: string
+  expireSeconds: number
+  /** 角色：USER / ADMIN。 */
+  role: string
+}
+
+/** 当前用户 —— 对应后端 {@code AuthController.MeReply}。 */
+export interface MeReply {
+  userId: string
+  username: string
+  /** 角色：USER / ADMIN。★ 后端每次从库里读 ⇒ 提权后刷新即可生效。 */
+  role: string
+}
+
+// ────────────────────────────── 知识库契约 ──────────────────────────────
+
+/** 文档状态。 */
+export type KnowledgeStatus = 'PENDING' | 'READY' | 'FAILED'
+
+/**
+ * 知识文档视图 —— 对应后端 {@code KnowledgeDocumentVO}。
+ *
+ * <p>⚠️ 字段名逐字对齐后端 record：
+ * {@code docId / docName / mimeType / fileSize / status / ruleCount /
+ * chunkCount / lastError / createdBy / createTime}。</p>
+ */
+export interface KnowledgeDocumentVO {
+  docId: string
+  docName: string
+  mimeType: string
+  fileSize: number
+  status: KnowledgeStatus
+  ruleCount: number
+  chunkCount: number
+  /** 最后一次失败原因（成功时为 null）。 */
+  lastError: string | null
+  createdBy: string
+  /** 上传时间 —— 后端是 {@code LocalDateTime}，序列化成 ISO 字符串。 */
+  createTime: string
+}
+
+/** 从文档抽出的规则行 —— 对应后端 {@code GET /documents/{docId}/rules}。 */
+export interface KnowledgeRule {
+  docId: string
+  title: string
+  content: string
+  category: string
+  source: string
+}
+
+/** 预览原文 —— 对应后端 {@code GET /documents/{docId}/preview}。 */
+export interface KnowledgePreview {
+  content: string
+}
+
+// ────────────────────────────── SSE 契约 ──────────────────────────────
+
+/**
+ * 知识状态流的事件 —— 对应后端 {@code KnowledgeStreamController}。
+ *
+ * <pre>
+ * 后端 SseEmitter.event().name(...)   前端 type
+ * ────────────────────────────────     ──────────
+ * "ready"                                "ready"
+ * "document"                             "document"
+ * </pre>
+ *
+ * <p>⚠️ 两边没有编译期关联。后端那边有测试钉住帧契约，
+ * 这边有 {@code sse.test.ts} 钉住解析 —— 两边都要有，缺一边就等于没钉。</p>
+ */
+export type KnowledgeStreamEvent =
+  | { type: 'ready' }
+  | { type: 'document'; document: KnowledgeDocumentVO }

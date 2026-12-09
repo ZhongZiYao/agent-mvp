@@ -89,6 +89,20 @@ public class KnowledgeAdminController {
         return Result.success(null);
     }
 
+    /** ★ 站 29：这个文档抽出的规则行（管理面核对用）。 */
+    @GetMapping("/documents/{docId}/rules")
+    public Result<List<Map<String, Object>>> rules(@PathVariable String docId) {
+        return Result.success(adminService.rules(docId).stream().map(rule -> {
+            Map<String, Object> item = new java.util.LinkedHashMap<>();
+            item.put("docId", rule.getDocId());
+            item.put("title", rule.getTitle());
+            item.put("content", rule.getContent());
+            item.put("category", rule.getCategory());
+            item.put("source", rule.getSource());
+            return item;
+        }).toList());
+    }
+
     /** 预览原文。 */
     @GetMapping("/documents/{docId}/preview")
     public Result<Map<String, String>> preview(@PathVariable String docId) {
