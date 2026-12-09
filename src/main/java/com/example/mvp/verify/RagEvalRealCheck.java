@@ -85,9 +85,9 @@ public final class RagEvalRealCheck {
      * 语料扩到 51 条、用例扩到 96 条之后，<b>那些数字全部失效</b>，
      * 本站按新语料重新登记（<b>登记的依据是这一站的实测，且门槛的「形状」没变</b>：</p>
      * <ul>
-     *   <li>混合路 ≥ <b>83</b>（= 语料 v3 上混合路的实测值；这一路是<b>确定性</b>的，门槛稳定）；</li>
-     *   <li>关键词路 ≥ <b>60</b>（= 「≥2 个 gram」治误召回之后的新实测值）；</li>
-     *   <li>精排路 ≥ <b>85</b>（= <b>纯向量路</b>的基线）——
+     *   <li>混合路 ≥ <b>91</b>（= 语料 v4 + 三段漏斗上混合路的实测值；这一路是<b>确定性</b>的，门槛稳定）；</li>
+     *   <li>关键词路 ≥ <b>65</b>（= 「≥2 个 gram」治误召回之后的新实测值）；</li>
+     *   <li>精排路 ≥ <b>92</b>（= <b>纯向量路</b>的基线）——
      *       精排本身有 ±1 的运行间波动（站 23 实测），所以门槛钉在
      *       「<b>整条链路不许比纯向量路更差</b>」这条<b>不会抖</b>的线上，
      *       而不是钉在「精排必须赢过混合路」（那样门槛会随机红）；</li>
@@ -98,12 +98,14 @@ public final class RagEvalRealCheck {
      * 链路的真实精度是 <b>87~89%</b>，不是站 23 那个 100%。
      * <b>把语料扩大会让自己变难看，但那是实情</b>。</p>
      *
-     * <p>★ 站 26（语料 v3，102 条用例）重新登记为：混合 ≥ 83、关键词 ≥ 60、精排 ≥ 85。
-     * 这一版语料把站 25 引入的「一题两答」歧义修掉了 ⇒ 精排路 <b>88/92（96%）</b>，
-     * holdout <b>36/37</b> —— 也就是说<b>修掉歧义比扩语料更能提升指标</b>
-     * （扩语料让指标掉到 91%，去歧义让它回到 96%）。</p>
+     * <p>★ 站 26（语料 v3，102 条用例）登记为：混合 ≥ 83、关键词 ≥ 60、精排 ≥ 85
+     * （精排路 88/92、holdout 36/37 —— <b>修掉歧义比扩语料更能提升指标</b>）。
+     * ★ 站 27（语料 v4，108 条用例 + 三段漏斗）登记为：混合 ≥ 91、关键词 ≥ 65、精排 ≥ 92
+     * （精排路 <b>96/98（98%）</b>、调过集 <b>55/55</b>、holdout <b>41/43</b>）。
+     * ⇒ 两次「把一题两答拆开 + 漏斗理顺」加起来，指标从站 25 的 78/86（91%）
+     * 走到 96/98（98%）—— <b>提升主要来自「评测集变干净」与「漏斗解耦」，不是来自加模型。</b></p>
      */
-    private static final int PASS_RECALL_AT1_COUNT = 83;
+    private static final int PASS_RECALL_AT1_COUNT = 91;
     /**
      * ★ 预注册判据：<b>精排路 Recall@1 ≥ 48/55</b>（站 25 在 51 条语料上重新登记）。
      *
@@ -113,8 +115,8 @@ public final class RagEvalRealCheck {
      *
      * <p>⚠️ 只在【精排真的开着】时才适用（关掉时这一路等于「只放大候选池」）。</p>
      */
-    private static final int PASS_RERANK_RECALL_AT1_COUNT = 85;
-    private static final int PASS_KEYWORD_COUNT = 60;
+    private static final int PASS_RERANK_RECALL_AT1_COUNT = 92;
+    private static final int PASS_KEYWORD_COUNT = 65;
     private static final int PASS_FALSE_POSITIVE = 0;
 
     public static void main(String[] args) {
@@ -135,6 +137,7 @@ public final class RagEvalRealCheck {
                     + " scoreThreshold=" + properties.resolvedScoreThreshold()
                     + " scoreMargin=" + properties.resolvedScoreMargin()
                     + " topK=" + properties.resolvedTopK()
+                    + " recallBudget=" + properties.resolvedRecallBudget()
                     + " keywordChannel=" + properties.resolvedKeywordChannel()
                     + " rrfK=" + properties.resolvedRrfK()
                     + "｜精排=" + (rerankProperties.resolvedEnabled()
@@ -180,11 +183,12 @@ public final class RagEvalRealCheck {
                 if (properties.resolvedHybridEnabled()
                         && !"off".equalsIgnoreCase(properties.resolvedKeywordChannel())) {
                     keywordChannel = new BigramKeywordChannel(corpus,
-                            properties.resolvedKeywordMinScore(), properties.resolvedKeywordMinGrams());
+                            properties.resolvedKeywordMinScore(), properties.resolvedKeywordMinGrams(),
+                            properties.resolvedRecallBudget());
                 }
                 HybridPolicySearch hybrid = new HybridPolicySearch(vectorSearch, keywordChannel,
                         properties.resolvedVectorWeight(), properties.resolvedKeywordWeight(),
-                        properties.resolvedRrfK());
+                        properties.resolvedRrfK(), properties.resolvedRecallBudget());
 
                 // ★ 站 23：精排客户端（与生产装配同形状：enabled=false / provider=noop ⇒ 恒不可用）
                 RerankClient rerankClient;
@@ -538,6 +542,7 @@ public final class RagEvalRealCheck {
                 Integer.parseInt(values.get("dimensions")),
                 values.get("table"),
                 Integer.parseInt(values.getOrDefault("top-k", "3")),
+                Integer.parseInt(values.getOrDefault("recall-budget", "10")),
                 Double.parseDouble(values.get("score-threshold")),
                 Double.parseDouble(values.get("score-margin")),
                 Integer.parseInt(values.getOrDefault("chunk-size", "300")),
@@ -582,6 +587,7 @@ public final class RagEvalRealCheck {
         String keywordChannel = System.getenv("RAG_KEYWORD_CHANNEL");
         String keywordMinScore = System.getenv("RAG_KEYWORD_MIN_SCORE");
         String keywordMinGrams = System.getenv("RAG_KEYWORD_MIN_GRAMS");
+        String recallBudget = System.getenv("RAG_RECALL_BUDGET");
         return new RagProperties(
                 properties.enabled(),
                 properties.baseUrl(),
@@ -589,6 +595,8 @@ public final class RagEvalRealCheck {
                 properties.dimensions(),
                 properties.table(),
                 topK == null ? properties.topK() : Integer.parseInt(topK),
+                // ★ 站 27：召回预算也可 env 覆盖（扫描用）
+                recallBudget == null ? properties.recallBudget() : Integer.parseInt(recallBudget),
                 threshold == null ? properties.scoreThreshold() : Double.parseDouble(threshold),
                 margin == null ? properties.scoreMargin() : Double.parseDouble(margin),
                 properties.chunkSize(),
@@ -607,7 +615,7 @@ public final class RagEvalRealCheck {
      *
      * <p>变量名：{@code RAG_RERANK_ENABLED} / {@code RAG_RERANK_PROVIDER} /
      * {@code RAG_RERANK_MIN_SCORE} / {@code RAG_RERANK_CANDIDATE_LIMIT} /
-     * {@code RAG_RERANK_MODEL} / {@code RAG_RERANK_BASE_URL}。</p>
+     * {@code RAG_RERANK_MODEL} / {@code RAG_RERANK_BASE_URL} / {@code RAG_RECALL_BUDGET}。</p>
      */
     private static RerankProperties withRerankOverrides(RerankProperties properties) {
         String enabled = System.getenv("RAG_RERANK_ENABLED");

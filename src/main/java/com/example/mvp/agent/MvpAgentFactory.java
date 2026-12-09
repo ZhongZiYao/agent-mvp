@@ -1,6 +1,7 @@
 package com.example.mvp.agent;
 
 import com.example.mvp.config.AgentProperties;
+import com.example.mvp.config.RagProperties;
 import io.agentscope.core.ReActAgent;
 import io.agentscope.core.middleware.FinalAnswerFilterMiddleware;
 import io.agentscope.core.middleware.MiddlewareBase;
@@ -157,6 +158,19 @@ public class MvpAgentFactory {
     private KnowledgeTools knowledgeTools;
 
     /**
+     * ★ 站 27：RAG 参数（可选注入 —— 没有 RAG 装配时，工具用默认的「最终条数」）。
+     *
+     * <p>工具的 {@code topK} 上限来自漏斗第三段，所以它得知道这一段是多少。</p>
+     */
+    private RagProperties ragProperties;
+
+    /** ★ 站 27：注入 RAG 参数（可选依赖，缺失也不影响启动）。 */
+    @Autowired(required = false)
+    public void setRagProperties(RagProperties ragProperties) {
+        this.ragProperties = ragProperties;
+    }
+
+    /**
      * 完整构造 —— <b>Spring 注入用这个</b>。
      *
      * <p>⚠️ <b>为什么要显式标 {@code @Autowired}</b>：本类有【两个】构造器时，
@@ -207,7 +221,9 @@ public class MvpAgentFactory {
         // ★ 站 19：向量召回是【可选依赖】—— mvp.rag.enabled=false 时它不存在，
         //   工具就只剩关键词直查那条路（降级而不是启动失败）。
         PolicySearch policySearch = policySearchProvider == null ? null : policySearchProvider.getIfAvailable();
-        this.knowledgeTools = new KnowledgeTools(policySearch);
+        // ★ 站 27：工具的「最终条数」= 漏斗第三段（默认 3）
+        this.knowledgeTools = new KnowledgeTools(policySearch,
+                ragProperties == null ? 3 : ragProperties.resolvedTopK());
     }
 
     /**

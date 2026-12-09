@@ -35,14 +35,28 @@ public class HybridPolicySearch implements PolicySearch {
     private final double vectorWeight;
     private final double keywordWeight;
     private final int rrfK;
+    /**
+     * ★ 站 27：每通道的召回预算（漏斗第一段）。
+     *
+     * <p>混合路自己决定「召回多少」⇒ <b>不再由调用方的 topK 决定</b>：
+     * 调用方要几条（第三段）不该反过来把召回也限住。</p>
+     */
+    private final int recallBudget;
 
     public HybridPolicySearch(PolicySearch vectorSearch, KeywordChannel keywordChannel,
                               double vectorWeight, double keywordWeight, int rrfK) {
+        this(vectorSearch, keywordChannel, vectorWeight, keywordWeight, rrfK, 0);
+    }
+
+    public HybridPolicySearch(PolicySearch vectorSearch, KeywordChannel keywordChannel,
+                              double vectorWeight, double keywordWeight, int rrfK,
+                              int recallBudget) {
         this.vectorSearch = vectorSearch;
         this.keywordChannel = keywordChannel;
         this.vectorWeight = vectorWeight;
         this.keywordWeight = keywordWeight;
         this.rrfK = rrfK;
+        this.recallBudget = recallBudget;
     }
 
     @Override
@@ -57,8 +71,10 @@ public class HybridPolicySearch implements PolicySearch {
         boolean vectorFailed = false;
         boolean keywordFailed = false;
 
+        // ★ 站 27（漏斗第一段）：两条通道都按 recallBudget 召回
+        int recall = Math.max(topK, recallBudget);
         try {
-            List<RagChunk> vector = vectorSearch == null ? List.of() : vectorSearch.search(query, topK);
+            List<RagChunk> vector = vectorSearch == null ? List.of() : vectorSearch.search(query, recall);
             if (!vector.isEmpty()) {
                 channels.add(vector);
                 weights.add(vectorWeight);
@@ -70,7 +86,7 @@ public class HybridPolicySearch implements PolicySearch {
 
         try {
             List<RagChunk> keyword = keywordChannel == null ? List.of()
-                    : keywordChannel.search(query, topK);
+                    : keywordChannel.search(query, recall);
             if (!keyword.isEmpty()) {
                 channels.add(keyword);
                 weights.add(keywordWeight);
