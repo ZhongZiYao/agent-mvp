@@ -51,6 +51,24 @@ public class MinerUResultUnpacker {
      * @param sourceFile 来源文件名（写进 Provenance.sourceFile）
      * @return 块列表 + 元信息
      */
+    /**
+     * ★ 站 30：<b>Agent 轻量 API 的结果解包</b>（它给的就是一份 Markdown 文本，没有 zip）。
+     *
+     * <p>★ 与 {@link #unpack(byte[], String)} <b>共用同一个 visitor</b>
+     * （{@code MarkdownDocumentParser.parseMarkdownBlocks}）⇒
+     * 两条 MinerU 通路切出来的块完全一致（不然同一个 PDF 走不同模式会切出不同的块）。</p>
+     */
+    public ParsedDocument unpackMarkdown(String markdown, String sourceFile) {
+        if (markdown == null || markdown.isBlank()) {
+            throw new IllegalStateException("MinerU 轻量 API 返回的 Markdown 为空");
+        }
+        Provenance provenance = Provenance.ofFile(sourceFile == null ? "" : sourceFile);
+        List<Block> blocks = MarkdownDocumentParser.parseMarkdownBlocks(markdown, provenance);
+        return ParsedDocument.of(blocks, Map.of(
+                "parser", "mineru-agent",
+                "blocks", blocks.size()));
+    }
+
     public ParsedDocument unpack(byte[] zipBytes, String sourceFile) {
         if (zipBytes == null || zipBytes.length == 0) {
             throw new IllegalStateException("MinerU zip 字节为空");

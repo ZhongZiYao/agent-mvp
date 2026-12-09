@@ -187,25 +187,192 @@ public class MinerUClient {
      * 也不要给它加 Authorization（预签名不需要鉴权头，多加可能被拒）。</p>
      */
     public byte[] downloadZip(String zipUrl) {
+        return downloadZip(zipUrl, null);
+    }
+
+    /**
+     * 第四步：下载结果 zip（带【同 bucket 兜底】）。
+     *
+     * @param zipUrl       结果 zip 的预签名地址
+     * @param fallbackHost 兜底域名（上传时用的 bucket 域名；null 表示不兜底）
+     */
+    public byte[] downloadZip(String zipUrl, String fallbackHost) {
         if (zipUrl == null || zipUrl.isBlank()) {
             throw new IllegalStateException("zipUrl 不能为空");
         }
-        HttpRequest request = HttpRequest.newBuilder()
-                .uri(URI.create(zipUrl))
-                .timeout(REQUEST_TIMEOUT)
-                .GET()
-                .build();
-
-        HttpResponse<byte[]> response = send(request, HttpResponse.BodyHandlers.ofByteArray());
-        if (response.statusCode() / 100 != 2) {
-            throw new IllegalStateException("MinerU downloadZip 失败 code=" + response.statusCode()
-                    + " body=" + preview(response.body()));
-        }
-        byte[] body = response.body();
+        byte[] body = downloadBytes(zipUrl, fallbackHost, "downloadZip");
         if (body == null || body.length == 0) {
             throw new IllegalStateException("MinerU downloadZip 响应体为空");
         }
         return body;
+    }
+
+    // ===================== Agent 轻量 API（免 Token）=====================
+
+    /**
+     * ★ 站 30：<b>Agent 轻量 API</b> —— 申请上传地址（免 Token，按 IP 限频）。
+     *
+     * <p>★ MinerU 官方有两套接口：精准解析 API（要 Token，ragent 用的那套）与
+     * <b>Agent 轻量 API</b>（免登录，≤10MB / ≤20页 / 只出 Markdown）。
+     * 没有 Key 时用这一套，<b>仍然不是 Tika</b>（拿回来的仍是 Markdown ⇒ 照样能切块）。</p>
+     *
+     * <p>请求：{@code POST {agentApiUrl}/parse/file}，body 含 {@code file_name} 与解析参数；
+     * 返回 {@code data.task_id} + {@code data.file_url}。</p>
+     */
+    public AgentUploadTicket requestAgentUpload(String fileName, boolean isOcr, boolean enableTable,
+                                                boolean enableFormula, String language) {
+        ObjectNode body = mapper.createObjectNode();
+        body.put("file_name", fileName);
+        body.put("is_ocr", isOcr);
+        body.put("enable_table", enableTable);
+        body.put("enable_formula", enableFormula);
+        body.put("language", language == null ? "ch" : language);
+
+        HttpRequest httpRequest = HttpRequest.newBuilder()
+                .uri(URI.create(agentBaseUrl() + "/parse/file"))
+                .timeout(REQUEST_TIMEOUT)
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body.toString(), StandardCharsets.UTF_8))
+                .build();
+
+        JsonNode root = executeAndParse(httpRequest, "requestAgentUpload");
+        ensureSuccess(root, "requestAgentUpload");
+
+        JsonNode data = root.path("data");
+        String taskId = data.path("task_id").asText(null);
+        String fileUrl = data.path("file_url").asText(null);
+        if (taskId == null || taskId.isBlank()) {
+            throw new IllegalStateException("MinerU requestAgentUpload 返回缺少 task_id，body=" + root);
+        }
+        if (fileUrl == null || fileUrl.isBlank()) {
+            throw new IllegalStateException("MinerU requestAgentUpload 返回缺少 file_url，body=" + root);
+        }
+        log.info("[knowledge] MinerU 轻量 API 申请上传地址成功 taskId={} fileName={}", taskId, fileName);
+        return new AgentUploadTicket(taskId, fileUrl);
+    }
+
+    /** 查询 Agent 轻量 API 的任务状态（轮询用）。 */
+    public MinerUAgentStatus queryAgentResult(String taskId) {
+        if (taskId == null || taskId.isBlank()) {
+            throw new IllegalStateException("taskId 不能为空");
+        }
+        HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create(agentBaseUrl() + "/parse/" + taskId))
+                .timeout(REQUEST_TIMEOUT)
+                .GET()
+                .build();
+
+        JsonNode root = executeAndParse(request, "queryAgentResult");
+        ensureSuccess(root, "queryAgentResult");
+
+        JsonNode data = root.path("data");
+        String state = data.path("state").asText("pending");
+        String markdownUrl = data.path("markdown_url").asText(null);
+        String errMsg = data.path("err_msg").asText(null);
+        return new MinerUAgentStatus(state, markdownUrl, errMsg);
+    }
+
+    /** 下载 Agent 轻量 API 产出的 Markdown（CDN 链接，免鉴权）。 */
+    public String downloadMarkdown(String markdownUrl) {
+        return downloadMarkdown(markdownUrl, null);
+    }
+
+    /** 下载 Agent 轻量 API 产出的 Markdown（带【同 bucket 兜底】）。 */
+    public String downloadMarkdown(String markdownUrl, String fallbackHost) {
+        if (markdownUrl == null || markdownUrl.isBlank()) {
+            throw new IllegalStateException("markdownUrl 不能为空");
+        }
+        String markdown = new String(downloadBytes(markdownUrl, fallbackHost, "downloadMarkdown"),
+                StandardCharsets.UTF_8);
+        if (markdown.isBlank()) {
+            throw new IllegalStateException("MinerU downloadMarkdown 响应体为空");
+        }
+        return markdown;
+    }
+
+    /**
+     * ★ 站 30：<b>下载 + 同 bucket 兜底</b>。
+     *
+     * <p>★ 为什么需要兜底：MinerU 给的结果地址在 <b>CDN 域名</b>上
+     * （{@code cdn-mineru.openxlab.org.cn}），而<b>上传</b>用的是 <b>bucket 域名</b>
+     * （{@code mineru.oss-cn-shanghai.aliyuncs.com}）——
+     * <b>两者指向同一个 bucket、路径结构完全一致</b>（{@code /pdf/<日期>/<uuid>/full.md}）。
+     * 实测：某些网络环境（代理按域名分流）能连 bucket 却连不上 CDN 域名
+     * ⇒ <b>把结果地址的 host 换成上传时用的 host，同一个对象照样取得到</b>。</p>
+     *
+     * <p>⇒ 兜底只在【原地址连不上】（网络异常）时启用；HTTP 4xx/5xx 不兜底
+     * （那是"对象不存在/被拒"，换域名也一样）。</p>
+     */
+    private byte[] downloadBytes(String url, String fallbackHost, String opName) {
+        try {
+            return getBytes(url);
+        } catch (IllegalStateException primary) {
+            String swapped = swapHost(url, fallbackHost);
+            if (swapped == null) {
+                throw primary;
+            }
+            log.warn("[knowledge] MinerU {} 主地址不可达（{}）⇒ 改用同 bucket 域名重试：{}", opName,
+                    primary.getMessage(), fallbackHost);
+            return getBytes(swapped);
+        }
+    }
+
+    /** GET 一个地址并返回字节（失败抛异常）。 */
+    private byte[] getBytes(String url) {
+        HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create(url))
+                .timeout(REQUEST_TIMEOUT)
+                .GET()
+                .build();
+        HttpResponse<byte[]> response = send(request, HttpResponse.BodyHandlers.ofByteArray());
+        if (response.statusCode() / 100 != 2) {
+            throw new IllegalStateException("MinerU GET 失败 code=" + response.statusCode()
+                    + " url=" + url + " body=" + preview(response.body()));
+        }
+        return response.body();
+    }
+
+    /**
+     * 把 url 的 host 换成给定的 host（路径与查询串不变）；不可换时返回 null。
+     *
+     * <p>兜底域名支持 {@code host} 或 {@code host:port} 两种写法
+     * （自建/本地测试时端口不是 443）。</p>
+     */
+    private static String swapHost(String url, String fallbackHost) {
+        if (fallbackHost == null || fallbackHost.isBlank()) {
+            return null;
+        }
+        try {
+            URI uri = URI.create(url);
+            String host = uri.getHost();
+            if (host == null) {
+                return null;
+            }
+            String target = fallbackHost.trim();
+            int colon = target.lastIndexOf(':');
+            int port = uri.getPort();
+            if (colon > 0 && colon < target.length() - 1) {
+                port = Integer.parseInt(target.substring(colon + 1));
+                target = target.substring(0, colon);
+            }
+            // ★ 主机与端口都相同才叫"同一个地址"（只换端口也是换地址 —— 端口不通正是要兜底的原因）
+            if (host.equalsIgnoreCase(target) && port == uri.getPort()) {
+                return null;
+            }
+            return new URI(uri.getScheme(), null, target, port, uri.getPath(),
+                    uri.getQuery(), uri.getFragment()).toString();
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private String agentBaseUrl() {
+        String url = properties.getAgentApiUrl();
+        if (url == null || url.isBlank()) {
+            throw new IllegalStateException("MinerU agentApiUrl 未配置");
+        }
+        String trimmed = url.trim();
+        return trimmed.endsWith("/") ? trimmed.substring(0, trimmed.length() - 1) : trimmed;
     }
 
     // ===================== private helpers =====================

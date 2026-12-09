@@ -77,6 +77,9 @@ public class MinerUDocumentParser implements StructuredDocumentParser {
     /** metadata 字段：结果 zip 的下载 URL（排障用）。 */
     public static final String META_ZIP_URL = "minerU.zipUrl";
 
+    /** ★ 站 30：metadata 字段：Agent 轻量 API 的任务 id（排障用）。 */
+    public static final String META_TASK_ID = "minerU.taskId";
+
     private final MinerUClient client;
     private final MinerUPollingExecutor pollingExecutor;
     private final MinerUResultUnpacker resultUnpacker;
@@ -107,14 +110,19 @@ public class MinerUDocumentParser implements StructuredDocumentParser {
         if (content == null || content.length == 0) {
             throw new IllegalStateException("MinerU 解析输入字节为空");
         }
-        // ★ 先查 Key：没有 Key 就明确失败，绝不退回 Tika（那会把 PDF 碎成一片）
-        if (!properties.isApiKeyConfigured()) {
-            throw new IllegalStateException("MinerU 未配置 API Key，请设置环境变量 MVP_MINERU_API_KEY");
-        }
-
         String sourceFile = extractString(options, OPT_SOURCE_FILE, "");
         String documentId = extractString(options, OPT_DOCUMENT_ID, UUID.randomUUID().toString());
         String uploadName = resolveUploadName(sourceFile, mimeType, documentId);
+
+        // ★ 没有 Key ⇒ 走 MinerU 官方的【Agent 轻量 API】（免登录，按 IP 限频）
+        //   —— 拿回来的仍然是 Markdown ⇒ 照样切得出结构化的块；
+        //   ★ 绝不是退回 Tika（那会把 PDF 按视觉行碎成一片，比解析失败更难发现）。
+        if (!properties.isApiKeyConfigured()) {
+            if (!properties.isAgentApiEnabled()) {
+                throw new IllegalStateException("MinerU 未配置 API Key，请设置环境变量 MVP_MINERU_API_KEY");
+            }
+            return parseWithAgentApi(content, mimeType, sourceFile, uploadName);
+        }
 
         // 1. 申请上传链接（只提交元信息）
         BatchUploadTicket ticket = client.requestUpload(buildSubmitRequest(uploadName, documentId));
@@ -127,7 +135,8 @@ public class MinerUDocumentParser implements StructuredDocumentParser {
         MinerUStatus status = pollingExecutor.awaitCompletion(ticket.batchId());
 
         // 4. 下载结果 zip（预签名链接有时效 ⇒ 拿到就立刻下）
-        byte[] zipBytes = client.downloadZip(status.zipUrl());
+        // ★ 同 bucket 兜底：CDN 域名连不上时，用上传时用的 bucket 域名取同一个对象
+        byte[] zipBytes = client.downloadZip(status.zipUrl(), hostOf(ticket.uploadUrl()));
 
         // 5. 解包成块
         ParsedDocument parsed = resultUnpacker.unpack(zipBytes, sourceFile);
@@ -140,6 +149,37 @@ public class MinerUDocumentParser implements StructuredDocumentParser {
         metadata.put("mimeType", mimeType == null ? "" : mimeType);
         metadata.put("sourceFile", uploadName);
 
+        return ParsedDocument.of(parsed.blocks(), metadata);
+    }
+
+    /**
+     * ★ 站 30：<b>Agent 轻量 API</b>流程（免 Token）。
+     *
+     * <p>官方文档：{@code POST /api/v1/agent/parse/file} ⇒ 拿 {@code file_url}
+     * ⇒ PUT 字节 ⇒ {@code GET /api/v1/agent/parse/{task_id}} 轮询
+     * ⇒ {@code GET markdown_url} 拿 Markdown（CDN 链接）。</p>
+     *
+     * <p>⚠️ 限制：<b>≤10MB / ≤20页 / 单文件</b>；输出只有 Markdown
+     * （没有 zip 里的图片与版面 JSON）。本站的上传上限正好是 10 MB ⇒ 够用。</p>
+     */
+    private ParsedDocument parseWithAgentApi(byte[] content, String mimeType,
+                                             String sourceFile, String uploadName) {
+        AgentUploadTicket ticket = client.requestAgentUpload(uploadName, properties.isOcr(),
+                properties.isEnableTable(), properties.isEnableFormula(), properties.getLanguage());
+        client.uploadFile(ticket.uploadUrl(), content);
+        log.info("[knowledge] MinerU 轻量 API 源文件上传完毕 documentId={} taskId={}", uploadName, ticket.taskId());
+
+        MinerUAgentStatus status = pollingExecutor.awaitAgentCompletion(ticket.taskId());
+        // ★ 同 bucket 兜底（见 MinerUClient#downloadBytes 的说明）
+        String markdown = client.downloadMarkdown(status.markdownUrl(), hostOf(ticket.uploadUrl()));
+        ParsedDocument parsed = resultUnpacker.unpackMarkdown(markdown, sourceFile);
+
+        Map<String, Object> metadata = new HashMap<>(parsed.metadata());
+        metadata.put(META_TASK_ID, ticket.taskId());
+        metadata.put("parser", parserType());
+        metadata.put("mode", "agent-lite");
+        metadata.put("mimeType", mimeType == null ? "" : mimeType);
+        metadata.put("sourceFile", uploadName);
         return ParsedDocument.of(parsed.blocks(), metadata);
     }
 
@@ -185,6 +225,15 @@ public class MinerUDocumentParser implements StructuredDocumentParser {
             return ".ppt";
         }
         return ".bin";
+    }
+
+    /** 取 URL 的 host（用于同 bucket 兜底）。 */
+    private static String hostOf(String url) {
+        try {
+            return url == null ? null : java.net.URI.create(url).getHost();
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     private static String extractString(Map<String, Object> options, String key, String defaultValue) {
