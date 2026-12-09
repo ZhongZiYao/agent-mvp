@@ -1,0 +1,156 @@
+配置（来自 src/main/resources/application.yml）：model=bge-m3:latest dimensions=1024 table=cs_knowledge_vector scoreThreshold=0.65 scoreMargin=0.05 topK=3 recallBudget=10 keywordChannel=bigram rrfK=20｜精排=llm(qwen3:8b) 候选池=6 闸门下限=0.0
+语料：68 条政策
+语料构成：政策行 68 条（kb-*）｜非政策行 0 条
+黄金集版本 = 4（★ 阈值是量在这个语料版本上的，扩语料必须重新量）｜用例 108 条（其中 holdout 46 条）
+22:21:44.891 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，6 条
+22:21:47.063 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，6 条
+22:21:49.181 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，4 条
+22:21:50.820 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，6 条
+22:21:52.773 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，4 条
+22:21:54.431 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，5 条
+22:21:56.267 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，6 条
+22:21:58.445 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，6 条
+22:22:00.502 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，6 条
+22:22:02.482 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，6 条
+22:22:04.588 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，6 条
+22:22:07.344 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，6 条
+22:22:09.320 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，6 条
+22:22:11.234 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，6 条
+22:22:13.204 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，2 条
+22:22:15.843 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，4 条
+22:22:17.514 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，2 条
+22:22:18.834 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，2 条
+22:22:20.140 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，6 条
+22:22:22.371 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，6 条
+22:22:24.417 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，6 条
+22:22:26.436 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，2 条
+22:22:27.790 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，6 条
+22:22:29.817 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，3 条
+22:22:31.301 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，4 条
+22:22:32.980 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，6 条
+22:22:34.970 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，2 条
+22:22:36.304 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，2 条
+22:22:37.661 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，6 条
+22:22:39.670 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，6 条
+22:22:41.665 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，6 条
+22:22:43.675 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，6 条
+22:22:45.722 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，5 条
+22:22:49.664 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，2 条
+  ✗ [keyword] q40 「我想申请信用卡额度提升」→ 误召回 kb-logistics-lost
+  ✗ [hybrid] q40 「我想申请信用卡额度提升」→ 误召回 kb-logistics-lost
+  ✗ [pool] q40 「我想申请信用卡额度提升」→ 误召回 kb-logistics-lost
+  ✗ [rerank] q40 「我想申请信用卡额度提升」→ 误召回 kb-logistics-lost
+22:22:51.031 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，6 条
+22:22:53.187 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，6 条
+22:22:55.058 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，6 条
+22:22:57.100 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，3 条
+22:22:58.574 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，6 条
+22:23:00.567 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，6 条
+22:23:02.595 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，6 条
+22:23:04.586 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，6 条
+22:23:06.612 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，6 条
+22:23:08.576 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，6 条
+22:23:10.507 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，2 条
+22:23:11.820 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，6 条
+22:23:13.899 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，6 条
+22:23:15.951 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，6 条
+22:23:17.993 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，2 条
+22:23:20.760 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，6 条
+22:23:22.832 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，3 条
+22:23:24.390 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，6 条
+22:23:26.434 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，5 条
+22:23:28.294 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，3 条
+22:23:29.784 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，6 条
+22:23:31.840 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，6 条
+22:23:34.009 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，6 条
+22:23:36.054 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，2 条
+22:23:37.400 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，3 条
+22:23:40.924 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，4 条
+22:23:43.278 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，3 条
+22:23:44.806 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，2 条
+22:23:46.190 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，4 条
+22:23:47.880 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，5 条
+22:23:49.893 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，4 条
+22:23:51.520 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，2 条
+22:23:53.118 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，2 条
+22:23:54.442 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，4 条
+22:23:56.180 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，6 条
+22:23:58.241 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，6 条
+22:24:00.398 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，6 条
+22:24:03.231 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，6 条
+22:24:05.448 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，6 条
+22:24:08.288 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，6 条
+22:24:10.311 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，6 条
+22:24:12.364 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，6 条
+22:24:18.567 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，5 条
+22:24:20.699 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，6 条
+22:24:22.714 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，6 条
+22:24:24.752 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，6 条
+22:24:26.710 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，4 条
+22:24:28.719 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，6 条
+22:24:31.129 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，6 条
+22:24:33.131 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，6 条
+22:24:35.149 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，6 条
+22:24:43.827 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，6 条
+22:24:45.780 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，6 条
+22:24:47.816 [main] WARN com.example.mvp.service.rag.RerankedPolicySearch -- [rerank] 精排不可用（provider=noop）—— 保持召回顺序，6 条
+
+路                        top1 命中      不该召回误召      
+向量路（裁剪后）                 88/98        0/10        
+关键词路（IDF 2-gram）         60/98        1/10        
+混合路（RRF 融合）              89/98        1/10        
+池路（只放大候选池）               89/98        1/10        
+★ 精排路（+LLM 精排）           93/98        1/10        
+★ 混合路相对向量路：修好 2 条，退化 1 条（净 +1）
+★ 精排路相对混合路：修好 4 条，退化 0 条（净 +4）
+★ 拆分（调过集 55 条 ｜ 没调过的 holdout 43 条）：
+  vector               调过集 55/55　holdout 33/43
+  keyword              调过集 36/55　holdout 24/43
+  hybrid               调过集 55/55　holdout 34/43
+  pool                 调过集 55/55　holdout 34/43
+  rerank               调过集 55/55　holdout 38/43
+★ 答案完整率（命中 top1 的那块里，含不含该政策的原文首段）：
+  vector               完整 84/88（命中里的完整率 95.5%）
+  keyword              完整 60/60（命中里的完整率 100.0%）
+  hybrid               完整 85/89（命中里的完整率 95.5%）
+  pool                 完整 85/89（命中里的完整率 95.5%）
+  rerank               完整 89/93（命中里的完整率 95.7%）
+  ★[vector] 命中但不含原文首段 4 条：
+    - q10 「定制类商品能无理由退货吗」期望=kb-return-window ⇒ 召回块开头：「无理由退货时限 / 不适用无理由退货的商品类别 定制家具：按现场尺寸与材质下单，退回后难以二次销售，拆装痕迹会影响后续成」
+    - q30 「降价了能退差价吗」期望=kb-price-protection ⇒ 召回块开头：「价保规则 参与比价的商品与规格范围  比价以订单内实际购买的同一商品为准：同一商品的不同规格分别比价，各规格按其自身价格」
+    - q59 「包裹丢了我能要求补发吗」期望=kb-logistics-lost ⇒ 召回块开头：「包裹丢失处理 运费的承担与赔付流程  包裹丢失场景下的运费由平台承担：选择全额退款的，运费随退款一并处理，不从退款金额中」
+    - q107 「降价了退差价的金额怎么算」期望=kb-price-protection ⇒ 召回块开头：「价保规则 参与比价的商品与规格范围  比价以订单内实际购买的同一商品为准：同一商品的不同规格分别比价，各规格按其自身价格」
+  ★[hybrid] 命中但不含原文首段 4 条：
+    - q10 「定制类商品能无理由退货吗」期望=kb-return-window ⇒ 召回块开头：「无理由退货时限 / 不适用无理由退货的商品类别 定制家具：按现场尺寸与材质下单，退回后难以二次销售，拆装痕迹会影响后续成」
+    - q30 「降价了能退差价吗」期望=kb-price-protection ⇒ 召回块开头：「价保规则 参与比价的商品与规格范围  比价以订单内实际购买的同一商品为准：同一商品的不同规格分别比价，各规格按其自身价格」
+    - q59 「包裹丢了我能要求补发吗」期望=kb-logistics-lost ⇒ 召回块开头：「包裹丢失处理 运费的承担与赔付流程  包裹丢失场景下的运费由平台承担：选择全额退款的，运费随退款一并处理，不从退款金额中」
+    - q107 「降价了退差价的金额怎么算」期望=kb-price-protection ⇒ 召回块开头：「价保规则 参与比价的商品与规格范围  比价以订单内实际购买的同一商品为准：同一商品的不同规格分别比价，各规格按其自身价格」
+  ★[pool] 命中但不含原文首段 4 条：
+    - q10 「定制类商品能无理由退货吗」期望=kb-return-window ⇒ 召回块开头：「无理由退货时限 / 不适用无理由退货的商品类别 定制家具：按现场尺寸与材质下单，退回后难以二次销售，拆装痕迹会影响后续成」
+    - q30 「降价了能退差价吗」期望=kb-price-protection ⇒ 召回块开头：「价保规则 参与比价的商品与规格范围  比价以订单内实际购买的同一商品为准：同一商品的不同规格分别比价，各规格按其自身价格」
+    - q59 「包裹丢了我能要求补发吗」期望=kb-logistics-lost ⇒ 召回块开头：「包裹丢失处理 运费的承担与赔付流程  包裹丢失场景下的运费由平台承担：选择全额退款的，运费随退款一并处理，不从退款金额中」
+    - q107 「降价了退差价的金额怎么算」期望=kb-price-protection ⇒ 召回块开头：「价保规则 参与比价的商品与规格范围  比价以订单内实际购买的同一商品为准：同一商品的不同规格分别比价，各规格按其自身价格」
+  ★[rerank] 命中但不含原文首段 4 条：
+    - q10 「定制类商品能无理由退货吗」期望=kb-return-window ⇒ 召回块开头：「无理由退货时限 / 不适用无理由退货的商品类别 定制家具：按现场尺寸与材质下单，退回后难以二次销售，拆装痕迹会影响后续成」
+    - q30 「降价了能退差价吗」期望=kb-price-protection ⇒ 召回块开头：「价保规则 参与比价的商品与规格范围  比价以订单内实际购买的同一商品为准：同一商品的不同规格分别比价，各规格按其自身价格」
+    - q59 「包裹丢了我能要求补发吗」期望=kb-logistics-lost ⇒ 召回块开头：「包裹丢失处理 运费的承担与赔付流程  包裹丢失场景下的运费由平台承担：选择全额退款的，运费随退款一并处理，不从退款金额中」
+    - q107 「降价了退差价的金额怎么算」期望=kb-price-protection ⇒ 召回块开头：「价保规则 参与比价的商品与规格范围  比价以订单内实际购买的同一商品为准：同一商品的不同规格分别比价，各规格按其自身价格」
+★ 逐条看近邻干扰（站 21 的 4 条：错的那条分数更高）：
+  - q14 「退货退款金额算不算优惠券」期望 kb-return-amount：向量路第一=kb-coupon-refund → 混合路第一=kb-coupon-refund → 精排路第一=kb-coupon-refund ✘仍未修好
+  - q28 「发票抬头错了能重开吗」期望 kb-invoice-timing：向量路第一=kb-invoice-type → 混合路第一=kb-invoice-type → 精排路第一=kb-invoice-type ✘仍未修好
+  - q42 「退款一直没变化是不是卡住了」期望 kb-refund-progress：向量路第一=kb-refund-frozen → 混合路第一=kb-refund-frozen → 精排路第一=kb-refund-progress ✔修好
+  - q60 「快递一直没动静怎么办能退款吗」期望 kb-logistics-lost：向量路第一=kb-return-refuse → 混合路第一=kb-logistics-lost → 精排路第一=kb-logistics-lost ✔修好
+  - q64 「签收后发现不想要了能拒收吗」期望 kb-logistics-inspection：向量路第一=kb-return-refuse → 混合路第一=kb-logistics-signature → 精排路第一=kb-return-refuse ✘仍未修好
+  - q70 「换了三次还能换吗」期望 kb-exchange-limit：向量路第一= → 混合路第一= → 精排路第一= ✘仍未修好
+  - q80 「降价了在哪里申请补差价」期望 kb-price-protection-apply：向量路第一=kb-price-protection → 混合路第一=kb-price-protection → 精排路第一=kb-price-protection ✘仍未修好
+  - q86 「一张优惠券能同时用在两个订单上吗」期望 kb-coupon-usage-scope：向量路第一=kb-coupon-stack → 混合路第一=kb-coupon-stack → 精排路第一=kb-coupon-usage-scope ✔修好
+  - q101 「发票抬头开错了怎么重开」期望 kb-invoice-timing：向量路第一=kb-invoice-type → 混合路第一=kb-invoice-type → 精排路第一=kb-invoice-timing ✔修好
+  - q103 「退货退款金额包含优惠券吗」期望 kb-return-amount：向量路第一=kb-coupon-refund → 混合路第一=kb-return-amount → 精排路第一=kb-return-amount ✔修好
+✗ 混合路 Recall@1 低于基线（不许退化）：89 < 91
+✗ 关键词路命中低于预注册判据（不许退步）：60 < 65
+✗ 关键词路误召回不为 0：1 > 0
+✗ 混合路误召回不为 0：1 > 0
+✗ 池路误召回不为 0：1 > 0
+✗ 精排路误召回不为 0：1 > 0
+
+评测失败 6 项

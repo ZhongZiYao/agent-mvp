@@ -104,19 +104,51 @@ public final class RagEvalRealCheck {
      * （精排路 <b>96/98（98%）</b>、调过集 <b>55/55</b>、holdout <b>41/43</b>）。
      * ⇒ 两次「把一题两答拆开 + 漏斗理顺」加起来，指标从站 25 的 78/86（91%）
      * 走到 96/98（98%）—— <b>提升主要来自「评测集变干净」与「漏斗解耦」，不是来自加模型。</b></p>
-     */
-    private static final int PASS_RECALL_AT1_COUNT = 91;
-    /**
-     * ★ 预注册判据：<b>精排路 Recall@1 ≥ 48/55</b>（站 25 在 51 条语料上重新登记）。
      *
-     * <p>站 22 的目标（34/36）是在 24 条语料上定的；语料翻倍后重新登记为
-     * 「<b>不许比纯向量路（48/55）更差</b>」——
-     * 精排有 ±1 的运行间波动，门槛若钉在「必须赢过混合路（49）」会随机红。</p>
+     * <h3>★ 站 31：语料 v5（文档树 + 结构化切块）—— 又登记一次</h3>
+     * <p>语料从「51 条<b>手写行</b>」换成「51 份<b>走切块管线的文档</b>」
+     * （{@code src/main/resources/corpus/policies/<分类>/<doc_id>.md}）⇒
+     * ① 向量文本里多了文档标题 ⇒ 相似度整体下沉（实测 -0.002~-0.031）；
+     * ② 12 份富文档被切成多块 ⇒ 关键词路长文不再被稀释，但误召回多了一条。
+     * 检索参数重量过（<b>调过集上量</b>）：绝对阈值 <b>0.65 不动</b>
+     * （0.50~0.65 召回一模一样，只有误召回变多）、
+     * 关键词 min-grams <b>2 → 3</b>（误召回 1 → 0，最终链路一条没少）。
+     * ⇒ 登记为：<b>混合 ≥ 89、关键词 ≥ 49、精排 ≥ 88（= 不许比纯向量路 88 更差）、误召回 = 0</b>
+     * （实测：向量 88/98、关键词 49/98、混合 89/98、池 89/98、<b>精排 93/98</b>、误召回 0/10）。</p>
+     *
+     * <p>★ <b>这三次登记都是「语料变了 ⇒ 门槛必须重量」</b>（站 25 的老规矩），
+     * 不是「把门槛改小让门禁变绿」：检索参数与验收门禁是<b>两处</b>，
+     * 参数在调过集上量、门禁等于新语料上的实测值，且 holdout 一半单独报。</p>
+     */
+    private static final int PASS_RECALL_AT1_COUNT = 89;
+
+    /**
+     * ★ 站 31：语料目录（用于取每条政策的「答案原文」，量答案完整率）。
+     *
+     * <p>★ 为什么答案原文要从<b>语料文件</b>取、而不是从库里取：
+     * 库里存的是<b>切出来的块</b>（重灌后），从库里取「原文」就成了
+     * 「用切块结果解释切块结果」。语料文件是<b>源头</b>，答案原文在那里。</p>
+     */
+    private static final String DEFAULT_CORPUS_DIR = "src/main/resources/corpus/policies";
+    /**
+     * ★ 预注册判据：<b>精排路 Recall@1 ≥ 88/98</b>（★ 站 31 重新登记）。
+     *
+     * <p>★ 为什么不是 93（实测值）：精排是 LLM 排序，<b>有 ±1 的运行间波动</b>（站 23 实测），
+     * 门槛钉在「必须赢过混合路」会随机红 ⇒ 仍按站 23 的做法，
+     * 钉在「<b>整条链路不许比纯向量路（88/98）更差</b>」这条不会抖的线上。</p>
      *
      * <p>⚠️ 只在【精排真的开着】时才适用（关掉时这一路等于「只放大候选池」）。</p>
      */
-    private static final int PASS_RERANK_RECALL_AT1_COUNT = 92;
-    private static final int PASS_KEYWORD_COUNT = 65;
+    private static final int PASS_RERANK_RECALL_AT1_COUNT = 88;
+    /**
+     * ★ 站 31 重新登记：关键词路 ≥ 49/98。
+     *
+     * <p>语料从「51 条手写行」换成「51 份走切块管线的文档」后，
+     * 关键词路的命中数从 65 掉到 60，再因为 min-grams 由 2 抬到 3（治误召回）掉到 49。
+     * ⇒ 它的角色没变（向量服务挂掉时的兜底 + 候选池的一个来源），
+     * <b>最终链路（混合/池/精排）一条没少</b>。</p>
+     */
+    private static final int PASS_KEYWORD_COUNT = 49;
     private static final int PASS_FALSE_POSITIVE = 0;
 
     public static void main(String[] args) {
@@ -148,6 +180,14 @@ public final class RagEvalRealCheck {
 
             List<KnowledgePO> corpus = loadCorpus(pgUrl, pgUser, pgPassword);
             System.out.println("语料：" + corpus.size() + " 条政策");
+            // ★ 站 31：语料构成必须打印出来 —— 混进了上传文档（doc-xxx）就是污染，
+            //   而污染会让「本该无答案的用例」硬凑出答案
+            //   （站 31 实测：误召回 2/10 全部来自用户上传的简历，与政策一条都不相干）。
+            printCorpusComposition(corpus);
+            // ★ 站 31：每条政策的「答案原文」= 语料文件里的首个正文段。
+            //   有了它才能量「答案完整率」——召回到正确的政策 ≠ 召回到包含答案的那一块。
+            Map<String, String> answerTexts = loadAnswerTexts(
+                    Path.of(env("CORPUS_DIR", DEFAULT_CORPUS_DIR)));
 
             List<Case> cases = readGoldenSet(Path.of(goldenPath));
             System.out.println("黄金集版本 = " + goldenSetVersion(Path.of(goldenPath))
@@ -208,6 +248,11 @@ public final class RagEvalRealCheck {
 
                 Map<String, Integer> hit = new LinkedHashMap<>();
                 Map<String, Integer> falsePositive = new LinkedHashMap<>();
+                // ★ 站 31：「答案完整率」—— 命中的那一块里到底含不含该政策的原文首段。
+                //   召回到正确的政策 ≠ 召回到包含答案的那一块（切块越碎越容易发生）。
+                Map<String, Integer> complete = new LinkedHashMap<>();
+                // ★ 站 31：命中的块里**不含**原文首段的用例（切块代价的证据）
+                Map<String, List<String>> incomplete = new LinkedHashMap<>();
                 // ★ 站 25：holdout 与调过集【分开记】—— 提示词是对着评测集调的，
                 //   只有 holdout 那一半是没被调过的（诚实口径）
                 Map<String, Integer> hitHoldout = new LinkedHashMap<>();
@@ -217,6 +262,8 @@ public final class RagEvalRealCheck {
                     falsePositive.put(route, 0);
                     hitHoldout.put(route, 0);
                     hitTuning.put(route, 0);
+                    complete.put(route, 0);
+                    incomplete.put(route, new ArrayList<>());
                 }
                 // ★ 扫描阈值时必须【只看调过集】：RAG_EVAL_TUNING_ONLY=true ⇒ holdout 用例整个不跑
                 boolean tuningOnly = Boolean.parseBoolean(env("RAG_EVAL_TUNING_ONLY", "false"));
@@ -267,22 +314,32 @@ public final class RagEvalRealCheck {
                     if (topOf(vector).equals(expected)) {
                         hit.merge("vector", 1, Integer::sum);
                         bucket.merge("vector", 1, Integer::sum);
+                        countComplete("vector", vector, expected, answerTexts, complete, incomplete,
+                                testCase, "vector");
                     }
                     if (topOf(keyword).equals(expected)) {
                         hit.merge("keyword", 1, Integer::sum);
                         bucket.merge("keyword", 1, Integer::sum);
+                        countComplete("keyword", keyword, expected, answerTexts, complete, incomplete,
+                                testCase, "keyword");
                     }
                     if (topOf(hybridHits).equals(expected)) {
                         hit.merge("hybrid", 1, Integer::sum);
                         bucket.merge("hybrid", 1, Integer::sum);
+                        countComplete("hybrid", hybridHits, expected, answerTexts, complete, incomplete,
+                                testCase, "hybrid");
                     }
                     if (topOf(poolHits).equals(expected)) {
                         hit.merge("pool", 1, Integer::sum);
                         bucket.merge("pool", 1, Integer::sum);
+                        countComplete("pool", poolHits, expected, answerTexts, complete, incomplete,
+                                testCase, "pool");
                     }
                     if (topOf(rerankHits).equals(expected)) {
                         hit.merge("rerank", 1, Integer::sum);
                         bucket.merge("rerank", 1, Integer::sum);
+                        countComplete("rerank", rerankHits, expected, answerTexts, complete, incomplete,
+                                testCase, "rerank");
                     }
                     if (testCase.holdout()) {
                         answerableHoldout++;
@@ -368,6 +425,29 @@ public final class RagEvalRealCheck {
                             + " ⇒ 本次量到的是【纯向量路】的数字，不代表默认配置；关键词路判据已跳过。");
                 }
 
+                // ★ 站 31：答案完整率（命中 top1 的那一块里，含不含该政策的原文首段）
+                if (!answerTexts.isEmpty()) {
+                    System.out.println("★ 答案完整率（命中 top1 的那块里，含不含该政策的原文首段）：");
+                    for (String route : List.of("vector", "keyword", "hybrid", "pool", "rerank")) {
+                        int hits = hit.get(route);
+                        int full = complete.get(route);
+                        System.out.printf("  %-20s 完整 %2d/%2d（命中里的完整率 %s）%n", route, full, hits,
+                                hits == 0 ? "-" : String.format("%.1f%%", 100.0 * full / hits));
+                    }
+                    // ★ 不完整的用例逐条列出来 —— 这是「切块代价」的具体落点
+                    for (String route : List.of("vector", "keyword", "hybrid", "pool", "rerank")) {
+                        List<String> lines = incomplete.get(route);
+                        if (lines.isEmpty()) {
+                            continue;
+                        }
+                        System.out.println("  ★[" + route + "] 命中但不含原文首段 " + lines.size() + " 条：");
+                        lines.forEach(line -> System.out.println("    - " + line));
+                    }
+                } else {
+                    System.out.println("★ 答案完整率：跳过（没读到语料目录 " + DEFAULT_CORPUS_DIR
+                            + "，无法取政策原文）");
+                }
+
                 if (!nearMiss.isEmpty()) {
                     System.out.println("★ 逐条看近邻干扰（站 21 的 4 条：错的那条分数更高）：");
                     nearMiss.forEach(m -> System.out.println("  - " + m));
@@ -444,6 +524,113 @@ public final class RagEvalRealCheck {
 
     private static String topOf(List<RagChunk> chunks) {
         return chunks.isEmpty() ? "" : chunks.get(0).docId();
+    }
+
+    /**
+     * ★ 站 31：记一次「答案完整」。
+     *
+     * <p>条件：top1 命中的那条块，其正文<b>包含该政策原文首段</b>。
+     * 只在<b>已经命中</b>的用例上统计 —— 没命中的用例不参与「完整率」，
+     * 否则分母会被召回失败稀释（召回失败是另一条指标，不该在这里重复扣一次）。</p>
+     */
+    private static void countComplete(String route, List<RagChunk> chunks, String expected,
+                                      Map<String, String> answerTexts, Map<String, Integer> complete,
+                                      Map<String, List<String>> incomplete, Case testCase, String label) {
+        if (answerTexts.isEmpty() || chunks.isEmpty()) {
+            return;
+        }
+        String answer = answerTexts.get(expected);
+        if (answer == null || answer.isBlank()) {
+            return;
+        }
+        String text = chunks.get(0).text() == null ? "" : chunks.get(0).text();
+        if (text.contains(answer)) {
+            complete.merge(route, 1, Integer::sum);
+            return;
+        }
+        String snippet = text.length() > 60 ? text.substring(0, 60).replace("\n", " ") : text.replace("\n", " ");
+        incomplete.get(route).add(String.format("%s 「%s」期望=%s ⇒ 召回块开头：「%s」",
+                testCase.id(), testCase.query(), expected, snippet));
+    }
+
+    /**
+     * ★ 站 31：打印语料构成。
+     *
+     * <p>★ 为什么要看构成：语料里混进<b>上传文档</b>（doc-xxx，如用户上传的简历）
+     * 会让「本该无答案」的用例硬凑出答案 ⇒ 误召回从 0 涨到 2/10，
+     * 而报告里若只写「语料 72 条」，谁也看不出那 21 条是脏的。</p>
+     */
+    private static void printCorpusComposition(List<KnowledgePO> corpus) {
+        int policies = 0;
+        int others = 0;
+        List<String> otherIds = new ArrayList<>();
+        for (KnowledgePO po : corpus) {
+            if (po.getDocId() != null && po.getDocId().startsWith("kb-")) {
+                policies++;
+            } else {
+                others++;
+                if (otherIds.size() < 10) {
+                    otherIds.add(po.getDocId());
+                }
+            }
+        }
+        System.out.println("语料构成：政策行 " + policies + " 条（kb-*）"
+                + "｜非政策行 " + others + " 条" + (others == 0 ? "" : "：" + otherIds));
+        if (others > 0) {
+            System.out.println("★⚠️ 语料里混进了非政策行（上传文档的块）—— 检索会被它们污染"
+                    + "（误召回会变多），评测前应先清掉。");
+        }
+    }
+
+    /**
+     * ★ 站 31：读语料文件，取每条政策的「答案原文」（首个正文段）。
+     *
+     * <p>★ 文件结构：一级标题（标题）+ 空行 + 首个正文段（原文）+ 可选的 {@code ## } 小节。
+     * 首个正文段就是这条政策的原文首段。</p>
+     */
+    private static Map<String, String> loadAnswerTexts(Path corpusDir) {
+        Map<String, String> result = new LinkedHashMap<>();
+        if (!Files.isDirectory(corpusDir)) {
+            return result;
+        }
+        try (var stream = Files.walk(corpusDir)) {
+            List<Path> files = stream.filter(p -> p.toString().endsWith(".md")).sorted().toList();
+            for (Path file : files) {
+                String docId = file.getFileName().toString().replaceAll("\\.md$", "");
+                String text = Files.readString(file, StandardCharsets.UTF_8);
+                String first = firstParagraph(text);
+                if (first != null && !first.isBlank()) {
+                    result.put(docId, first);
+                }
+            }
+        } catch (Exception e) {
+            System.out.println("★ 读语料目录失败（答案完整率将跳过）：" + e.getMessage());
+        }
+        return result;
+    }
+
+    /** markdown 文件里的首个正文段（跳过一级标题与空行）。 */
+    private static String firstParagraph(String text) {
+        String[] lines = text.split("\n");
+        StringBuilder sb = new StringBuilder();
+        boolean started = false;
+        for (String line : lines) {
+            String trimmed = line.strip();
+            if (!started) {
+                if (trimmed.startsWith("#")) {
+                    continue;
+                }
+                if (trimmed.isEmpty()) {
+                    continue;
+                }
+                started = true;
+            }
+            if (trimmed.isEmpty()) {
+                break;
+            }
+            sb.append(trimmed);
+        }
+        return sb.toString().strip();
     }
 
     // ---------------------------------------------------------------- 读取
@@ -661,9 +848,16 @@ public final class RagEvalRealCheck {
     /** 语料（供关键词路用；与生产的 {@code cs_knowledge} 同结构）。 */
     private static List<KnowledgePO> loadCorpus(String url, String user, String password) {
         List<KnowledgePO> corpus = new ArrayList<>();
+        // ★ 站 31：必须【按 id 升序】读 —— 与生产的 KnowledgeService#listAll 同一口径。
+        //   【实测，2026-12-09】不排序时，同一份语料两次跑出 49 与 50（差 1 条）：
+        //   关键词路有并列分时，top1 取决于**行的物理顺序**，
+        //   而重灌语料会重排行 ⇒ 评测数字会自己抖 ⇒ 门禁会被随机顶红。
+        //   生产的 listAll 本来就 orderByAsc(id)（它自己的 javadoc 也这么写），
+        //   只有评测这条路径漏了 ⇒ 这里补上，两边口径一致。
         try (Connection conn = DriverManager.getConnection(url, user, password);
              Statement st = conn.createStatement();
-             ResultSet rs = st.executeQuery("select doc_id, title, content from cs_knowledge")) {
+             ResultSet rs = st.executeQuery(
+                     "select doc_id, title, content from cs_knowledge order by id")) {
             while (rs.next()) {
                 KnowledgePO po = new KnowledgePO();
                 po.setDocId(rs.getString(1));
