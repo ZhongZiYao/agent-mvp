@@ -73,7 +73,9 @@ public class AuthController {
     public Result<MeReply> me(HttpServletRequest request) {
         String userId = AuthInterceptor.currentUserId(request);
         String username = AuthInterceptor.currentUsername(request);
-        return Result.success(new MeReply(userId, username));
+        // ★ 站 28：角色每次从库里读（与鉴权同一口径）⇒ 提权后刷新页面就能看到管理入口
+        String role = AuthInterceptor.currentRole(request);
+        return Result.success(new MeReply(userId, username, role));
     }
 
     /**
@@ -120,15 +122,18 @@ public class AuthController {
 
     /** 鉴权成功后的响应。 */
     public record AuthReply(String userId, String username, String nickname,
-                            String token, long expireSeconds) {
+                            String token, long expireSeconds,
+                            // ★ 站 28：把角色一并返回 ⇒ 前端据此决定「显不显示知识库入口」。
+                            //   ⚠️ 真正的门在服务端（@RequireAdmin）；这只是「别给普通用户看入口」。
+                            String role) {
 
         static AuthReply of(UserAccountPO account, String token, long expireSeconds) {
             return new AuthReply(account.getUserId(), account.getUsername(),
-                    account.getNickname(), token, expireSeconds);
+                    account.getNickname(), token, expireSeconds, account.getRole());
         }
     }
 
     /** 当前登录用户。 */
-    public record MeReply(String userId, String username) {
+    public record MeReply(String userId, String username, String role) {
     }
 }
