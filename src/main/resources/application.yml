@@ -339,6 +339,8 @@ mvp:
     #   ⚠️ 轻量模式拿回来的仍是 Markdown ⇒ 照样切得出结构化的块 —— 绝不是退回 Tika。
     agent-api-enabled: ${MVP_MINERU_AGENT_API_ENABLED:true}
     agent-api-url: ${MVP_MINERU_AGENT_API_URL:https://mineru.net/api/v1/agent}
+    # 结果文件的 CDN 域名连不上时，是否改用【同 bucket 域名】重试（路径不变、同一个对象）。
+    same-bucket-fallback: ${MVP_MINERU_SAME_BUCKET_FALLBACK:true}
 
   knowledge:
     enabled: ${MVP_KNOWLEDGE_ENABLED:false}

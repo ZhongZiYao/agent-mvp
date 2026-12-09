@@ -136,7 +136,7 @@ public class MinerUDocumentParser implements StructuredDocumentParser {
 
         // 4. 下载结果 zip（预签名链接有时效 ⇒ 拿到就立刻下）
         // ★ 同 bucket 兜底：CDN 域名连不上时，用上传时用的 bucket 域名取同一个对象
-        byte[] zipBytes = client.downloadZip(status.zipUrl(), hostOf(ticket.uploadUrl()));
+        byte[] zipBytes = client.downloadZip(status.zipUrl(), fallbackHost(ticket.uploadUrl()));
 
         // 5. 解包成块
         ParsedDocument parsed = resultUnpacker.unpack(zipBytes, sourceFile);
@@ -171,7 +171,7 @@ public class MinerUDocumentParser implements StructuredDocumentParser {
 
         MinerUAgentStatus status = pollingExecutor.awaitAgentCompletion(ticket.taskId());
         // ★ 同 bucket 兜底（见 MinerUClient#downloadBytes 的说明）
-        String markdown = client.downloadMarkdown(status.markdownUrl(), hostOf(ticket.uploadUrl()));
+        String markdown = client.downloadMarkdown(status.markdownUrl(), fallbackHost(ticket.uploadUrl()));
         ParsedDocument parsed = resultUnpacker.unpackMarkdown(markdown, sourceFile);
 
         Map<String, Object> metadata = new HashMap<>(parsed.metadata());
@@ -225,6 +225,13 @@ public class MinerUDocumentParser implements StructuredDocumentParser {
             return ".ppt";
         }
         return ".bin";
+    }
+
+    /**
+     * 同 bucket 兜底用的 host（上传地址的 host）；开关关闭时返回 null。
+     */
+    private String fallbackHost(String uploadUrl) {
+        return properties.isSameBucketFallback() ? hostOf(uploadUrl) : null;
     }
 
     /** 取 URL 的 host（用于同 bucket 兜底）。 */
