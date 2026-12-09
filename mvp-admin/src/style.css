@@ -1,0 +1,61 @@
+/* ── 全局基础样式 ───────────────────────────────────────────────────────
+   只放「跨页面复用」的东西：重置、CSS 变量、滚动条。
+   页面级样式一律写在各自的 <style scoped> 里。 */
+
+:root {
+  --mvp-bg: #f5f7fa;
+  --mvp-surface: #ffffff;
+  --mvp-border: #e4e7ed;
+  --mvp-text: #303133;
+  --mvp-text-dim: #606266;
+  --mvp-text-faint: #909399;
+  --mvp-aside-w: 220px;
+  --mvp-header-h: 56px;
+
+  color-scheme: light;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  background: var(--mvp-bg);
+  color: var(--mvp-text);
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
+    'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+  font-size: 14px;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* 滚动条（浅色，克制） */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #c9ced6;
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #a8aeb8;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* Element Plus 的表格在小屏下会撑破容器 —— 允许横向滚动而不是溢出页面 */
+.el-table {
+  min-width: 0;
+}

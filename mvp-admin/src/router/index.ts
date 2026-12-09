@@ -1,0 +1,76 @@
+import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
+import { pinia } from '@/store'
+import { useAuthStore } from '@/store/auth'
+import MainLayout from '@/layouts/MainLayout.vue'
+import LoginView from '@/views/LoginView.vue'
+import KnowledgeView from '@/views/knowledge/KnowledgeView.vue'
+
+/**
+ * 路由表 —— <b>只有三处</b>：登录、布局壳、知识库。
+ *
+ * <p>★ 为什么要用布局壳做父路由：标签页 / 面包屑 / 顶栏都属于「壳」，
+ * 挂在父路由上 ⇒ 切页时壳不重建（页面状态不丢）。</p>
+ */
+const routes: RouteRecordRaw[] = [
+  {
+    path: '/login',
+    name: 'Login',
+    component: LoginView,
+    // ★ public 标记：这个页面【不需要登录】——
+    //   没有它，已登录用户刷新登录页会被守卫弹回知识库，体验很怪。
+    meta: { title: '登录', public: true },
+  },
+  {
+    path: '/',
+    component: MainLayout,
+    children: [
+      { path: '', redirect: '/knowledge' },
+      {
+        path: 'knowledge',
+        name: 'Knowledge',
+        component: KnowledgeView,
+        meta: { title: '知识库' },
+      },
+    ],
+  },
+  // 兜底：未知路径回知识库（登录页由守卫单独处理）
+  { path: '/:pathMatch(.*)*', redirect: '/knowledge' },
+]
+
+const router = createRouter({
+  history: createWebHistory(),
+  routes,
+})
+
+/**
+ * 全局守卫 —— <b>未登录一律跳登录页</b>。
+ *
+ * <h3>★ 为什么守卫里先 {@code await auth.bootstrap()}</h3>
+ * <p>本地有 token 不代表服务端认它（可能已过期）。
+ * <b>但这也不能变成「每次刷新都跳登录页」</b> ——
+ * 所以启动时异步校验一次，校验期间（{@code checking}）界面显示加载态。</p>
+ *
+ * <h3>★ 403 不在这里处理</h3>
+ * <p>「不是管理员」<b>不是未登录</b>：跳登录页只会让用户反复登录却还是进不去。
+ * 所以守卫只管「登录没登录」，角色判定交给界面（403 页）。</p>
+ */
+router.beforeEach(async (to) => {
+  const auth = useAuthStore(pinia)
+  await auth.bootstrap()
+
+  if (to.meta.public) {
+    // 已登录就别停在登录页
+    return auth.authenticated ? { path: '/knowledge' } : true
+  }
+
+  if (!auth.authenticated) {
+    return {
+      path: '/login',
+      query: to.fullPath === '/' ? {} : { redirect: to.fullPath },
+    }
+  }
+
+  return true
+})
+
+export default router
