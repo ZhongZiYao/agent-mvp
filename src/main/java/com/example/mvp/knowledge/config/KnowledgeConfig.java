@@ -98,8 +98,13 @@ public class KnowledgeConfig {
                                                          MinerUPollingExecutor polling,
                                                          MinerUProperties properties) {
         if (properties.getApiKey() == null || properties.getApiKey().isBlank()) {
-            log.warn("[knowledge] 未配置 MinerU API Key —— PDF/Word/PPT 上传会失败并提示配置 "
-                    + "MVP_MINERU_API_KEY（不会退回 Tika：那样只会把 PDF 按视觉行碎成一片）");
+            if (properties.isAgentApiEnabled()) {
+                log.info("[knowledge] 未配置 MinerU API Key —— PDF/Word/PPT 改走【Agent 轻量 API】"
+                        + "（免登录、≤10MB/≤20页；★ 仍然是 Markdown，不是退回 Tika 那种碎行解析）");
+            } else {
+                log.warn("[knowledge] 未配置 MinerU API Key 且已关闭 Agent 轻量 API —— "
+                        + "PDF/Word/PPT 上传会失败并提示配置 MVP_MINERU_API_KEY");
+            }
         }
         return new MinerUDocumentParser(client, polling, new MinerUResultUnpacker(), properties);
     }

@@ -334,6 +334,11 @@ mvp:
     enable-formula: ${MVP_MINERU_ENABLE_FORMULA:true}
     ocr: ${MVP_MINERU_OCR:false}
     language: ${MVP_MINERU_LANGUAGE:ch}
+    # ★ 站 30：没有 API Key 时是否走 MinerU 官方的【Agent 轻量 API】（免登录、按 IP 限频，
+    #   ≤10MB / ≤20页 / 只出 Markdown）。有 Key 时仍走精准解析 API（与 ragent 一致）。
+    #   ⚠️ 轻量模式拿回来的仍是 Markdown ⇒ 照样切得出结构化的块 —— 绝不是退回 Tika。
+    agent-api-enabled: ${MVP_MINERU_AGENT_API_ENABLED:true}
+    agent-api-url: ${MVP_MINERU_AGENT_API_URL:https://mineru.net/api/v1/agent}
 
   knowledge:
     enabled: ${MVP_KNOWLEDGE_ENABLED:false}

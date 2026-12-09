@@ -49,6 +49,26 @@ public class MinerUProperties {
     /** 语言代码（遵循 MinerU/PaddleOCR 规范，默认 ch = 中英文）。 */
     private String language = "ch";
 
+    /**
+     * ★ 站 30：<b>没有 API Key 时是否走 MinerU 的「Agent 轻量 API」</b>。
+     *
+     * <p>★ MinerU 官方有<b>两套</b>接口（{@code https://mineru.net/doc/docs/index.html}）：
+     * <ul>
+     *   <li><b>精准解析 API</b>（{@code /api/v4/…}）：<b>需要 Token</b>，
+     *       ≤200MB / ≤600页 / 批量 ≤50 / 输出 zip（Markdown + JSON，可导出 docx·html·latex），
+     *       支持表格与公式识别 —— ★ <b>ragent 用的就是这一套</b>；</li>
+     *   <li><b>Agent 轻量 API</b>（{@code /api/v1/agent/…}）：<b>免登录</b>（按 IP 限频），
+     *       ≤10MB / ≤20页 / 单文件 / 只输出 Markdown（CDN 链接）—— <b>没有 Key 也能用</b>。</li>
+     * </ul>
+     * ⇒ 默认：有 Key 走精准模式（与 ragent 一致）；没 Key 走轻量模式
+     * （★ <b>仍然不是 Tika</b>：轻量模式给的也是 Markdown ⇒ 照样切得出结构化的块）。
+     * 关掉这个开关 ⇒ 没 Key 就明确失败。</p>
+     */
+    private boolean agentApiEnabled = true;
+
+    /** Agent 轻量 API 的根地址（默认 {@code https://mineru.net/api/v1/agent}）。 */
+    private String agentApiUrl = "https://mineru.net/api/v1/agent";
+
     public String getApiUrl() {
         return apiUrl;
     }
@@ -111,6 +131,22 @@ public class MinerUProperties {
 
     public void setLanguage(String language) {
         this.language = language;
+    }
+
+    public boolean isAgentApiEnabled() {
+        return agentApiEnabled;
+    }
+
+    public void setAgentApiEnabled(boolean agentApiEnabled) {
+        this.agentApiEnabled = agentApiEnabled;
+    }
+
+    public String getAgentApiUrl() {
+        return agentApiUrl;
+    }
+
+    public void setAgentApiUrl(String agentApiUrl) {
+        this.agentApiUrl = agentApiUrl;
     }
 
     /** API Key 有没有配 —— 没配时解析器必须明确报错，<b>不许退回 Tika</b>。 */

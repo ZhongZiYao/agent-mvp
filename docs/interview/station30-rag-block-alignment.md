@@ -128,7 +128,7 @@
 
 | 项 | 结果 |
 |---|---|
-| 后端全量 `mvn -o test` | ✅ **363 tests / 0 failures / 0 errors**（站 29 是 323；+40 = 解析层 32 + 分块内核 8，另减去已删用例） |
+| 后端全量 `mvn -o test` | ✅ **366 tests / 0 failures / 0 errors**（站 29 是 323；+43 = 解析层 32 + 分块内核 8 + MinerU 轻量 API 3，另减去已删用例） |
 | 前端 `npm run test` | ✅ 22 tests / 3 files |
 | 前端 `npm run build` | ✅ |
 
@@ -139,7 +139,8 @@
 | 上传 `upload-demo-policy.md`（1072 字节，`.md`） | `PENDING` → `READY`，**blockCount=1 / chunkCount=1** |
 | 该块的章节路径 | `定制家具配送与安装政策（站点 29 浏览器验收用样例）`（= 文档 H1；子节合并进同一块 ⇒ 公共前缀） |
 | 向量表 | `doc_id=doc-xxx, chunk_id=c0`，payload 里带 `outline_path` |
-| 上传 `demo-policy.pdf`（109 KB） | **`FAILED`，lastError = 「MinerU 未配置 API Key，请设置环境变量 MVP_MINERU_API_KEY」**；块数 0、向量行 0 ⇒ **没有退回 Tika** |
+| 上传 `demo-policy.pdf`（109 KB，2 页） | ★ **`READY`，blockCount=1 / chunkCount=1**；块内容 = **完整段落**：「定制家具因生产排期导致的延期，交付时间最多可延后 20个自然日，客户在订单确认页可自助申请延期一次。\n\n客户签收当日即可验收，…���（**不是站 29 的碎行**） |
+| 同上，但**没配 API Key** | 走 MinerU 官方的【Agent 轻量 API】（免登录、≤10MB/≤20页）⇒ **实测跑通**（见 §4.5） |
 | 迁移后语料 | `cs_knowledge` 51 条 / `cs_knowledge_vector` 51 条（站 29 遗留的两份简历 PDF 的 **87 条碎片规则**已清掉） |
 
 ### 4.3 黄金集重测（P6，与站 27 基线对比）
@@ -170,12 +171,37 @@
 | 点「详情」 | 抽屉显示字段 + **「块（1 块）」**，块标题 = 章节路径「定制家具配送与安装政策（站点 29 浏览器验收用样例）」+ 异步/同步 + 重新切块 + 移除 |
 | 上传区提示 | 已与注册表口径一致（**去掉了 xls / xlsx**，并写明 pdf/doc/ppt 走 MinerU） |
 
-### 4.5 与站 29 的对比（同一份 PDF，同样的 Tika 解析）
+### 4.5 MinerU 的两套 API 与本机的网络约束（★ 这一段是站 30 最后的硬骨头）
 
-| | 站 29（空行分段） | 站 30（结构化 Block） |
+**MinerU 官方有两套接口**（读 `https://mineru.net/doc/docs/index.html`）：
+
+| | 精准解析 API（Standard） | Agent 轻量 API |
 |---|---|---|
-| 3 页政策 PDF | **18 条"规则"，每条 19~28 字，句子被拦腰截断** | 走 MinerU（未配 Key ⇒ 明确失败）；配了 Key 才有块 |
-| 一句话 | "…最多可延后 20" 与 "个自然日，客户…" 成了两条规则 | 句子完整（切点落在句末 / 段末） |
+| 端点 | `/api/v4/extract/task`、`/api/v4/file-urls/batch` | `/api/v1/agent/parse/file` |
+| **要不要 Token** | **要**（`Authorization: Bearer <token>`，官网「API 管理 → Token」自助创建） | **不要**（按 IP 限频） |
+| 限制 | ≤200MB / ≤600页 / 批量 ≤50 | ≤10MB / ≤20页 / 单文件 |
+| 输出 | zip（Markdown + JSON，可导出 docx/html/latex） | 只有 Markdown（CDN 链接） |
+| 表格与公式 | 支持 | 不支持 |
+| ragent 用哪套 | ★ **就是这套** | 没用 |
+
+⇒ **本站两条都实现了**：有 Key 走精准模式（与 ragent 一致）；没 Key 走轻量模式
+（★ **仍然不是 Tika**：轻量模式拿回来的也是 Markdown ⇒ 照样切得出结构化的块）。
+本站的上传上限正好是 10 MB ⇒ 轻量模式够用。
+
+**★ 本机的一个网络坑（已做兜底）**：本机的代理按域名分流 ——
+`mineru.net` 与 `mineru.oss-cn-shanghai.aliyuncs.com` 通，
+但 **`cdn-mineru.openxlab.org.cn`（结果文件的 CDN 域名）连不上**（TLS 握手被中断）。
+⇒ 客户端加了**同 bucket 兜底**：结果地址的 host 换成上传时用的 bucket 域名，
+**同一个对象、路径完全不变**（`/pdf/<日期>/<uuid>/full.md`）⇒ 实测取回成功（200，1322 字节）。
+兜底只在【网络异常】时启用（HTTP 4xx/5xx 不兜底 —— 那是"对象不存在/被拒"，换域名也一样）。
+
+### 4.6 与站 29 的对比（同一份 PDF）
+
+| | 站 29（Tika 抽纯文本 + 空行分段） | 站 30（MinerU 版面还原 + 结构化 Block） |
+|---|---|---|
+| 2 页政策 PDF | **18 条"规则"，每条 19~28 字，句子被拦腰截断** | ★ **1 个块**，整段完整（「…最多可延后 20个自然日，客户在订单确认页可自助申请延期一次。\n\n客户签收当日即可验收，…」） |
+| 一句话 | "…最多可延后 20" 与 "个自然日，客户…" 成了两条规则 | 句子完整，段落边界完整 |
+| 表格 | 拍平成文本再按字符硬切 | MinerU 还原成 Markdown 表格 ⇒ `TableBlock`（轻量模式只出 Markdown ⇒ GFM 表格仍能识别） |
 
 ---
 
@@ -193,9 +219,12 @@
 
 ## 6. 局限（诚实写在前面）
 
-1. **PDF 路径没有真机验证过**：MinerU 是 SaaS（`mineru.net/api/v4`），本机没有 API Key ⇒
-   只能验到「没配 Key 时明确失败且不退回 Tika」；**版面还原的真实效果未实测**。
-   需要配 `MVP_MINERU_API_KEY`（或自建 MinerU 后改 `mvp.mineru.api-url`）才能补上。
+1. ★ **PDF 路径已真机验证过**（走免 Token 的 Agent 轻量 API）：2 页政策 PDF ⇒ **1 个完整段落的块**。
+   但**精准解析 API（要 Token、ragent 用的那套）还没验过** —— 本机没有 Token；
+   它与轻量模式的差别在：表格与公式识别、zip 输出（图片/版面 JSON）、≤200MB / ≤600页 / 批量。
+   要验它需要 `MVP_MINERU_API_KEY`（官网「API 管理 → Token」自助创建，每天 2000 页免费额度）。
+   ⇒ **另外**：本机代理连不上 MinerU 的结果 CDN 域名 ⇒ 客户端做了同 bucket 兜底（§4.5），
+   这条兜底是本机网络环境的产物，别的环境未必需要（但留着无害）。
 2. **表结构还原没做**：Tika 只抽纯文本这条路已经不用了，但 MinerU 的表格是 HTML ⇒
    `HtmlTableChunker` 按 `<tr>` 切并渲染成 KV；**没验过真实 MinerU 表格的形态**。
 3. **不做图生文**：图片块的向量文本回落成图注/链接（划线了，不在范围）。

@@ -93,6 +93,66 @@ public class MinerUPollingExecutor {
         }
     }
 
+    /**
+     * ★ 站 30：<b>Agent 轻量 API</b>的阻塞等待（与精准模式同一套节奏，只是查的接口不同）。
+     *
+     * @param taskId MinerU 轻量 API 的任务 id
+     * @return 完成时的状态快照（含 Markdown 地址）
+     */
+    public MinerUAgentStatus awaitAgentCompletion(String taskId) {
+        if (taskId == null || taskId.isBlank()) {
+            throw new IllegalArgumentException("taskId 不能为空");
+        }
+        long timeoutMillis = Math.max(1, properties.getTimeoutSeconds()) * 1000L;
+        long deadlineNanos = System.nanoTime() + timeoutMillis * 1_000_000L;
+        long intervalMillis = Math.max(MIN_INTERVAL_MILLIS, properties.getPollIntervalSeconds() * 1000L);
+
+        CompletableFuture<MinerUAgentStatus> future = new CompletableFuture<>();
+        ScheduledFuture<?> pollTask = scheduler.scheduleAtFixedRate(
+                () -> pollAgentOnce(taskId, future, deadlineNanos),
+                0L, intervalMillis, TimeUnit.MILLISECONDS);
+        try {
+            return future.get(timeoutMillis + GRACE_MILLIS, TimeUnit.MILLISECONDS);
+        } catch (TimeoutException e) {
+            throw new IllegalStateException("MinerU 解析超时（>" + properties.getTimeoutSeconds() + "s）taskId=" + taskId, e);
+        } catch (ExecutionException e) {
+            Throwable cause = e.getCause();
+            if (cause instanceof RuntimeException runtime) {
+                throw runtime;
+            }
+            throw new IllegalStateException("MinerU 轮询异常 taskId=" + taskId + ": " + cause.getMessage(), cause);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("MinerU 轮询被中断 taskId=" + taskId, e);
+        } finally {
+            pollTask.cancel(false);
+        }
+    }
+
+    /** Agent 轻量 API 的一轮轮询。 */
+    private void pollAgentOnce(String taskId, CompletableFuture<MinerUAgentStatus> future, long deadlineNanos) {
+        if (future.isDone()) {
+            return;
+        }
+        try {
+            MinerUAgentStatus status = client.queryAgentResult(taskId);
+            if (status.completed()) {
+                future.complete(status);
+            } else if (status.failed()) {
+                future.completeExceptionally(new IllegalStateException(
+                        "MinerU 任务失败 taskId=" + taskId + " err=" + status.errorMessage()));
+            } else if (System.nanoTime() > deadlineNanos) {
+                future.completeExceptionally(new IllegalStateException("MinerU 解析超时 taskId=" + taskId));
+            }
+        } catch (Exception e) {
+            log.warn("[knowledge] MinerU 轻量 API 轮询临时异常 taskId={}: {}", taskId, e.getMessage());
+            if (System.nanoTime() > deadlineNanos) {
+                future.completeExceptionally(new IllegalStateException(
+                        "MinerU 轮询持续失败到超时 taskId=" + taskId + ": " + e.getMessage(), e));
+            }
+        }
+    }
+
     /** 一轮轮询。瞬时网络异常不终止任务，等下一轮重试；超时由 deadline 兜底。 */
     private void pollOnce(String batchId, CompletableFuture<MinerUStatus> future, long deadlineNanos) {
         if (future.isDone()) {
