@@ -92,6 +92,34 @@ class KnowledgeIngestServiceTest {
     }
 
     @Test
+    @DisplayName("站28-10：增量入库只碰【这个文档】的分块（不动别的文档的索引）")
+    void incrementalIngestOnlyTouchesItsOwnDocument() {
+        RecordingKnowledge knowledge = new RecordingKnowledge();
+        List<String> prunedDocs = new ArrayList<>();
+        KnowledgeIngestService service = new KnowledgeIngestService(knowledge, properties(300),
+                new KnowledgeIngestService.IndexPruner() {
+                    @Override
+                    public void prune(List<Document> written, Set<String> corpusDocIds) {
+                        // 全量口径不该被增量路径调用
+                    }
+
+                    @Override
+                    public void pruneDoc(String docId, List<Document> written) {
+                        prunedDocs.add(docId);
+                    }
+                });
+
+        int chunks = service.ingestDoc("doc-abc",
+                List.of(policy("doc-abc-r0", "退款到账时间", "退款审核通过后 3 个工作日内原路返回。", "退款")));
+
+        assertEquals(1, chunks, "一条短规则应当就是一个分块");
+        assertEquals(List.of("doc-abc"), prunedDocs, "只清理这个文档的分块");
+        assertEquals(1, knowledge.added.size());
+        assertEquals("doc-abc-r0", knowledge.added.get(0).getMetadata().getDocId(),
+                "分块的 doc_id 是规则行的 id（带文档前缀）");
+    }
+
+    @Test
     @DisplayName("站19-09：分块带 docId / chunkId 与标题·分类·来源（答复要能说「依据平台规则」）")
     void chunksCarryProvenance() {
         RecordingKnowledge knowledge = new RecordingKnowledge();

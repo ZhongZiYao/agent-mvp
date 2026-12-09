@@ -122,6 +122,20 @@ POST /api/chat/stream  同上，但返回 SSE：event:delta / event:done / event
 GET  /api/assembly
 ```
 
+### 站 28：知识管理面（上传文档 → 进 RAG）
+
+```bash
+docker compose up -d minio rmqnamesrv rmqbroker   # 对象存储 + 消息队列（异步切块）
+export MVP_KNOWLEDGE_ENABLED=true                   # ★ 默认关：这个面要两个外部依赖
+export ROCKETMQ_NAME_SERVER=127.0.0.1:9876          # 不给 ⇒ 切块自动退回【同步】
+mvn -B spring-boot:run
+```
+
+- `POST /api/knowledge/documents`（multipart，**仅管理员**）⇒ 立刻返回 PENDING，
+  消费端异步完成「解析 → 抽规则 → 落库 → 建索引」⇒ 状态变 READY；
+- 规则落进 `cs_knowledge`（**关键词路也查得到**），分块落进 `cs_knowledge_vector`；
+- 读侧不变：模型照旧用 `search_policy` 工具检索，答复里带来源文件名。
+
 > ⚠️ **Windows Git Bash 的 `curl -d` 会把中文按本地编码发送**（不是 UTF-8）⇒ 服务端回 400。
 > 用 `curl --data-binary @file.json` 或 Python 的 UTF-8 请求体。**这是客户端的问题，不是服务端。**
 
