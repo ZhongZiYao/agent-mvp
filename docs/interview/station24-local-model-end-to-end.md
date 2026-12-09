@@ -135,8 +135,9 @@ Started MvpApplication in 6.907 seconds
    例如问「退货运费谁出」，它答的是「取决于具体情形」再列两条情形，
    而不是一个干脆的「运费险订单由保险公司赔」；
 2. **12~13 s/轮**（CPU）—— 演示可以，生产不行；
-3. **MiniMax 仍 429** ⇒ **云端模型这条路的最终形态仍未在真机上验过**
-   （站 0~17 的云端结论来自当时还有额度时）；
+3. ~~MiniMax 仍 429~~ ⇒ **2026-12-09 额度已恢复**，云端真机回归已在站 26 §6 补上
+   （政策 / 订单 / 越界三个场景，云端模型明显更会「如实报告检索未命中」）；
+   但**站 0~17 当时的云端结论还没有在最新代码上逐条重验**；
 4. **精排用的也是同一个 `qwen3:8b`** ⇒ 「判相关性的模型」与「答用户的模型」是同一个，
    不是两条独立链路。换成交叉编码器（站 23 §9 的候选①）才会真正独立；
 5. **本地模型的 tool-calling 格式与 MiniMax 不同，但框架的 `MiniMaxFormatter` 居然也兼容**
@@ -176,5 +177,8 @@ MVP_DATASOURCE_ENABLED=true MVP_CHAT_LOG_STORE=jdbc \
 java -cp "target/classes;$(cat target/cp-run.txt)" com.example.mvp.MvpApplication --server.port=8093
 ```
 
-【实测】当前状态（2026-12-09）：`BUILD SUCCESS，294 tests / 0 failures / 0 errors`
-（站 23 的 290 + 本站新增 4 条：Key 开口子的门禁）。
+【实测】当前状态（2026-12-09）：`BUILD SUCCESS，296 tests / 0 failures / 0 errors`
+（站 23 的 290 + 本站新增 4 条：Key 开口子的门禁 + 站 26 的 2 条）。
+
+> ⚠️ **站 26 更新**：云端额度已恢复，本页「MiniMax 仍 429」的结论已过期；
+> 本地模型路线**降级为「离线自测与断网演示」**，云端仍是主路径。

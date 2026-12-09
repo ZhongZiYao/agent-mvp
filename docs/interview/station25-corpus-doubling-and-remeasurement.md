@@ -206,7 +206,9 @@
 3. **关键词路的命中掉了 5 条**（39 → 34，代价是治误召回）⇒ 这是**明确的取舍**，
    不是免费的改进；
 4. **holdout 只有 34 条** —— 比 6 条强得多，但仍然不够；
-5. **真模型仍是本地 8B**（MiniMax 429）⇒ 答复质量不代表云端模型；
+5. **本站的真机验收用的是本地 8B**（当时 MiniMax 429）⇒ 答复质量不代表云端模型；
+   （★ 2026-12-09 额度已恢复，云端真机回归见站 26 §6 —— 云端模型明显更会
+   「如实报告检索未命中」）；
 6. **本机 PG 装了 pg_trgm 1.6 与一个 GIN 索引**（站 22 的测量残留，不在任何迁移里）。
 
 ---
@@ -232,7 +234,7 @@ mvn -B -o clean test -Djacoco.skip=true            # 全部单测
 mvn -B -o dependency:build-classpath -Dmdep.outputFile=target/cp-run.txt -Dmdep.includeScope=runtime
 
 # 语料（一次性；init SQL 给新库，V5 给存量库）
-java -cp "target/classes;$(cat target/cp-run.txt)" target/ApplySql.java \
+java -cp "target/classes;$(cat target/cp-run.txt)" scripts/ApplySql.java \
      postgres/migrations/V5__knowledge_corpus_expansion_v2.sql
 
 # 评测（需要本机 PG + Ollama 的 bge-m3 与 qwen3:8b）
