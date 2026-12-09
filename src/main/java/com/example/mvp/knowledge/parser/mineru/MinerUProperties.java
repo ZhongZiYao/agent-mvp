@@ -81,6 +81,33 @@ public class MinerUProperties {
      */
     private boolean sameBucketFallback = true;
 
+    // ───────────── 自建 MinerU（Tasks API / 4.1.0）─────────────
+
+    /**
+     * ★ 站 30：是否改走<b>自建 MinerU</b>（官方 4.1.0 的 {@code /v1/tasks} 接口）。
+     *
+     * <p>★ 自建的接口形状与 SaaS <b>完全不同</b>（清单式 JSON 提交、任务级 + 每文件级状态、
+     * 每文件一个 {@code result_url}、响应没有 code/msg 外层信封）⇒ <b>必须另写一个解析器实现</b>，
+     * 也就是 {@code MinerUTasksDocumentParser}。两条实现都认领同一批 MIME，
+     * 所以只能启用其中一条（否则解析器注册表会因「键冲突」启动失败）。</p>
+     */
+    private boolean selfHosted = false;
+
+    /** 自建 API Server / Router 的根地址（默认 {@code http://127.0.0.1:8000}）。 */
+    private String selfHostedApiUrl = "http://127.0.0.1:8000";
+
+    /** 自建服务的 API Key（本地通常不配；配了才发 {@code Authorization: Bearer}）。 */
+    private String selfHostedApiKey;
+
+    /** 解析档位：flash / basic / standard / advanced（自建 Tasks API 的 {@code tier}）。 */
+    private String tier = "standard";
+
+    /** 页范围（如 {@code 1-5}；空 = 全文）。 */
+    private String pageRange;
+
+    /** 输出格式（Tasks API 的 {@code output_formats}），逗号分隔。 */
+    private String outputFormats = "default";
+
     public String getApiUrl() {
         return apiUrl;
     }
@@ -167,6 +194,65 @@ public class MinerUProperties {
 
     public void setSameBucketFallback(boolean sameBucketFallback) {
         this.sameBucketFallback = sameBucketFallback;
+    }
+
+    public boolean isSelfHosted() {
+        return selfHosted;
+    }
+
+    public void setSelfHosted(boolean selfHosted) {
+        this.selfHosted = selfHosted;
+    }
+
+    public String getSelfHostedApiUrl() {
+        return selfHostedApiUrl;
+    }
+
+    public void setSelfHostedApiUrl(String selfHostedApiUrl) {
+        this.selfHostedApiUrl = selfHostedApiUrl;
+    }
+
+    public String getSelfHostedApiKey() {
+        return selfHostedApiKey;
+    }
+
+    public void setSelfHostedApiKey(String selfHostedApiKey) {
+        this.selfHostedApiKey = selfHostedApiKey;
+    }
+
+    public String getTier() {
+        return tier;
+    }
+
+    public void setTier(String tier) {
+        this.tier = tier;
+    }
+
+    public String getPageRange() {
+        return pageRange;
+    }
+
+    public void setPageRange(String pageRange) {
+        this.pageRange = pageRange;
+    }
+
+    public String getOutputFormats() {
+        return outputFormats;
+    }
+
+    public void setOutputFormats(String outputFormats) {
+        this.outputFormats = outputFormats;
+    }
+
+    /** 输出格式列表（空则默认 {@code ["default"]}）。 */
+    public java.util.List<String> resolvedOutputFormats() {
+        if (outputFormats == null || outputFormats.isBlank()) {
+            return java.util.List.of("default");
+        }
+        return java.util.Arrays.stream(outputFormats.split(","))
+                .map(String::trim)
+                .filter(s -> !s.isEmpty())
+                .toList();
     }
 
     /** API Key 有没有配 —— 没配时解析器必须明确报错，<b>不许退回 Tika</b>。 */

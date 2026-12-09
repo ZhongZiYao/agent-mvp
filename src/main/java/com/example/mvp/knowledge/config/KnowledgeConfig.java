@@ -13,6 +13,8 @@ import com.example.mvp.knowledge.parser.mineru.MinerUDocumentParser;
 import com.example.mvp.knowledge.parser.mineru.MinerUPollingExecutor;
 import com.example.mvp.knowledge.parser.mineru.MinerUProperties;
 import com.example.mvp.knowledge.parser.mineru.MinerUResultUnpacker;
+import com.example.mvp.knowledge.parser.mineru.tasks.MinerUTasksClient;
+import com.example.mvp.knowledge.parser.mineru.tasks.MinerUTasksDocumentParser;
 import com.example.mvp.knowledge.parser.registry.ParserRegistry;
 import com.example.mvp.knowledge.storage.FileStorage;
 import com.example.mvp.knowledge.storage.MinioFileStorage;
@@ -82,18 +84,35 @@ public class KnowledgeConfig {
         return new TikaTextDocumentParser();
     }
 
-    /** 版面类（PDF / Word / PPT）：MinerU → Markdown → 结构化 Block。 */
+    // ── MinerU（版面解析）：SaaS 与自建是【两套接口】，只能启用其中一套 ──
+    //   ★ 两条实现认领同一批 MIME ⇒ 解析器注册表会因「键冲突」拒绝同时存在，
+    //     所以这里按 mvp.mineru.self-hosted 二选一。
+
+    /** 自建 MinerU（官方 4.1.0 的 {@code /v1/tasks}）：清单提交 → PUT → 轮询 → 每文件 result_url。 */
     @Bean
+    @ConditionalOnProperty(name = "mvp.mineru.self-hosted", havingValue = "true")
+    public StructuredDocumentParser minerUTasksDocumentParser(MinerUProperties properties) {
+        log.info("[knowledge] 版面解析走【自建 MinerU】（Tasks API）addr={}",
+                properties.getSelfHostedApiUrl());
+        return new MinerUTasksDocumentParser(new MinerUTasksClient(properties),
+                new MinerUResultUnpacker(), properties);
+    }
+
+    /** SaaS MinerU 的客户端（只有走 SaaS 时才需要）。 */
+    @Bean
+    @ConditionalOnProperty(name = "mvp.mineru.self-hosted", havingValue = "false", matchIfMissing = true)
     public MinerUClient minerUClient(MinerUProperties properties) {
         return new MinerUClient(properties);
     }
 
     @Bean
+    @ConditionalOnProperty(name = "mvp.mineru.self-hosted", havingValue = "false", matchIfMissing = true)
     public MinerUPollingExecutor minerUPollingExecutor(MinerUClient client, MinerUProperties properties) {
         return new MinerUPollingExecutor(client, properties);
     }
 
     @Bean
+    @ConditionalOnProperty(name = "mvp.mineru.self-hosted", havingValue = "false", matchIfMissing = true)
     public StructuredDocumentParser minerUDocumentParser(MinerUClient client,
                                                          MinerUPollingExecutor polling,
                                                          MinerUProperties properties) {
