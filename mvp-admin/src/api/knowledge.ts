@@ -1,0 +1,74 @@
+import { del, get, post, postForm } from './http'
+import type {
+  KnowledgeDocumentVO,
+  KnowledgePreview,
+  KnowledgeRule,
+} from '@/types/api'
+
+/**
+ * 知识库管理 API —— <b>全部走 {@link ./http} 的统一出入口</b>。
+ *
+ * <p>这样 401 处理、token 注入只有一处逻辑。</p>
+ */
+
+/** 重新切块的模式。 */
+export type ReindexMode = 'async' | 'sync'
+
+/**
+ * 文档列表。
+ *
+ * @param limit 后端默认 50、上限 200
+ */
+export function listDocuments(limit = 50): Promise<KnowledgeDocumentVO[]> {
+  return get<KnowledgeDocumentVO[]>(`/api/knowledge/documents?limit=${limit}`)
+}
+
+/** 文档详情。 */
+export function getDocument(docId: string): Promise<KnowledgeDocumentVO> {
+  return get<KnowledgeDocumentVO>(`/api/knowledge/documents/${encodeURIComponent(docId)}`)
+}
+
+/**
+ * 上传文档（multipart/form-data）。
+ *
+ * <p>⚠️ <b>字段名必须是 {@code file}</b> —— 后端
+ * {@code @RequestParam("file") MultipartFile file} 是按名字取的。
+ * {@code category} 可选（文档里没声明分类时用它）。</p>
+ */
+export function uploadDocument(form: FormData): Promise<KnowledgeDocumentVO> {
+  return postForm<KnowledgeDocumentVO>('/api/knowledge/documents', form)
+}
+
+/**
+ * 重新切块（重建索引）。
+ *
+ * @param mode {@code async}（发 MQ，默认）/ {@code sync}（当前线程当场做）
+ */
+export function reindexDocument(
+  docId: string,
+  mode: ReindexMode,
+): Promise<KnowledgeDocumentVO> {
+  return post<KnowledgeDocumentVO>(
+    `/api/knowledge/documents/${encodeURIComponent(docId)}/reindex?mode=${mode}`,
+    {},
+  )
+}
+
+/** 删除文档（连带规则行、向量分块与原始文件）。 */
+export function deleteDocument(docId: string): Promise<void> {
+  return del<void>(`/api/knowledge/documents/${encodeURIComponent(docId)}`)
+}
+
+/** 预览原文。 */
+export function previewDocument(docId: string): Promise<KnowledgePreview> {
+  return get<KnowledgePreview>(
+    `/api/knowledge/documents/${encodeURIComponent(docId)}/preview`,
+  )
+}
+
+/** 文档抽出的规则行。 */
+export function listRules(docId: string): Promise<KnowledgeRule[]> {
+  return get<KnowledgeRule[]>(
+    `/api/knowledge/documents/${encodeURIComponent(docId)}/rules`,
+  )
+}

@@ -1,11 +1,13 @@
 package com.example.mvp.knowledge.service;
 
 import com.example.mvp.dao.entity.KnowledgeDocumentDO;
+import com.example.mvp.dao.entity.KnowledgePO;
 import com.example.mvp.dao.mapper.KnowledgeDocumentMapper;
 import com.example.mvp.exception.ClientException;
 import com.example.mvp.common.ErrorCode;
 import com.example.mvp.knowledge.KnowledgeProperties;
 import com.example.mvp.knowledge.mq.ChunkTaskDispatcher;
+import com.example.mvp.knowledge.mq.KnowledgeDocumentEventBus;
 import com.example.mvp.knowledge.parser.DocumentParser;
 import com.example.mvp.knowledge.storage.FileStorage;
 import com.example.mvp.knowledge.storage.MinioFileStorage;
@@ -57,19 +59,23 @@ public class KnowledgeAdminService {
     private final ChunkTaskDispatcher dispatcher;
     private final KnowledgeIndexService indexService;
     private final KnowledgeProperties properties;
+    /** ★ 站 29：状态变化推给 SSE 订阅者（前端不用轮询）。 */
+    private final KnowledgeDocumentEventBus eventBus;
 
     public KnowledgeAdminService(KnowledgeDocumentMapper documentMapper,
                                 FileStorage storage,
                                 DocumentParser parser,
                                 ChunkTaskDispatcher dispatcher,
                                 KnowledgeIndexService indexService,
-                                KnowledgeProperties properties) {
+                                KnowledgeProperties properties,
+                                KnowledgeDocumentEventBus eventBus) {
         this.documentMapper = documentMapper;
         this.storage = storage;
         this.parser = parser;
         this.dispatcher = dispatcher;
         this.indexService = indexService;
         this.properties = properties;
+        this.eventBus = eventBus;
     }
 
     /**
@@ -135,6 +141,8 @@ public class KnowledgeAdminService {
         document.setUpdateTime(LocalDateTime.now());
         documentMapper.insert(document);
 
+        // ★ 站 29：先推一次 PENDING（前端立刻看到这一行，不用等列表刷新）
+        eventBus.publish(toVo(document));
         // ③ 投递切块任务（失败 ⇒ 当场同步做，别把文档留在 PENDING 死等）
         if (!dispatcher.dispatch(docId, ChunkTaskDispatcher.Mode.ASYNC)) {
             log.info("[knowledge] 消息未受理（MQ 不可用？）—— 改为同步切块：docId={}", docId);
@@ -158,6 +166,7 @@ public class KnowledgeAdminService {
         document.setLastError(null);
         document.setUpdateTime(LocalDateTime.now());
         documentMapper.updateById(document);
+        eventBus.publish(toVo(document));
 
         if (mode == ChunkTaskDispatcher.Mode.SYNC) {
             // 同步：当场做（dev / 单测 / MQ 不可用时的兜底）
@@ -187,6 +196,7 @@ public class KnowledgeAdminService {
             document.setLastError(null);
             document.setUpdateTime(LocalDateTime.now());
             documentMapper.updateById(document);
+            eventBus.publish(toVo(document));
             return result;
         } catch (RuntimeException e) {
             log.warn("[knowledge] 索引失败：docId={} —— {}", docId, e.getMessage());
@@ -194,6 +204,7 @@ public class KnowledgeAdminService {
             document.setLastError(abbreviate(e.getMessage()));
             document.setUpdateTime(LocalDateTime.now());
             documentMapper.updateById(document);
+            eventBus.publish(toVo(document));
             throw e;
         }
     }
@@ -228,6 +239,18 @@ public class KnowledgeAdminService {
         // 文档行
         documentMapper.deleteById(document.getId());
         log.info("[knowledge] 已删除文档：docId={} by={}", docId, operator);
+    }
+
+    /**
+     * ★ 站 29：某个文档抽出的规则行（管理面核对用）。
+     *
+     * <p>★ 为什么要有它：规则抽取是【约定式】的（按标题/空行切）⇒
+     * 切得不理想时，管理员要能<b>看到切成了什么</b>并去改文档 ——
+     * 没有这个视图，管理员就只能「上传完发现查不到」，却不知道切成了什么。</p>
+     */
+    public List<KnowledgePO> rules(String docId) {
+        require(docId);
+        return indexService.rulesOf(docId);
     }
 
     /** 预览原文（从对象存储取）。 */
