@@ -8,7 +8,8 @@ import com.example.mvp.common.ErrorCode;
 import com.example.mvp.knowledge.KnowledgeProperties;
 import com.example.mvp.knowledge.mq.ChunkTaskDispatcher;
 import com.example.mvp.knowledge.mq.KnowledgeDocumentEventBus;
-import com.example.mvp.knowledge.parser.DocumentParser;
+import com.example.mvp.knowledge.parser.MimeDetector;
+import com.example.mvp.knowledge.parser.registry.ParserRegistry;
 import com.example.mvp.knowledge.storage.FileStorage;
 import com.example.mvp.knowledge.storage.MinioFileStorage;
 import com.example.mvp.knowledge.vo.KnowledgeDocumentVO;
@@ -55,7 +56,8 @@ public class KnowledgeAdminService {
 
     private final KnowledgeDocumentMapper documentMapper;
     private final FileStorage storage;
-    private final DocumentParser parser;
+    private final MimeDetector mimeDetector;
+    private final ParserRegistry parserRegistry;
     private final ChunkTaskDispatcher dispatcher;
     private final KnowledgeIndexService indexService;
     private final KnowledgeProperties properties;
@@ -64,14 +66,16 @@ public class KnowledgeAdminService {
 
     public KnowledgeAdminService(KnowledgeDocumentMapper documentMapper,
                                 FileStorage storage,
-                                DocumentParser parser,
+                                MimeDetector mimeDetector,
+                                ParserRegistry parserRegistry,
                                 ChunkTaskDispatcher dispatcher,
                                 KnowledgeIndexService indexService,
                                 KnowledgeProperties properties,
                                 KnowledgeDocumentEventBus eventBus) {
         this.documentMapper = documentMapper;
         this.storage = storage;
-        this.parser = parser;
+        this.mimeDetector = mimeDetector;
+        this.parserRegistry = parserRegistry;
         this.dispatcher = dispatcher;
         this.indexService = indexService;
         this.properties = properties;
@@ -107,11 +111,13 @@ public class KnowledgeAdminService {
         }
 
         // ★ MIME 识别 + 能否解析 —— 必须在【存文件之前】判掉
-        String mimeType = parser.detect(bytes, file.getOriginalFilename());
-        if (!parser.canParse(mimeType)) {
+        String mimeType = mimeDetector.detect(bytes, file.getOriginalFilename());
+        // ★ 站 30：能不能解析由【解析器注册表】说了算（每个 MIME 都有专属解析器认领）
+        if (!parserRegistry.canParse(mimeType)) {
             throw new ClientException(ErrorCode.INVALID_PARAM,
                     "暂不支持的文件类型：" + mimeType
-                            + "（支持 txt / md / csv / html / pdf / doc / docx / xls / xlsx / ppt / pptx）");
+                            + "（支持 txt / md / csv / html / pdf / doc / docx / ppt / pptx；"
+                            + "其中 pdf / doc / docx / ppt / pptx 走 MinerU 版面解析）");
         }
 
         String docId = "doc-" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
@@ -134,7 +140,7 @@ public class KnowledgeAdminService {
         document.setMimeType(mimeType);
         document.setFileSize((long) bytes.length);
         document.setStatus(STATUS_PENDING);
-        document.setRuleCount(0);
+        document.setBlockCount(0);
         document.setChunkCount(0);
         document.setCreatedBy(operator);
         document.setCreateTime(LocalDateTime.now());
@@ -191,7 +197,7 @@ public class KnowledgeAdminService {
         try {
             KnowledgeIndexService.IndexResult result = indexService.index(docId, category);
             document.setStatus(STATUS_READY);
-            document.setRuleCount(result.ruleCount());
+            document.setBlockCount(result.blockCount());
             document.setChunkCount(result.chunkCount());
             document.setLastError(null);
             document.setUpdateTime(LocalDateTime.now());
@@ -226,13 +232,13 @@ public class KnowledgeAdminService {
     /**
      * 删一个文档：连带删它的规则行与向量分块，以及原始文件。
      *
-     * <p>★ 顺序：<b>先删索引与规则，再删文件</b>——
+     * <p>★ 顺序：<b>先删索引与块，再删文件</b>——
      * 反过来的话，文件删了但索引还在 ⇒ 召回到的是「已经删掉的文档」。</p>
      */
     @Transactional
     public void delete(String docId, String operator) {
         KnowledgeDocumentDO document = require(docId);
-        // 规则行 + 向量分块
+        // 块行 + 向量分块
         indexService.deleteDocument(docId);
         // 原始文件
         storage.delete(document.getFileUrl());
@@ -242,15 +248,15 @@ public class KnowledgeAdminService {
     }
 
     /**
-     * ★ 站 29：某个文档抽出的规则行（管理面核对用）。
+     * ★ 站 30：某个文档切出的【块】（管理面核对用）。
      *
-     * <p>★ 为什么要有它：规则抽取是【约定式】的（按标题/空行切）⇒
-     * 切得不理想时，管理员要能<b>看到切成了什么</b>并去改文档 ——
+     * <p>★ 为什么要有它：切块是【按文档结构】决定的（管理员可能上传了格式很乱的文档）⇒
+     * 管理员要能<b>看到切成了什么</b>并去改文档 ——
      * 没有这个视图，管理员就只能「上传完发现查不到」，却不知道切成了什么。</p>
      */
-    public List<KnowledgePO> rules(String docId) {
+    public List<KnowledgePO> chunks(String docId) {
         require(docId);
-        return indexService.rulesOf(docId);
+        return indexService.chunksOf(docId);
     }
 
     /** 预览原文（从对象存储取）。 */
@@ -293,7 +299,7 @@ public class KnowledgeAdminService {
 
     private KnowledgeDocumentVO toVo(KnowledgeDocumentDO document) {
         return new KnowledgeDocumentVO(document.getDocId(), document.getDocName(), document.getMimeType(),
-                document.getFileSize(), document.getStatus(), document.getRuleCount(),
+                document.getFileSize(), document.getStatus(), document.getBlockCount(),
                 document.getChunkCount(), document.getLastError(), document.getCreatedBy(),
                 document.getCreateTime());
     }

@@ -39,8 +39,10 @@ public class ApplySql {
             for (String file : args) {
                 String sql = Files.readString(Path.of(file), StandardCharsets.UTF_8);
                 int applied = 0;
-                for (String stmt : splitStatements(sql)) {
-                    String one = stripComments(stmt).trim();
+                // ★ 站 30：先剥注释再切块 —— 否则注释里出现的 "$$"（比如「走 DO $$ 判定」）
+                //   会被当成块的开头，把后面的语句截断（实测报 "Expected terminating $$"）。
+                for (String stmt : splitStatements(stripComments(sql))) {
+                    String one = stmt.trim();
                     if (one.isEmpty()) {
                         continue;
                     }

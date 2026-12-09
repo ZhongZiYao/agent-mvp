@@ -252,9 +252,20 @@ mvp:
     #   【实测，站 25，51 条语料】0.05~0.20 的差别只在混合路那一格（49 vs 48）⇒ 取 0.05。
     #   ⚠️ 本语料上的测量值，换语料要重新量（站 21 的 0.10 是在 24 条语料上量的）。
     score-margin: 0.05
-    # 切块参数（政策是「一段话一条规则」的形状 ⇒ 按段落切）
-    chunk-size: 300
-    chunk-overlap: 50
+    # ── 站 30：切块预算（照 ragent 的 ChunkBudget 口径，单独一节）────────
+    #   ★ 语义变了：站 19~29 的 chunk-size/chunk-overlap 是【框架 TextChunker 按字符硬切】
+    #     的参数；站 30 起切块由【文档结构】决定（标题/段落/列表/表格），
+    #     这几个参数只决定【块有多大】与【允许多大】，切点落在结构边界上。
+    chunk:
+      # 块的目标大小（字符）。★ ragent 取 1024 —— 防语义稀释靠章节边界，
+      # 不是靠把块压小；块太小会让 topK 名额被同一章节的碎片占满。
+      max-chars: ${MVP_RAG_MAX_CHARS:1024}
+      # 相邻块重叠（仅在「整节超出容忍上限、必须节内切」时才起作用）
+      overlap-chars: ${MVP_RAG_OVERLAP_CHARS:128}
+      # 表格每块的数据行上限
+      rows-per-chunk: ${MVP_RAG_ROWS_PER_CHUNK:50}
+      # 允许超出 max-chars 的倍数（为保完整性，宁可超也不切开语义单元）
+      tolerance-factor: ${MVP_RAG_TOLERANCE_FACTOR:3}
 
     # ── 站 22：混合检索（向量路 + 关键词路，RRF 融合）────────────────────
     # 开启后：向量路给语义、关键词路给字面精确名词，RRF 按名次融合。
@@ -308,6 +319,22 @@ mvp:
   # ⚠️ 默认【关】：这个面需要两个外部依赖（MinIO + RocketMQ），
   #    而本项目一贯的纪律是「少一个外部依赖也能跑」。
   #    开了才要求 docker compose 里 minio / rmqnamesrv / rmqbroker 都在位。
+  # ── 站 30：MinerU（版面解析）—— PDF/Word/PPT 走它（照 ragent 原样）────────
+  #   ★ 为什么不是 Tika：Tika 只抽纯文本，PDF 会被按【视觉行】碎成一片
+  #     （实测 3 页政策 PDF → 18 条碎片，句子被拦腰截断）；
+  #     MinerU 把版面还原成 Markdown ⇒ 才有标题/段落/表格这些结构可切。
+  #   ⚠️ 没配 API Key 时【PDF 上传会直接失败并给出提示】，不会退回 Tika
+  #     （退回 Tika 就是被否定的做法）。自建 MinerU 时把 api-url 指过去即可。
+  mineru:
+    api-url: ${MVP_MINERU_API_URL:https://mineru.net/api/v4}
+    api-key: ${MVP_MINERU_API_KEY:}
+    poll-interval-seconds: ${MVP_MINERU_POLL_INTERVAL_SECONDS:5}
+    timeout-seconds: ${MVP_MINERU_TIMEOUT_SECONDS:300}
+    enable-table: ${MVP_MINERU_ENABLE_TABLE:true}
+    enable-formula: ${MVP_MINERU_ENABLE_FORMULA:true}
+    ocr: ${MVP_MINERU_OCR:false}
+    language: ${MVP_MINERU_LANGUAGE:ch}
+
   knowledge:
     enabled: ${MVP_KNOWLEDGE_ENABLED:false}
     storage-type: ${MVP_KNOWLEDGE_STORAGE_TYPE:minio}

@@ -1,13 +1,10 @@
 package com.example.mvp.service.rag;
 
-import com.example.mvp.config.RagProperties;
 import com.example.mvp.dao.entity.KnowledgePO;
 import io.agentscope.core.message.TextBlock;
 import io.agentscope.core.rag.Knowledge;
 import io.agentscope.core.rag.model.Document;
 import io.agentscope.core.rag.model.DocumentMetadata;
-import io.agentscope.core.rag.reader.SplitStrategy;
-import io.agentscope.core.rag.reader.TextChunker;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -26,17 +23,20 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * ★ 站 19：<b>知识入库</b> —— 把政策片段切块、嵌入、写进向量表。
+ * ★ 站 19 起：<b>知识入库</b> —— 把<b>块</b>写进向量表。
  *
- * <h3>数据流</h3>
+ * <h3>★ 站 30：这里不再切块</h3>
  * <pre>
- *   cs_knowledge（业务真相：一条规则一行）
- *      └─ 切块（框架的 TextChunker，PARAGRAPH 策略）
- *           └─ 建 Document（doc_id / chunk_id / payload 带标题·分类·来源）
- *                └─ SimpleKnowledge.addDocuments
- *                     ├─ 嵌入（框架的 OllamaTextEmbedding）
- *                     └─ 写向量表（框架的 PgVectorStore，upsert）
+ *   站 19~29：cs_knowledge（规则行）→ TextChunker(PARAGRAPH) → 向量表
+ *   站 30  ：cs_knowledge（【块】）────────────────────────→ 向量表
  * </pre>
+ * <p>★ 站 30 起<b>只有一套切分</b>（由文档结构决定，在分块内核里做），
+ * 入库这层只负责「把块变成向量行」⇒
+ * <b>同一份内容不会再被切两次</b>（站 29 的两段式切分正是碎行的来源）。</p>
+ *
+ * <h3>★ 向量文本 vs 展示文本</h3>
+ * <p>向量表里存的是<b>向量文本</b>（章节路径 + 正文），展示文本在 {@code cs_knowledge.content}。
+ * 这与 ragent 的 {@code content} / {@code embedding_text} 两列同构。</p>
  *
  * <h3>★ 顺序：<b>先写后删</b>，不是「先清空再写」</h3>
  * <p>【实测，javap】框架的 {@code Document} 主键 id 是
@@ -46,8 +46,7 @@ import java.util.Set;
  * <ul>
  *   <li><b>① 先清空整表再写</b>：没有孤儿，但<b>中间有一小段「索引是空的」窗口</b>
  *       —— 那一瞬间的召回会返回空 ⇒ 工具会说「未检索到」⇒
- *       <b>把「索引正在重建」说成「没有这条政策」</b>。
- *       而且多实例部署时<b>每个实例启动都会清空整表</b> ⇒ 互相清、最后清赢。</li>
+ *       <b>把「索引正在重建」说成「没有这条政策」</b>。</li>
  *   <li><b>② 先 upsert 再删旧分块</b>（本站选的）：<b>索引全程可用</b>、没有空窗、
  *       多实例安全（写的是同一批 id，删的只是「本次没写的那几条」）。</li>
  * </ul>
@@ -77,13 +76,9 @@ public class KnowledgeIngestService {
         void prune(List<Document> written, Set<String> corpusDocIds);
 
         /**
-         * ★ 站 28：<b>只清某一个文档的旧分块</b>（增量入库时用）。
+         * ★ 站 28/30：<b>只清某一个文档的旧分块</b>（增量入库时用）。
          *
-         * <p>与 {@link #prune} 的区别：那是「全量语料重建」的口径（清掉本次没写到的 doc_id），
-         * 这里是「上传了一份新文档」的口径（<b>只碰这个文档的规则行</b>，
-         * 别把别的文档的分块清了）。</p>
-         *
-         * @param docId   文档 id（规则行的 doc_id 以它为前缀：{@code <docId>-r0}）
+         * @param docId   文档 id
          * @param written 本次写入的分块（它们的 id 就是「该保留的」）
          */
         default void pruneDoc(String docId, List<Document> written) {
@@ -94,35 +89,33 @@ public class KnowledgeIngestService {
     }
 
     private final Knowledge knowledge;
-    private final RagProperties properties;
     private final IndexPruner pruner;
 
     @Autowired
-    public KnowledgeIngestService(Knowledge knowledge, RagProperties properties,
-                                 DataSource dataSource,
-                                 @Value("${mvp.rag.table:cs_knowledge_vector}") String table) {
-        this(knowledge, properties, new JdbcIndexPruner(dataSource, table));
+    public KnowledgeIngestService(Knowledge knowledge,
+                                  @Value("${mvp.rag.table:cs_knowledge_vector}") String table,
+                                  DataSource dataSource) {
+        this(knowledge, new JdbcIndexPruner(dataSource, table));
     }
 
     /** 单测用：直接给一个清理实现。 */
-    KnowledgeIngestService(Knowledge knowledge, RagProperties properties, IndexPruner pruner) {
+    KnowledgeIngestService(Knowledge knowledge, IndexPruner pruner) {
         this.knowledge = knowledge;
-        this.properties = properties;
         this.pruner = pruner;
     }
 
     /**
-     * 入库：把政策片段切块后写进向量表。
+     * 全量入库：把<b>块</b>写进向量表（★ 站 30：不再切块）。
      *
-     * @param policies 政策片段（{@code cs_knowledge} 的行）
+     * @param blocks 块行（{@code cs_knowledge} 的行）
      * @return 写入的分块数
      */
-    public int ingest(List<KnowledgePO> policies) {
+    public int ingest(List<KnowledgePO> blocks) {
         List<Document> documents = new ArrayList<>();
         Set<String> docIds = new LinkedHashSet<>();
-        for (KnowledgePO policy : policies) {
-            documents.addAll(toDocuments(policy));
-            docIds.add(policy.getDocId());
+        for (KnowledgePO block : blocks) {
+            documents.add(toDocument(block));
+            docIds.add(block.getDocId());
         }
         if (documents.isEmpty()) {
             // 语料空了 ⇒ 索引也该空（否则召回到的是已经下架的政策）
@@ -132,43 +125,40 @@ public class KnowledgeIngestService {
         // ① 先写：upsert（框架是 ON CONFLICT DO UPDATE）—— 索引在这一刻是完整的
         knowledge.addDocuments(documents).block();
         // ② 再删旧分块：同 doc_id 下、id 不在本次集合里的
-        //    （政策内容改了 ⇒ 框架的主键 id 变了 ⇒ 旧行不会被覆盖，会留成孤儿）
+        //    （内容改了 ⇒ 框架的主键 id 变了 ⇒ 旧行不会被覆盖，会留成孤儿）
         pruner.prune(documents, docIds);
-        log.info("[rag] 入库完成：{} 条政策 ⇒ {} 个分块", policies.size(), documents.size());
+        log.info("[rag] 入库完成：{} 个块 ⇒ {} 条向量行", blocks.size(), documents.size());
         return documents.size();
     }
 
     /**
-     * ★ 站 28：<b>按文档增量入库</b>（上传侧）。
+     * ★ 站 28/30：<b>按文档增量入库</b>（上传侧）。
      *
-     * <p>只处理这一个文档的规则行 ⇒ <b>不动其它文档的索引</b>（全量重建会波及全表）。
-     * 调用方（{@code KnowledgeIndexService}）负责先删旧规则、再调这里。</p>
+     * <p>只处理这一个文档的块 ⇒ <b>不动其它文档的索引</b>（全量重建会波及全表）。</p>
      *
-     * @param docId 文档 id
-     * @param rules 该文档抽出的规则行（{@code doc_id} 形如 {@code <docId>-r0}）
+     * @param docId  文档 id
+     * @param blocks 该文档切出的块
      * @return 写入的分块数
      */
-    public int ingestDoc(String docId, List<KnowledgePO> rules) {
+    public int ingestDoc(String docId, List<KnowledgePO> blocks) {
         List<Document> documents = new ArrayList<>();
-        for (KnowledgePO rule : rules) {
-            documents.addAll(toDocuments(rule));
+        for (KnowledgePO block : blocks) {
+            documents.add(toDocument(block));
         }
         if (documents.isEmpty()) {
-            // 这个文档现在没有规则 ⇒ 它的旧分块也要清掉（否则召回到的是已下架的规则）
+            // 这个文档现在没有块 ⇒ 它的旧分块也要清掉（否则召回到的是已下架的内容）
             pruner.pruneDoc(docId, List.of());
             return 0;
         }
         // 先写后删：索引在这一刻是完整的（与全量入库同一纪律）
         knowledge.addDocuments(documents).block();
         pruner.pruneDoc(docId, documents);
-        log.info("[rag] 增量入库：docId={} ⇒ {} 条规则 / {} 个分块", docId, rules.size(), documents.size());
+        log.info("[rag] 增量入库：docId={} ⇒ {} 条向量行", docId, documents.size());
         return documents.size();
     }
 
     /**
      * ★ 站 28：删掉某个文档的向量分块（文档被删时用）。
-     *
-     * @param docId 文档 id（规则行的 doc_id 以它为前缀）
      */
     public void deleteDoc(String docId) {
         pruner.pruneDoc(docId, List.of());
@@ -176,32 +166,30 @@ public class KnowledgeIngestService {
     }
 
     /**
-     * 一条政策 ⇒ 若干分块。
+     * 一个块 ⇒ 一条向量行。
      *
-     * <p><b>切块用框架的 {@code TextChunker}</b>（PARAGRAPH 策略）：
-     * 政策是「一段话说一条规则」的形状，按段落切最自然；
-     * 切块数 > 1 时 {@code chunk_id} 才有意义（c0/c1/…）。</p>
+     * <p>★ 向量文本取 {@code embedding_text}（章节路径 + 正文），取不到才回落展示文本
+     * —— 这正是 ragent 把两者分成两列的原因：章节路径只存在于向量文本里，
+     * 用展示文本重算会静默丢掉它。</p>
      */
-    private List<Document> toDocuments(KnowledgePO policy) {
-        List<String> chunks = TextChunker.chunkText(policy.getContent(),
-                properties.resolvedChunkSize(), SplitStrategy.PARAGRAPH,
-                properties.resolvedChunkOverlap());
-        List<Document> documents = new ArrayList<>(chunks.size());
-        for (int i = 0; i < chunks.size(); i++) {
-            String chunkId = "c" + i;
-            Map<String, Object> payload = new LinkedHashMap<>();
-            payload.put("title", nullSafe(policy.getTitle()));
-            payload.put("category", nullSafe(policy.getCategory()));
-            payload.put("source", nullSafe(policy.getSource()));
-            DocumentMetadata metadata = DocumentMetadata.builder()
-                    .content(TextBlock.builder().text(chunks.get(i)).build())
-                    .docId(policy.getDocId())
-                    .chunkId(chunkId)
-                    .payload(payload)
-                    .build();
-            documents.add(new Document(metadata));
-        }
-        return documents;
+    private Document toDocument(KnowledgePO block) {
+        String embeddingText = block.getEmbeddingText();
+        String text = embeddingText == null || embeddingText.isBlank()
+                ? block.getContent()
+                : embeddingText;
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("title", nullSafe(block.getTitle()));
+        payload.put("category", nullSafe(block.getCategory()));
+        payload.put("source", nullSafe(block.getSource()));
+        payload.put("outline_path", nullSafe(block.getOutlinePath()));
+        payload.put("chunk_index", block.getChunkIndex() == null ? 0 : block.getChunkIndex());
+        DocumentMetadata metadata = DocumentMetadata.builder()
+                .content(TextBlock.builder().text(text).build())
+                .docId(block.getDocId())
+                .chunkId("c" + (block.getChunkIndex() == null ? 0 : block.getChunkIndex()))
+                .payload(payload)
+                .build();
+        return new Document(metadata);
     }
 
     private static String nullSafe(String value) {
@@ -214,7 +202,7 @@ public class KnowledgeIngestService {
      * <p>两条删除：</p>
      * <ol>
      *   <li><b>语料里已经删掉的 doc_id</b> ⇒ 它的分块全删（否则召回到的是下架的政策）；</li>
-     *   <li><b>同 doc_id 下、id 不在本次写入集合里的</b> ⇒ 旧版本分块（政策内容改了 ⇒
+     *   <li><b>同 doc_id 下、id 不在本次写入集合里的</b> ⇒ 旧版本分块（内容改了 ⇒
      *       框架的主键 id 变了 ⇒ 旧行不会被 upsert 覆盖）。</li>
      * </ol>
      */
@@ -235,7 +223,7 @@ public class KnowledgeIngestService {
                 return;
             }
             // ① 语料里已经没有的 doc_id
-            String placeholders = String.join(",", Collections.nCopies(corpusDocIds.size(), "?"));
+            String placeholders = String.join(", ", Collections.nCopies(corpusDocIds.size(), "?"));
             jdbcTemplate.update("delete from " + table + " where doc_id not in (" + placeholders + ")",
                     corpusDocIds.toArray());
             // ② 同 doc_id 下、id 不在本次写入集合里的
@@ -248,7 +236,7 @@ public class KnowledgeIngestService {
                 if (entry.getValue().isEmpty()) {
                     continue;
                 }
-                String ids = String.join(",", Collections.nCopies(entry.getValue().size(), "?"));
+                String ids = String.join(", ", Collections.nCopies(entry.getValue().size(), "?"));
                 List<Object> args = new ArrayList<>();
                 args.add(entry.getKey());
                 args.addAll(entry.getValue());
@@ -260,8 +248,9 @@ public class KnowledgeIngestService {
         /**
          * ★ 站 28：只清某个文档的旧分块。
          *
-         * <p>⚠️ 匹配用 {@code doc_id like '<docId>-%'} ——
-         * 规则行的 doc_id 形如 {@code <docId>-r0}，所以前缀能一次命中这个文档的全部规则。</p>
+         * <p>⚠️ 站 30 改了匹配口径：块的 {@code doc_id} 就是<b>文档 id</b>（不再有
+         * {@code <docId>-rN} 这种带序号的形状）⇒ 用<b>等值</b>匹配，
+         * 不会误伤别的文档的块。</p>
          */
         @Override
         public void pruneDoc(String docId, List<Document> written) {
@@ -273,15 +262,15 @@ public class KnowledgeIngestService {
                 keepIds.add(document.getId());
             }
             if (keepIds.isEmpty()) {
-                jdbcTemplate.update("delete from " + table + " where doc_id like ?", docId + "-%");
+                jdbcTemplate.update("delete from " + table + " where doc_id = ?", docId);
                 return;
             }
-            String ids = String.join(",", Collections.nCopies(keepIds.size(), "?"));
+            String ids = String.join(", ", Collections.nCopies(keepIds.size(), "?"));
             List<Object> args = new ArrayList<>();
-            args.add(docId + "-%");
+            args.add(docId);
             args.addAll(keepIds);
-            jdbcTemplate.update("delete from " + table
-                    + " where doc_id like ? and id not in (" + ids + ")", args.toArray());
+            jdbcTemplate.update("delete from " + table + " where doc_id = ? and id not in (" + ids + ")",
+                    args.toArray());
         }
     }
 }

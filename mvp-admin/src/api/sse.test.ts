@@ -90,7 +90,7 @@ describe('知识状态帧 → 事件', () => {
   it('document 帧解析出文档对象', () => {
     const event = toKnowledgeEvent({
       event: 'document',
-      data: '{"docId":"doc-1","docName":"a.md","status":"READY","ruleCount":3,"chunkCount":5}',
+      data: '{"docId":"doc-1","docName":"a.md","status":"READY","blockCount":3,"chunkCount":5}',
     })
 
     expect(event).toEqual({
@@ -99,7 +99,7 @@ describe('知识状态帧 → 事件', () => {
         docId: 'doc-1',
         docName: 'a.md',
         status: 'READY',
-        ruleCount: 3,
+        blockCount: 3,
         chunkCount: 5,
       },
     })

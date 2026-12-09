@@ -2,7 +2,7 @@ import { del, get, post, postForm } from './http'
 import type {
   KnowledgeDocumentVO,
   KnowledgePreview,
-  KnowledgeRule,
+  KnowledgeChunk,
 } from '@/types/api'
 
 /**
@@ -66,9 +66,9 @@ export function previewDocument(docId: string): Promise<KnowledgePreview> {
   )
 }
 
-/** 文档抽出的规则行。 */
-export function listRules(docId: string): Promise<KnowledgeRule[]> {
-  return get<KnowledgeRule[]>(
-    `/api/knowledge/documents/${encodeURIComponent(docId)}/rules`,
+/** 文档切出的块（★ 站 30：块，不是「规则行」）。 */
+export function listChunks(docId: string): Promise<KnowledgeChunk[]> {
+  return get<KnowledgeChunk[]>(
+    `/api/knowledge/documents/${encodeURIComponent(docId)}/chunks`,
   )
 }

@@ -30,6 +30,8 @@
     <tika.version>3.2.3</tika.version>
     <minio.version>8.5.17</minio.version>
     <rocketmq-spring-boot-starter.version>2.3.6</rocketmq-spring-boot-starter.version>
+    <!-- ★ 站 30：commonmark 版本与 ragent 一致（0.22.0），本地 m2 已有、离线可取 -->
+    <commonmark.version>0.22.0</commonmark.version>
     <maven.compiler.source>21</maven.compiler.source>
     <maven.compiler.target>21</maven.compiler.target>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
@@ -182,6 +184,27 @@
       <groupId>org.apache.tika</groupId>
       <artifactId>tika-parsers-standard-package</artifactId>
       <version>${tika.version}</version>
+    </dependency>
+
+    <!--
+      ★ 站 30：Markdown 结构化解析（commonmark）—— 与 ragent 同款、同版本。
+      【读码 ragent】它的 MarkdownDocumentParser 用 commonmark-java 解析 AST，
+      按标题/段落/代码块/列表/GFM 表格产出对应的结构化 Block ⇒
+      「一块是什么」由文档结构决定，而不是由空行猜。
+
+      ★ 为什么 Tika 不够：Tika 只抽纯文本（PDF 会被按【视觉行】碎成一片，
+      实测 3 页政策 PDF → 18 条碎片，句子被拦腰截断）；
+      commonmark 给的是带结构的 AST，才是分块的输入。
+    -->
+    <dependency>
+      <groupId>org.commonmark</groupId>
+      <artifactId>commonmark</artifactId>
+      <version>${commonmark.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>org.commonmark</groupId>
+      <artifactId>commonmark-ext-gfm-tables</artifactId>
+      <version>${commonmark.version}</version>
     </dependency>
 
     <!--
