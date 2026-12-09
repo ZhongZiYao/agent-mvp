@@ -341,6 +341,15 @@ mvp:
     agent-api-url: ${MVP_MINERU_AGENT_API_URL:https://mineru.net/api/v1/agent}
     # 结果文件的 CDN 域名连不上时，是否改用【同 bucket 域名】重试（路径不变、同一个对象）。
     same-bucket-fallback: ${MVP_MINERU_SAME_BUCKET_FALLBACK:true}
+    # ★ 站 30：改走【自建 MinerU】（官方 4.1.0 的 /v1/tasks 接口，形状与 SaaS 完全不同）。
+    #   两条实现认领同一批 MIME ⇒ 只能启用其中一套（否则解析器注册表启动即失败）。
+    self-hosted: ${MVP_MINERU_SELF_HOSTED:false}
+    self-hosted-api-url: ${MVP_MINERU_SELF_HOSTED_API_URL:http://127.0.0.1:8000}
+    self-hosted-api-key: ${MVP_MINERU_SELF_HOSTED_API_KEY:}
+    # 解析档位：flash / basic / standard / advanced；页范围与输出格式
+    tier: ${MVP_MINERU_TIER:standard}
+    page-range: ${MVP_MINERU_PAGE_RANGE:}
+    output-formats: ${MVP_MINERU_OUTPUT_FORMATS:default}
 
   knowledge:
     enabled: ${MVP_KNOWLEDGE_ENABLED:false}
