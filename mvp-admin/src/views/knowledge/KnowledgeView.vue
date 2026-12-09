@@ -29,7 +29,18 @@ import type { KnowledgeDocumentVO, KnowledgeChunk, KnowledgeStatus } from '@/typ
  */
 const store = useKnowledgeStore()
 
-/** 支持的文件类型 —— 与后端 {@code DocumentParser#canParse} 的口径一致。 */
+/**
+ * ★ 站 30：支持的文件类型 —— 与后端【解析器注册表】的口径一致。
+ *
+ * <p>⚠️ **Excel（xls / xlsx）现在不在清单里**：站 28 是「Tika 抽纯文本」，
+ * 什么都能抽一点；站 30 照 ragent 改成「每个格式有专属解析器」，
+ * 而 Excel 需要 POI 解析器（ragent 有 {@code ExcelDocumentParser}，本站还没搬）
+ * ⇒ **注册表不认领它 ⇒ 上传会被明确拒**。
+ * 清单与后端必须一致，否则就是「界面说支持、后端拒收」。</p>
+ *
+ * <p>pdf / doc / docx / ppt / pptx 走 <b>MinerU 版面解析</b>
+ * ⇒ 需要配置 {@code MVP_MINERU_API_KEY}，否则上传会失败并提示。</p>
+ */
 const ACCEPTED_EXT = [
   'md',
   'txt',
@@ -38,8 +49,6 @@ const ACCEPTED_EXT = [
   'pdf',
   'doc',
   'docx',
-  'xls',
-  'xlsx',
   'ppt',
   'pptx',
 ]
@@ -385,8 +394,10 @@ onUnmounted(() => {
         <div class="el-upload__text">把文件拖到此处，或<em>点击选择</em></div>
         <template #tip>
           <div class="el-upload__tip">
-            支持 md / txt / csv / html / pdf / doc / docx / xls / xlsx / ppt / pptx，
-            单个文件 ≤ 10 MB。可多选，选好后点「开始上传」。
+            支持 md / txt / csv / html / pdf / doc / docx / ppt / pptx，单个文件 ≤ 10 MB。
+            可多选，选好后点「开始上传」。
+            ★ pdf / doc / docx / ppt / pptx 走 MinerU 版面解析（需配置 MVP_MINERU_API_KEY）；
+            Excel 暂不支持。
           </div>
         </template>
       </el-upload>
