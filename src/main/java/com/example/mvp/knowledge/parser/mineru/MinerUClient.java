@@ -412,14 +412,45 @@ public class MinerUClient {
         }
     }
 
-    /** 检查 MinerU 业务码，非 0 抛错（带 msg）。 */
+    /**
+     * 检查 MinerU 业务码，非 0 抛错（带 msg）。
+     *
+     * <p>★ <b>两种失败信封</b>（实测踩到）：
+     * <ul>
+     *   <li>业务层：{@code {"code":-10002,"msg":"invalid task_id"}}；</li>
+     *   <li>鉴权/网关层：{@code {"success":false,"msgCode":"A0202","msg":"user authenticate failed"}}
+     *       —— <b>没有 {@code code} 字段</b>！只读 {@code code} 会读出 -1，
+     *       报成「code=-1 msg=unknown」⇒ 把「Token 无效」说成了「未知错误」。</li>
+     * </ul>
+     */
     private void ensureSuccess(JsonNode root, String opName) {
-        int code = root.path("code").asInt(-1);
-        if (code != 0) {
+        JsonNode codeNode = root.get("code");
+        if (codeNode != null && !codeNode.isNull()) {
+            int code = codeNode.asInt(-1);
+            if (code != 0) {
+                String msg = root.path("msg").asText("unknown");
+                throw new IllegalStateException(String.format(
+                        "MinerU %s 业务异常 code=%d msg=%s", opName, code, msg));
+            }
+            return;
+        }
+        // 鉴权/网关层的失败信封：没有 code，只有 success=false + msgCode
+        boolean failed = root.has("msgCode") || (root.has("success") && !root.path("success").asBoolean(true));
+        if (failed) {
+            String msgCode = root.path("msgCode").asText("");
             String msg = root.path("msg").asText("unknown");
             throw new IllegalStateException(String.format(
-                    "MinerU %s 业务异常 code=%d msg=%s", opName, code, msg));
+                    "MinerU %s 业务异常 msgCode=%s msg=%s%s", opName, msgCode, msg, explainMsgCode(msgCode)));
         }
+    }
+
+    /** 把常见的 msgCode 翻译成人话（省得看到一串码还要查文档）。 */
+    private static String explainMsgCode(String msgCode) {
+        return switch (msgCode) {
+            case "A0202" -> "（Token 无效或没配：检查 MVP_MINERU_API_KEY）";
+            case "A0211" -> "（Token 已过期：换一个新的）";
+            default -> "";
+        };
     }
 
     private <T> HttpResponse<T> send(HttpRequest request, HttpResponse.BodyHandler<T> handler) {
