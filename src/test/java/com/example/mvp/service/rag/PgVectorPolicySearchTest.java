@@ -34,6 +34,8 @@ class PgVectorPolicySearchTest {
     private static final class FakeKnowledge implements Knowledge {
 
         private final List<Double> scores;
+        /** ★ 站 27：记录上一次检索用的 limit（用来验「召回按预算」）。 */
+        private Integer lastLimit;
 
         FakeKnowledge(Double... scores) {
             this.scores = List.of(scores);
@@ -46,6 +48,7 @@ class PgVectorPolicySearchTest {
 
         @Override
         public Mono<List<Document>> retrieve(String query, RetrieveConfig config) {
+            this.lastLimit = config.getLimit();
             java.util.List<Document> documents = new java.util.ArrayList<>();
             for (int i = 0; i < scores.size(); i++) {
                 DocumentMetadata metadata = DocumentMetadata.builder()
@@ -67,6 +70,25 @@ class PgVectorPolicySearchTest {
     private static RagProperties properties(double margin) {
         return new RagProperties(true, null, null, 1024, "cs_knowledge_vector", 3, 10, 0.6, margin,
                 300, 50, true, "bigram", 20, 3.0, 1.0, 1.6, 2);
+    }
+
+    /**
+     * ★ 站 27：<b>「召回按预算、返回按调用方」这条要钉住</b>。
+     *
+     * <p>【改造前的 bug】召回条数与最终条数共用一个 {@code topK}
+     * ⇒ 模型多要几条，<b>召回就变少</b>（「要得多反而拿得少」）。</p>
+     */
+    @Test
+    @DisplayName("站27-09：召回按 recallBudget（10），返回按调用方的 topK（3）")
+    void recallsByBudgetButReturnsByCallerTopK() {
+        FakeKnowledge knowledge = new FakeKnowledge(0.80, 0.80, 0.80, 0.80, 0.80,
+                0.80, 0.80, 0.80, 0.80, 0.80);
+        PgVectorPolicySearch search = new PgVectorPolicySearch(knowledge, properties(0.10));
+
+        List<RagChunk> chunks = search.search("退货运费谁出", 3);
+
+        assertEquals(10, knowledge.lastLimit, "检索的 limit 必须是召回预算（10），而不是调用方要的 3");
+        assertEquals(3, chunks.size(), "返回给调用方的条数按它的 topK（3），实际: " + chunks.size());
     }
 
     @Test

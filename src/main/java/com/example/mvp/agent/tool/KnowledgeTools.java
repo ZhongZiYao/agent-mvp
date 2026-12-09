@@ -92,7 +92,8 @@ public class KnowledgeTools {
             @ToolParam(name = "category", description = "政策分类，可选值 退款/退货/物流/换货；可空",
                     required = false)
             String category,
-            @ToolParam(name = "topK", description = "最多返回几条，可空；默认与上限都是 3", required = false)
+            // ★ 站 27：描述里【不写死条数】—— contextTopK 是可配的，写死会与配置漂移
+            @ToolParam(name = "topK", description = "最多返回几条，可空；不填则用系统配置的条数（上限同此）", required = false)
             Integer topK) {
         // ⚠️ 刻意【不】注入 RuntimeContext：政策是全局的（对所有用户一致），
         //    工具签名里没有身份参数，模型也就无从「替用户选身份」。
