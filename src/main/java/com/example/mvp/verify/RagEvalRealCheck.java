@@ -85,20 +85,25 @@ public final class RagEvalRealCheck {
      * 语料扩到 51 条、用例扩到 96 条之后，<b>那些数字全部失效</b>，
      * 本站按新语料重新登记（<b>登记的依据是这一站的实测，且门槛的「形状」没变</b>：</p>
      * <ul>
-     *   <li>混合路 ≥ <b>49</b>（= 新语料上混合路的实测值；这一路是<b>确定性</b>的，门槛稳定）；</li>
-     *   <li>关键词路 ≥ <b>34</b>（= 「≥2 个 gram」治误召回之后的新实测值）；</li>
-     *   <li>精排路 ≥ <b>48</b>（= <b>纯向量路</b>的基线）——
+     *   <li>混合路 ≥ <b>83</b>（= 语料 v3 上混合路的实测值；这一路是<b>确定性</b>的，门槛稳定）；</li>
+     *   <li>关键词路 ≥ <b>60</b>（= 「≥2 个 gram」治误召回之后的新实测值）；</li>
+     *   <li>精排路 ≥ <b>85</b>（= <b>纯向量路</b>的基线）——
      *       精排本身有 ±1 的运行间波动（站 23 实测），所以门槛钉在
      *       「<b>整条链路不许比纯向量路更差</b>」这条<b>不会抖</b>的线上，
      *       而不是钉在「精排必须赢过混合路」（那样门槛会随机红）；</li>
-     *   <li>误召回 = <b>0</b>（四个无答案用例一条都不许硬凑）。</li>
+     *   <li>误召回 = <b>0</b>（十个无答案用例一条都不许硬凑）。</li>
      * </ul>
      *
      * <p>★ 为什么这些数字比站 23 的<b>小</b>：语料翻倍 ⇒ 近邻干扰翻倍 ⇒
      * 链路的真实精度是 <b>87~89%</b>，不是站 23 那个 100%。
      * <b>把语料扩大会让自己变难看，但那是实情</b>。</p>
+     *
+     * <p>★ 站 26（语料 v3，102 条用例）重新登记为：混合 ≥ 83、关键词 ≥ 60、精排 ≥ 85。
+     * 这一版语料把站 25 引入的「一题两答」歧义修掉了 ⇒ 精排路 <b>88/92（96%）</b>，
+     * holdout <b>36/37</b> —— 也就是说<b>修掉歧义比扩语料更能提升指标</b>
+     * （扩语料让指标掉到 91%，去歧义让它回到 96%）。</p>
      */
-    private static final int PASS_RECALL_AT1_COUNT = 49;
+    private static final int PASS_RECALL_AT1_COUNT = 83;
     /**
      * ★ 预注册判据：<b>精排路 Recall@1 ≥ 48/55</b>（站 25 在 51 条语料上重新登记）。
      *
@@ -108,8 +113,8 @@ public final class RagEvalRealCheck {
      *
      * <p>⚠️ 只在【精排真的开着】时才适用（关掉时这一路等于「只放大候选池」）。</p>
      */
-    private static final int PASS_RERANK_RECALL_AT1_COUNT = 48;
-    private static final int PASS_KEYWORD_COUNT = 34;
+    private static final int PASS_RERANK_RECALL_AT1_COUNT = 85;
+    private static final int PASS_KEYWORD_COUNT = 60;
     private static final int PASS_FALSE_POSITIVE = 0;
 
     public static void main(String[] args) {
@@ -601,18 +606,22 @@ public final class RagEvalRealCheck {
      * 用环境变量覆盖精排参数（站 23 的扫描实验用）。
      *
      * <p>变量名：{@code RAG_RERANK_ENABLED} / {@code RAG_RERANK_PROVIDER} /
-     * {@code RAG_RERANK_MIN_SCORE} / {@code RAG_RERANK_CANDIDATE_LIMIT}。</p>
+     * {@code RAG_RERANK_MIN_SCORE} / {@code RAG_RERANK_CANDIDATE_LIMIT} /
+     * {@code RAG_RERANK_MODEL} / {@code RAG_RERANK_BASE_URL}。</p>
      */
     private static RerankProperties withRerankOverrides(RerankProperties properties) {
         String enabled = System.getenv("RAG_RERANK_ENABLED");
         String provider = System.getenv("RAG_RERANK_PROVIDER");
         String minScore = System.getenv("RAG_RERANK_MIN_SCORE");
         String candidateLimit = System.getenv("RAG_RERANK_CANDIDATE_LIMIT");
+        // ★ 站 26：精排模型与地址也可覆盖 —— 用它做【不同精排模型的对照实验】
+        String model = System.getenv("RAG_RERANK_MODEL");
+        String baseUrl = System.getenv("RAG_RERANK_BASE_URL");
         return new RerankProperties(
                 enabled == null ? properties.enabled() : Boolean.parseBoolean(enabled),
                 provider == null ? properties.provider() : provider,
-                properties.baseUrl(),
-                properties.model(),
+                baseUrl == null ? properties.baseUrl() : baseUrl,
+                model == null ? properties.model() : model,
                 properties.timeoutSeconds(),
                 candidateLimit == null ? properties.candidateLimit() : Integer.parseInt(candidateLimit),
                 minScore == null ? properties.minScore() : Double.parseDouble(minScore));
