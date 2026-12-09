@@ -50,9 +50,21 @@ public class KnowledgeTools {
 
     /** ★ 站 19/22：检索层（向量路 + 关键词路，RRF 融合；可为 null ⇒ 没有政策能力）。 */
     private final PolicySearch policySearch;
+    /**
+     * ★ 站 27：<b>最终条数</b>（漏斗第三段）—— 模型给的 {@code topK} 会被夹到它。
+     *
+     * <p>★ 之前夹的是 {@code [1, 5]} ⇒ 模型能要 5 条，
+     * 而漏斗的最终段只有 3 条 ⇒ <b>「要得多反而拿得少」</b>。</p>
+     */
+    private final int contextTopK;
 
     public KnowledgeTools(PolicySearch policySearch) {
+        this(policySearch, 3);
+    }
+
+    public KnowledgeTools(PolicySearch policySearch, int contextTopK) {
         this.policySearch = policySearch;
+        this.contextTopK = contextTopK <= 0 ? 3 : contextTopK;
     }
 
 
@@ -62,7 +74,7 @@ public class KnowledgeTools {
      *
      * @param query    用户问题里的关键词或短语（用于语义检索；也可直接给整句）
      * @param category 分类（可空；可选值 退款/退货/物流/换货）
-     * @param topK     最多返回几条（可空；默认 3，上限 5）
+     * @param topK     最多返回几条（可空；默认与上限都是「最终条数」）
      * @return 带来源的政策原文
      */
     @Tool(
@@ -80,7 +92,7 @@ public class KnowledgeTools {
             @ToolParam(name = "category", description = "政策分类，可选值 退款/退货/物流/换货；可空",
                     required = false)
             String category,
-            @ToolParam(name = "topK", description = "最多返回几条，可空；默认 3，上限 5", required = false)
+            @ToolParam(name = "topK", description = "最多返回几条，可空；默认与上限都是 3", required = false)
             Integer topK) {
         // ⚠️ 刻意【不】注入 RuntimeContext：政策是全局的（对所有用户一致），
         //    工具签名里没有身份参数，模型也就无从「替用户选身份」。
@@ -95,7 +107,8 @@ public class KnowledgeTools {
         try {
             safeQuery = query == null || query.isBlank() ? null : query.trim();
             safeCategory = ToolParamValidator.optionalCategory(category);
-            safeTopK = ToolParamValidator.clampLimit(topK, 3, 1, 5);
+            // ★ 站 27：上限是漏斗第三段（最终条数），不是写死的 5
+            safeTopK = ToolParamValidator.clampLimit(topK, contextTopK, 1, contextTopK);
         } catch (AbstractException e) {
             return "参数不合法：" + e.getMessage();
         }

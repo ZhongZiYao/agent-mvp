@@ -41,7 +41,10 @@ public class PgVectorPolicySearch implements PolicySearch {
 
     @Override
     public List<RagChunk> search(String query, int topK) {
-        List<RagChunk> raw = searchRaw(query, topK);
+        // ★ 站 27（漏斗第一段）：召回【按 recallBudget】，返回【按调用方的 topK】
+        //   ⇒ 漏斗把「要召回多少」与「要返回几条」解耦了
+        //   （以前两者是同一个 topK ⇒ 模型多要几条，检索就少召几条）。
+        List<RagChunk> raw = searchRaw(query, Math.max(topK, properties.resolvedRecallBudget()));
         if (raw.size() <= 1) {
             return raw;
         }
@@ -65,7 +68,8 @@ public class PgVectorPolicySearch implements PolicySearch {
         }
         log.debug("[rag] 召回 {} 条（原始 {} 条，阈值 {} / 相对下限 {}）：query={}",
                 kept.size(), raw.size(), properties.resolvedScoreThreshold(), floor, query);
-        return kept;
+        // 漏斗第三段：最终只给调用方要的那么多
+        return kept.size() > topK ? kept.subList(0, topK) : kept;
     }
 
     /**
@@ -82,7 +86,7 @@ public class PgVectorPolicySearch implements PolicySearch {
      */
     public List<RagChunk> searchRaw(String query, int topK) {
         RetrieveConfig config = RetrieveConfig.builder()
-                .limit(topK <= 0 ? properties.resolvedTopK() : topK)
+                .limit(topK <= 0 ? properties.resolvedRecallBudget() : topK)
                 .scoreThreshold(properties.resolvedScoreThreshold())
                 .build();
         // ⚠️ 阻塞取值：工具是同步方法（@Tool 注解的签名是同步的）。

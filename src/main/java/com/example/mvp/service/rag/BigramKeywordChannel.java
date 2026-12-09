@@ -34,16 +34,24 @@ public class BigramKeywordChannel implements KeywordChannel {
     private final double minScore;
     /** ★ 站 25：至少命中几个不同的 gram（1 = 单个 gram 就算命中）。 */
     private final int minGrams;
+    /** ★ 站 27：每通道的召回预算（漏斗第一段）。 */
+    private final int recallBudget;
 
     public BigramKeywordChannel(KnowledgeService knowledgeService) {
         this(knowledgeService, BigramMatcher.MIN_SCORE, BigramMatcher.MIN_GRAMS);
     }
 
     public BigramKeywordChannel(KnowledgeService knowledgeService, double minScore, int minGrams) {
+        this(knowledgeService, minScore, minGrams, 0);
+    }
+
+    public BigramKeywordChannel(KnowledgeService knowledgeService, double minScore, int minGrams,
+                                 int recallBudget) {
         this.knowledgeService = knowledgeService;
         this.corpus = null;
         this.minScore = minScore;
         this.minGrams = minGrams;
+        this.recallBudget = recallBudget;
     }
 
     public BigramKeywordChannel(List<KnowledgePO> corpus) {
@@ -51,10 +59,16 @@ public class BigramKeywordChannel implements KeywordChannel {
     }
 
     public BigramKeywordChannel(List<KnowledgePO> corpus, double minScore, int minGrams) {
+        this(corpus, minScore, minGrams, 0);
+    }
+
+    public BigramKeywordChannel(List<KnowledgePO> corpus, double minScore, int minGrams,
+                                 int recallBudget) {
         this.knowledgeService = null;
         this.corpus = corpus;
         this.minScore = minScore;
         this.minGrams = minGrams;
+        this.recallBudget = recallBudget;
     }
 
     @Override
@@ -67,7 +81,13 @@ public class BigramKeywordChannel implements KeywordChannel {
         if (all.isEmpty()) {
             return List.of();
         }
-        List<KnowledgePO> hits = BigramMatcher.match(query, all, null, topK, minScore, minGrams);
+        // ★ 站 27（漏斗第一段）：召回按 recallBudget，返回按调用方的 topK
+        //   （与向量路同一口径：先多召回，再按调用方要的数量裁）
+        int recall = Math.max(topK, recallBudget);
+        List<KnowledgePO> hits = BigramMatcher.match(query, all, null, recall, minScore, minGrams);
+        if (hits.size() > topK) {
+            hits = hits.subList(0, topK);
+        }
         List<RagChunk> chunks = new ArrayList<>(hits.size());
         for (KnowledgePO hit : hits) {
             chunks.add(new RagChunk(hit.getDocId(), "c0", hit.getTitle(), hit.getCategory(),

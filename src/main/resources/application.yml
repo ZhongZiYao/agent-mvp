@@ -227,7 +227,12 @@ mvp:
     #    对不上时 pgvector 会直接拒写 —— 这是好事，比静默错配强。
     dimensions: ${MVP_RAG_DIMENSIONS:1024}
     table: cs_knowledge_vector
-    # 召回条数与相似度阈值（低于阈值视为「没命中」）
+    # ── 站 27：检索漏斗三段（照 ragent 的 RetrievalBudget）──────────────
+    #   每通道召回预算（第一段，想大、保召回）→ 候选池（第二段，成本天花板）→ 最终条数（第三段，进 LLM）
+    #   ★ 不变式（启动期校验）：recall-budget ≥ top-k 且 rerank.candidate-limit ≥ top-k
+    #     违反 ⇒ 启动即失败并说明怎么改（否则运行期表现为「要得多反而拿得少」）
+    recall-budget: ${MVP_RAG_RECALL_BUDGET:10}
+    # 最终进 LLM 的条数（第三段）—— 工具的 topK 参数会被夹到它，不会超过它
     top-k: 3
     # ⚠️ 框架的默认阈值也是 0.5（实测）；这里显式写出来 ⇒ 行为可控、可测。
     # ⚠️ 站 25（51 条语料）重量过：0.60 ⇒ 48/55、0.65 ⇒ 48/55（不丢命中）、
