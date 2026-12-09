@@ -37,24 +37,16 @@ export const useAuthStore = defineStore('auth', () => {
   const isAdmin = computed(() => (user.value?.role ?? '').toUpperCase() === ROLE_ADMIN)
 
   /**
-   * 启动时校验本地 token。
+   * 拉一次 {@code /api/auth/me}，刷新用户信息（<b>主要是 role</b>）。
    *
-   * <p>调用 {@code /api/auth/me}：401 会被统一 HTTP 层清 token 并抛
-   * {@code UnauthorizedError}，这里接住即可。</p>
-   *
-   * <p>★ <b>顺带刷新 role</b>：后端每次从库里读角色 ⇒
-   * 管理员刚给账号提权，刷新一下页面管理入口就出现了。</p>
+   * <p>★ <b>role 必须每次从服务端拉</b>：后端是「每次从库里读角色」
+   * ⇒ 管理员刚给账号提权，刷新一下管理入口就出现了。</p>
    */
-  async function bootstrap(): Promise<void> {
-    if (bootstrapped.value) {
-      return
-    }
+  async function refreshProfile(): Promise<void> {
     if (!getToken()) {
       user.value = null
-      bootstrapped.value = true
       return
     }
-    checking.value = true
     try {
       const me = await accountApi.me()
       const next: AuthUser = {
@@ -69,6 +61,27 @@ export const useAuthStore = defineStore('auth', () => {
     } catch {
       // 令牌失效 —— 统一 HTTP 层已清本地，这里只同步状态
       user.value = null
+    }
+  }
+
+  /**
+   * 启动时校验本地 token。
+   *
+   * <p>调用 {@code /api/auth/me}：401 会被统一 HTTP 层清 token 并抛
+   * {@code UnauthorizedError}，这里接住即可。</p>
+   */
+  async function bootstrap(): Promise<void> {
+    if (bootstrapped.value) {
+      return
+    }
+    if (!getToken()) {
+      user.value = null
+      bootstrapped.value = true
+      return
+    }
+    checking.value = true
+    try {
+      await refreshProfile()
     } finally {
       checking.value = false
       bootstrapped.value = true
@@ -112,6 +125,7 @@ export const useAuthStore = defineStore('auth', () => {
     authenticated,
     isAdmin,
     bootstrap,
+    refreshProfile,
     login,
     logout,
     markUnauthorized,
