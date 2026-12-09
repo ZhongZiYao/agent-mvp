@@ -16,6 +16,7 @@ import com.example.mvp.knowledge.vo.KnowledgeDocumentVO;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
@@ -43,6 +44,7 @@ import java.util.UUID;
  * （ragent 那边也是这个纪律：{@code canParse} 不通过 ⇒ 删掉刚落的文件 + 拒绝）。</p>
  */
 @Service
+@ConditionalOnProperty(name = "mvp.knowledge.enabled", havingValue = "true")
 public class KnowledgeAdminService {
 
     private static final Logger log = LoggerFactory.getLogger(KnowledgeAdminService.class);

@@ -8,6 +8,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
@@ -28,6 +29,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * 里写着），admin 端照抄那条做法即可。</p>
  */
 @RestController
+@ConditionalOnProperty(name = "mvp.knowledge.enabled", havingValue = "true")
 @RequestMapping("/api/knowledge")
 @RequireAdmin
 public class KnowledgeStreamController {

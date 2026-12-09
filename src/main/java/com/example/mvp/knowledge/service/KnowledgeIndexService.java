@@ -16,6 +16,7 @@ import com.example.mvp.knowledge.storage.FileStorage;
 import com.example.mvp.service.rag.KnowledgeIngestService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
 
 import java.nio.charset.StandardCharsets;
@@ -42,6 +43,7 @@ import java.util.Map;
  * 就<b>只有向量路能查到它</b>（检索能力少一半），而且答复里也说不出「来源」。</p>
  */
 @Service
+@ConditionalOnProperty(name = "mvp.knowledge.enabled", havingValue = "true")
 public class KnowledgeIndexService {
 
     private static final Logger log = LoggerFactory.getLogger(KnowledgeIndexService.class);

@@ -3,6 +3,7 @@ package com.example.mvp.knowledge.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.example.mvp.dao.entity.KnowledgePO;
 import com.example.mvp.dao.mapper.KnowledgeMapper;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -24,6 +25,7 @@ import java.util.List;
  * <p>★ 种子语料（51 条手工政策）用的是另一套 doc_id（{@code kb-*}）⇒ 两者互不干扰。</p>
  */
 @Service
+@ConditionalOnProperty(name = "mvp.knowledge.enabled", havingValue = "true")
 public class KnowledgeChunkWriter {
 
     private final KnowledgeMapper knowledgeMapper;
