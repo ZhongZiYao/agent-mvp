@@ -33,6 +33,15 @@ public interface ErrorCode {
     /** 请求被幂等拦截（重复提交）。 */
     int DUPLICATE_REQUEST = 10003;
 
+    /**
+     * ★ 站 28：权限不足（已登录，但角色不够）。
+     *
+     * <p>★ 刻意<b>不复用 10002/10003</b>：10002 是「未登录」、10003 已被
+     * {@code DUPLICATE_REQUEST} 占用 ⇒ 403 得有自己的码，
+     * 否则前端分不清「重新登录」与「你不是管理员」。</p>
+     */
+    int FORBIDDEN = 10005;
+
     /** 内部错误（兜底）。 */
     int INTERNAL_ERROR = 10004;
 

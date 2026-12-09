@@ -40,6 +40,13 @@ public class KnowledgeChunkConsumer implements RocketMQListener<String> {
     @Override
     public void onMessage(String docId) {
         log.info("[knowledge] 收到切块任务：docId={}", docId);
+        // ★ 文档可能已经被删了（先删文档、后收到旧消息）⇒ 安静跳过。
+        //   【实测】不跳过的话，RocketMQ 会按退避重试 16 次，每次都报「文档不存在」——
+        //   纯噪声，而且会把真正的失败淹没在重试里。
+        if (!adminService.exists(docId)) {
+            log.info("[knowledge] 文档已不存在（可能已删除）—— 跳过：docId={}", docId);
+            return;
+        }
         // ★ 失败要抛出去 ⇒ RocketMQ 会重试（临时故障自愈）；文档行上的 last_error 同步落库
         adminService.runIndex(docId, "mq");
     }

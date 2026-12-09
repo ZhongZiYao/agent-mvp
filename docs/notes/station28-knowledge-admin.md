@@ -136,6 +136,9 @@
 | 问「定制家具延期发货最多能延多久」 | 「延期交付不超过 **30个自然日**……超过 30 天……**20%** 补偿优惠券（来源：**upload-test.md**，政策分类：物流）」 |
 | 问「生鲜商品变质了怎么赔付」 | 「签收 6 小时内……全额退款……超过 6 小时但 24 小时内……50% 退款（来源：upload-test.md）」 |
 | `DELETE /api/knowledge/documents/{id}` | ✓；`cs_knowledge` 与 `cs_knowledge_vector` **都回到 51 条** |
+| **普通用户（USER）上传 ⇒ HTTP 403 + code 10005** | ★ 管理员门从「不该给的一侧」也验过 |
+| **3 MB 文件上传 ⇒ HTTP 200**（multipart 上限对齐后） | 12 MB 文件 ⇒ 400 + 「文件超过上传上限」 |
+| **`reindex?mode=sync`** ⇒ 当场返回 `READY / ruleCount / chunkCount` | 同步路径也验过（不只是异步） |
 
 ★ **两个问句都能答上来，而这两条规则原本不在种子语料里** ⇒
 「上传 → 解析 → 落库 → 索引 → 工具 → 答复带来源」**整条链闭合了**。
@@ -151,6 +154,13 @@
 | 3 | 上传报 `column "user_id" ... does not exist` | **DAO 层的用户范围过滤给新表自动补 `user_id`** | 知识库是全局的 ⇒ `cs_knowledge_document` 进白名单 |
 | 4 | `nohup: failed to run command 'java': Argument list too long` | Tika 的 30 个 jar 把 classpath 撑到 46 KB，超过 Windows 命令行上限 | 改用 `@argfile`（★ argfile 里**反斜杠是转义符** ⇒ 路径必须换正斜杠） |
 | 5 | `NoClassDefFoundError: RocketMQListener` | `target/cp-run.txt` 是加依赖**之前**生成的（stale） | 每次加依赖后重新生成 classpath |
+| 6 | 3 MB 文件被 Tomcat 拒（`maximum permitted size of 1048576 bytes`） | **multipart 默认上限是 1 MB**，且它**先于**代码里的 10 MB 校验生效 | `spring.servlet.multipart.max-file-size`（★ 第一版我写成了 `server.servlet.multipart` ⇒ 无效） |
+| 7 | 超限上传只回「系统繁忙」 | `MaxUploadSizeExceededException` 掉进了兜底 handler | 单独处理 ⇒ 400 + 「文件超过上传上限」 |
+| 8 | 文档移除之后，MQ 里的旧任务还在重试 16 次 | 消费者没判断「文档是否还在」 | 消费者先 `exists()` ⇒ 不存在就安静跳过 |
+
+★ **第 6 条是「文档写了什么就以为是什么」的典型**：代码里明明有 10 MB 的校验，
+但 Spring 的默认上限是 1 MB 且**先执行** ⇒ 文档里写的上限是假的。
+**凡是有两层限制的地方，两层都得对齐，且要实测。**
 
 ---
 
@@ -165,6 +175,9 @@
 4. **没有前端管理页**（管理 API 有了，H5 里没做「知识库」页）；
 5. **上传的文件只在 MinIO 里**，本地没做落盘兜底（MinIO 挂了 ⇒ 上传功能不可用，报错明确）；
 6. **Tika 让镜像大了 28.5 MB**（站 19 省下来的那笔，现在按用户拍板花回去）；
+   解析器的残余风险是 **Tika 自身的 CVE** —— 已做的是：版本锁定（3.2.3）+ 文件大小上限 +
+   解析超时（30 s）+ zip 炸弹压缩比上限（100）+ 嵌套深度上限（10）+ 抽取文本长度上限（20 万字）；
+   **真正的修法是跟着 Tika 升版本**；
 7. **语料/评测集没动**（这一站是「新增一条入口」，不是改检索质量）⇒ 站 27 的 **96/98** 仍是当前成绩。
 
 ---
@@ -188,12 +201,8 @@ export JAVA_HOME=/d/Program\\ Files/JAVA/jdk-21
 mvn -B -o clean test -Djacoco.skip=true                    # 315 条全绿
 mvn -B -o dependency:build-classpath -Dmdep.outputFile=target/cp-run.txt -Dmdep.includeScope=runtime
 
-# ⚠️ classpath 很长（Tika 30 个 jar）⇒ 用 @argfile，且路径要换正斜杠
-python - <<'PY'
-import io
-cp = io.open('target/cp-run.txt', encoding='utf-8').read().strip().replace('\\', '/')
-io.open('target/java-args.txt','w',encoding='utf-8',newline='\n').write('-cp\n"target/classes;' + cp + '"\n')
-PY
+# ⚠️ classpath 很长（Tika 30 个 jar）⇒ 用 @argfile（脚本已处理正斜杠那个坑）
+python scripts/make-java-args.py
 
 docker compose up -d minio rmqnamesrv rmqbroker
 MVP_KNOWLEDGE_ENABLED=true ROCKETMQ_NAME_SERVER=127.0.0.1:9876 \

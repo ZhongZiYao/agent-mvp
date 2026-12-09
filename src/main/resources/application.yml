@@ -16,6 +16,13 @@ server:
 spring:
   application:
     name: agent-mvp
+  # ★ 站 28：multipart 上限 —— Spring 的默认值是 1 MB，
+  #   【实测】它会【先于】代码里的 10 MB 校验把请求掐掉 ⇒ 两边必须对齐，
+  #   否则文档里写的「上限 10 MB」是假的（第一版就写错了位置：server.servlet ✗ ⇒ spring.servlet ✓）。
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 12MB
   config:
     # 导入仓库根目录的 .env 文件（KEY=VALUE 格式，与 .properties 兼容）。
     # 导入后 MINIMAX_API_KEY 就是一个普通配置项，

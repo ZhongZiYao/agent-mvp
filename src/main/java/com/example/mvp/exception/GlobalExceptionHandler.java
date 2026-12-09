@@ -9,6 +9,7 @@ import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -104,6 +105,20 @@ public class GlobalExceptionHandler {
     public Result<Void> handleRouting(Exception e) {
         log.warn("[routing] {}", e.getMessage());
         return Result.failure(ErrorCode.INVALID_PARAM, "请求路径或方法不正确：" + e.getMessage());
+    }
+
+    /**
+     * ★ 站 28：<b>上传超过 multipart 上限</b> ⇒ 这是【调用方的问题】，不是服务端故障。
+     *
+     * <p>【实测】不单独处理的话，它会掉进兜底 handler ⇒ 前端只看到「系统繁忙」，
+     * 而真实原因是「文件太大」—— 完全误导（与站 9 那个 405/404 是一类问题）。</p>
+     */
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    @ResponseStatus(HttpStatus.OK)
+    public Result<Void> handleUploadTooLarge(MaxUploadSizeExceededException e) {
+        log.warn("[upload] 文件超过 multipart 上限：{}", e.getMessage());
+        return Result.failure(ErrorCode.INVALID_PARAM,
+                "文件超过上传上限（服务端 multipart 限制）");
     }
 
     /**
