@@ -69,6 +69,18 @@ public class MinerUProperties {
     /** Agent 轻量 API 的根地址（默认 {@code https://mineru.net/api/v1/agent}）。 */
     private String agentApiUrl = "https://mineru.net/api/v1/agent";
 
+    /**
+     * ★ 站 30：结果下载失败时是否<b>换同 bucket 域名重试</b>。
+     *
+     * <p>★ 实测背景：本机代理按域名分流 —— {@code mineru.net} 与
+     * {@code mineru.oss-cn-shanghai.aliyuncs.com} 通，
+     * 但结果文件的 CDN 域名（{@code cdn-mineru.openxlab.org.cn}）连不上（TLS 握手中断）。
+     * 两者指向<b>同一个 bucket、路径一致</b> ⇒ 换 host 就能取到同一个对象。</p>
+     *
+     * <p>⚠️ 只在【网络异常】时启用；HTTP 4xx/5xx 不换（那是"对象不存在/被拒"）。</p>
+     */
+    private boolean sameBucketFallback = true;
+
     public String getApiUrl() {
         return apiUrl;
     }
@@ -147,6 +159,14 @@ public class MinerUProperties {
 
     public void setAgentApiUrl(String agentApiUrl) {
         this.agentApiUrl = agentApiUrl;
+    }
+
+    public boolean isSameBucketFallback() {
+        return sameBucketFallback;
+    }
+
+    public void setSameBucketFallback(boolean sameBucketFallback) {
+        this.sameBucketFallback = sameBucketFallback;
     }
 
     /** API Key 有没有配 —— 没配时解析器必须明确报错，<b>不许退回 Tika</b>。 */

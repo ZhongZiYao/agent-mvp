@@ -38,8 +38,9 @@ const store = useKnowledgeStore()
  * ⇒ **注册表不认领它 ⇒ 上传会被明确拒**。
  * 清单与后端必须一致，否则就是「界面说支持、后端拒收」。</p>
  *
- * <p>pdf / doc / docx / ppt / pptx 走 <b>MinerU 版面解析</b>
- * ⇒ 需要配置 {@code MVP_MINERU_API_KEY}，否则上传会失败并提示。</p>
+ * <p>pdf / doc / docx / ppt / pptx 走 <b>MinerU 云端版面解析</b>
+ * ⇒ <b>文件内容会发到 MinerU SaaS</b>（含个人信息/商业机密的文件要考虑这一点）；
+ * 没配 {@code MVP_MINERU_API_KEY} 时用官方<b>免登录的轻量接口</b>（≤10MB / ≤20页）。</p>
  */
 const ACCEPTED_EXT = [
   'md',
@@ -396,7 +397,8 @@ onUnmounted(() => {
           <div class="el-upload__tip">
             支持 md / txt / csv / html / pdf / doc / docx / ppt / pptx，单个文件 ≤ 10 MB。
             可多选，选好后点「开始上传」。
-            ★ pdf / doc / docx / ppt / pptx 走 MinerU 版面解析（需配置 MVP_MINERU_API_KEY）；
+            ⚠️ pdf / doc / docx / ppt / pptx 走 MinerU 云端解析 —— <b>文件内容会发到 MinerU SaaS</b>；
+            未配置 MVP_MINERU_API_KEY 时用官方免登录的轻量接口（≤10MB / ≤20页，无表格与公式识别）。
             Excel 暂不支持。
           </div>
         </template>
