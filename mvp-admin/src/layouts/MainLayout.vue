@@ -1,0 +1,141 @@
+<script setup lang="ts">
+import { computed, watch } from 'vue'
+import { useRoute } from 'vue-router'
+import { Collection } from '@element-plus/icons-vue'
+import AppBreadcrumb from './AppBreadcrumb.vue'
+import AppHeader from './AppHeader.vue'
+import TabsBar from './TabsBar.vue'
+import ForbiddenView from '@/views/ForbiddenView.vue'
+import { useAuthStore } from '@/store/auth'
+import { useTabsStore } from '@/store/tabs'
+
+/**
+ * 后台壳层 —— <b>顶栏 + 左侧导航 + 面包屑 + 标签页 + 内容区</b>。
+ *
+ * <h3>★ 为什么壳是「父路由」而不是组件</h3>
+ * <p>壳挂在父路由上 ⇒ 切页时<b>壳不重建</b>：
+ * 标签页、面包屑、顶栏的状态都留着，
+ * 内容区只换 {@code router-view} 里的那一个页面。</p>
+ *
+ * <h3>★ 403 的处理位置</h3>
+ * <p>「不是管理员」时<b>左侧不渲染「知识库」入口</b>（别给普通用户看入口），
+ * 但如果用户<b>直接敲 URL</b> 进来 ⇒ 内容区显示 <b>403 页</b>，
+ * 而不是一片空白（空白页会让人以为是 bug）。</p>
+ *
+ * <p>⚠️ 这里<b>不跳登录页</b>：重新登录也不会让普通用户变成管理员，
+ * 跳来跳去只会让用户反复登录却还是进不去。</p>
+ */
+const route = useRoute()
+const auth = useAuthStore()
+const tabs = useTabsStore()
+
+// ★ 路由一变就开一个标签页（immediate ⇒ 首次进入也有）
+watch(
+  () => route.fullPath,
+  () => {
+    tabs.openTab(route)
+  },
+  { immediate: true },
+)
+
+/** 非管理员访问知识库 ⇒ 内容区显示 403 页。 */
+const forbidden = computed(() => route.path.startsWith('/knowledge') && !auth.isAdmin)
+</script>
+
+<template>
+  <el-container class="layout" direction="horizontal">
+    <!-- ── 左侧导航 ─────────────────────────────────────────────────── -->
+    <el-aside class="layout-aside" width="var(--mvp-aside-w)">
+      <div class="aside-brand">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span class="brand-name">agent-mvp</span>
+      </div>
+
+      <el-menu class="aside-menu" :default-active="route.path" router>
+        <!-- ★ role !== ADMIN 时不渲染这个入口 -->
+        <el-menu-item v-if="auth.isAdmin" index="/knowledge">
+          <el-icon><Collection /></el-icon>
+          <span>知识库</span>
+        </el-menu-item>
+      </el-menu>
+
+      <p v-if="!auth.isAdmin" class="aside-hint">
+        当前账号不是管理员，没有可管理的模块。
+      </p>
+    </el-aside>
+
+    <!-- ── 右侧纵向容器 ─────────────────────────────────────────────── -->
+    <el-container class="layout-content" direction="vertical">
+      <AppHeader />
+      <AppBreadcrumb />
+      <TabsBar />
+
+      <el-main class="layout-main">
+        <ForbiddenView v-if="forbidden" />
+        <router-view v-else />
+      </el-main>
+    </el-container>
+  </el-container>
+</template>
+
+<style scoped>
+.layout {
+  height: 100%;
+}
+
+.layout-aside {
+  display: flex;
+  flex-direction: column;
+  background: var(--mvp-surface);
+  border-right: 1px solid var(--mvp-border);
+  overflow: hidden;
+}
+
+.aside-brand {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: var(--mvp-header-h);
+  padding: 0 16px;
+  flex: 0 0 auto;
+  border-bottom: 1px solid var(--mvp-border);
+}
+
+.brand-mark {
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+  background: var(--el-color-primary);
+  flex: 0 0 auto;
+}
+
+.brand-name {
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.aside-menu {
+  border-right: none;
+  flex: 0 0 auto;
+}
+
+.aside-hint {
+  margin: 12px 16px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--mvp-text-faint);
+}
+
+.layout-content {
+  min-width: 0;
+  min-height: 0;
+}
+
+.layout-main {
+  min-width: 0;
+  padding: 16px;
+  background: var(--mvp-bg);
+  overflow: auto;
+}
+</style>
