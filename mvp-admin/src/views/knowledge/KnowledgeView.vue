@@ -589,7 +589,11 @@ onUnmounted(() => {
 }
 
 .category-input {
-  width: 260px;
+  /* ★ 输入框内层只有 216px，而占位文字「默认分类（可选，如：退款 / 物流）」
+     实测宽 222px ⇒ 末尾几个字会被浏览器裁掉（原生 input 的 placeholder
+     不会换行，是直接裁）。给到 300px（内层 256px）才放得下。
+     【实测：量出来的 —— 用同字体 span 量文字宽度，与 input 的可用宽度比】 */
+  width: 300px;
 }
 
 .upload-dragger {
