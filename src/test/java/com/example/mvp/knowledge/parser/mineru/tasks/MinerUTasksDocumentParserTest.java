@@ -39,6 +39,11 @@ class MinerUTasksDocumentParserTest {
     private String[] pollStates = {"pending", "running", "completed"};
     /** 结果内容（zip 或 markdown）。 */
     private byte[] resultBytes = "# 售后政策\n\n退款到账需要 3 个工作日。".getBytes(StandardCharsets.UTF_8);
+    /** ★ 回执里是否带 upload 对象（false = 哈希缓存命中，服务端已有这份字节）。 */
+    private boolean receiptHasUpload = true;
+    /** 记录 PUT 是否真的发生过。 */
+    private final java.util.concurrent.atomic.AtomicBoolean uploaded =
+            new java.util.concurrent.atomic.AtomicBoolean(false);
 
     @BeforeEach
     void startFakeServer() throws IOException {
@@ -55,15 +60,19 @@ class MinerUTasksDocumentParserTest {
             assertTrue(body.contains("\"file_name\""), "清单要带 file_name：" + body);
             assertTrue(body.contains("\"bytes\""), "清单要带 bytes（服务端靠它开上传链接）：" + body);
             assertTrue(body.contains("\"tier\""), "清单要带 tier：" + body);
+            String upload = receiptHasUpload
+                    ? ",\"upload\":{\"url\":\"" + baseUrl + "/v1/tasks/job-1/uploads/f-1\","
+                      + "\"headers\":{\"X-Storage-Checksum\":\"ignore-me\"},\"expires_at\":1800003600}"
+                    : "";
             respond(exchange, 202, "{\"task_id\":\"job-1\",\"status\":\"waiting-file\",\"files\":[{"
-                    + "\"file_id\":\"f-1\",\"file_name\":\"policy.pdf\",\"status\":\"waiting-file\","
-                    + "\"upload\":{\"url\":\"" + baseUrl + "/v1/tasks/job-1/uploads/f-1\","
-                    + "\"headers\":{\"X-Storage-Checksum\":\"ignore-me\"},\"expires_at\":1800003600}}]}");
+                    + "\"file_id\":\"f-1\",\"file_name\":\"policy.pdf\",\"status\":\"waiting-file\""
+                    + upload + "}]}");
         });
         // ② PUT 上传
         server.createContext("/v1/tasks/job-1/uploads/f-1", exchange -> {
             byte[] received = exchange.getRequestBody().readAllBytes();
             assertTrue(received.length > 0, "上传体不能为空");
+            uploaded.set(true);
             respond(exchange, 200, "{\"task_id\":\"job-1\",\"file_id\":\"f-1\",\"status\":\"pending\"}");
         });
         // ③ GET /v1/tasks/{task_id}（轮询）
@@ -164,6 +173,18 @@ class MinerUTasksDocumentParserTest {
         assertNotNull(parsed);
         assertEquals("policy.pdf", parsed.metadata().get("sourceFile"),
                 "提交给 MinerU 的名字必须是 basename");
+    }
+
+    @Test
+    @DisplayName("站30-44：★ 哈希缓存命中（回执没有 upload）⇒ 跳过 PUT 直接轮询，不能当成错误")
+    void cacheHitSkipsUpload() {
+        receiptHasUpload = false;
+        ParsedDocument parsed = parser(properties()).parseStructured(
+                "same-bytes".getBytes(StandardCharsets.UTF_8), "application/pdf",
+                Map.of("sourceFile", "policy.pdf"));
+
+        assertFalse(parsed.blocks().isEmpty(), "缓存命中也要切出块");
+        assertFalse(uploaded.get(), "★ 回执没有 upload 地址时【不该】再 PUT（服务端已有这份字节）");
     }
 
     @Test
