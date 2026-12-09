@@ -44,7 +44,11 @@ public class UserScopeLineHandler implements TenantLineHandler {
     private static final Set<String> IGNORED_TABLES = Set.of(
             "cs_user",              // 身份表：按身份查，不是按身份过滤
             "cs_knowledge",         // 全局知识库
-            "cs_knowledge_vector"); // 全局向量库
+            "cs_knowledge_vector",  // 全局向量库
+            // ★ 站 28：知识文档表（上传侧管理记录）—— 知识库是全局的，
+            //   按 user_id 过滤会让「A 上传的政策 B 查不到」。
+            //   【实测】不加进白名单 ⇒ INSERT 被自动补上 user_id 列 ⇒ 该列不存在 ⇒ 上传直接报错。
+            "cs_knowledge_document");
 
     @Override
     public Expression getTenantId() {

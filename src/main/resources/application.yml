@@ -297,6 +297,32 @@ mvp:
       # ★ 证据闸门下限（0~1）：0 = 关。闸门一开就改变「未检索到」的语义 ⇒ 必须先量过才配开
       min-score: ${MVP_RAG_RERANK_MIN_SCORE:0.0}
 
+  # ── 站 28：知识管理面（上传 → 解析 → 异步切块 → 索引）──────────────
+  # ⚠️ 默认【关】：这个面需要两个外部依赖（MinIO + RocketMQ），
+  #    而本项目一贯的纪律是「少一个外部依赖也能跑」。
+  #    开了才要求 docker compose 里 minio / rmqnamesrv / rmqbroker 都在位。
+  knowledge:
+    enabled: ${MVP_KNOWLEDGE_ENABLED:false}
+    storage-type: ${MVP_KNOWLEDGE_STORAGE_TYPE:minio}
+    minio-endpoint: ${MINIO_ENDPOINT:http://127.0.0.1:9000}
+    minio-access-key: ${MINIO_ACCESS_KEY:minioadmin}
+    minio-secret-key: ${MINIO_SECRET_KEY:minioadmin}
+    minio-bucket: ${MINIO_BUCKET:mvp-knowledge}
+    # 单文件大小上限（超了直接拒，不入库）
+    max-file-bytes: ${MVP_KNOWLEDGE_MAX_FILE_BYTES:10485760}
+    chunk-topic: ${ROCKETMQ_TOPIC_KNOWLEDGE_CHUNK:mvp-knowledge-chunk}
+    consumer-group: ${ROCKETMQ_CONSUMER_GROUP_KNOWLEDGE:mvp-knowledge-chunker}
+
+# ★ 站 28：RocketMQ（异步切块的消息通道）。
+# ⚠️ 【故意不给 name-server 默认值】—— 给了它，RocketMQ 的自动配置就会在启动时
+#    去连名字服务器；没起 RocketMQ 就把应用拖挂（违背「少一个外部依赖也能跑」）。
+# ⇒ 要用异步切块时用环境变量给：ROCKETMQ_NAME_SERVER=127.0.0.1:9876
+#    没给 ⇒ 知识管理面自动退回【同步切块】（功能不缺，只是上传慢一点）。
+rocketmq:
+  producer:
+    group: mvp-knowledge-producer
+    send-message-timeout: 3000
+
 logging:
   level:
     io.agentscope: INFO

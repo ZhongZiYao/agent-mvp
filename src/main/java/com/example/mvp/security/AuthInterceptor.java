@@ -4,6 +4,8 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
+import com.example.mvp.dao.entity.UserAccountPO;
+import org.springframework.web.method.HandlerMethod;
 import org.springframework.web.servlet.HandlerInterceptor;
 
 /**
@@ -38,6 +40,9 @@ public class AuthInterceptor implements HandlerInterceptor {
     /** 请求属性名：当前登录用户名。 */
     public static final String ATTR_USERNAME = "mvp.username";
 
+    /** ★ 站 28：请求属性名：当前用户的角色（USER / ADMIN）。 */
+    public static final String ATTR_ROLE = "mvp.role";
+
     private final JwtService jwtService;
     private final ObjectProvider<UserAccountService> userAccountServiceProvider;
 
@@ -68,13 +73,22 @@ public class AuthInterceptor implements HandlerInterceptor {
         }
 
         // ★ 验签通过 ≠ 令牌有效：还要比对 epoch（踢人后旧令牌在这里被拒）
-        if (!accounts.isEpochValid(identity.userId(), identity.epoch())) {
+        // ★ 站 28：一次查库同时拿到【角色】⇒ 提权/降权立即生效（不从 JWT 读角色）
+        UserAccountPO account = accounts.findByUserId(identity.userId()).orElse(null);
+        if (account == null || account.getSessionEpoch() == null
+                || account.getSessionEpoch() != identity.epoch()) {
             reject(response, "登录态已失效，请重新登录");
             return false;
         }
 
         request.setAttribute(ATTR_USER_ID, identity.userId());
         request.setAttribute(ATTR_USERNAME, identity.username());
+        request.setAttribute(ATTR_ROLE, account.getRole());
+        // ★ 站 28：知识库的写侧只给管理员（标记在方法或类上）
+        if (requiresAdmin(handler) && !UserRole.isAdmin(account.getRole())) {
+            rejectForbidden(response, "需要管理员权限才能管理知识库");
+            return false;
+        }
         // ★ 阶段 C4：把身份写进当前线程 —— DAO 层自动补 user_id 时要用
         CurrentUserContext.set(identity.userId());
         return true;
@@ -129,5 +143,36 @@ public class AuthInterceptor implements HandlerInterceptor {
     public static String currentUsername(HttpServletRequest request) {
         Object value = request.getAttribute(ATTR_USERNAME);
         return value == null ? "demo" : String.valueOf(value);
+    }
+
+    /** ★ 站 28：从请求里取当前用户角色（空 ⇒ USER）。 */
+    public static String currentRole(HttpServletRequest request) {
+        Object value = request.getAttribute(ATTR_ROLE);
+        return value == null ? UserRole.USER : String.valueOf(value);
+    }
+
+    /** 这个处理器是否要求管理员。 */
+    private static boolean requiresAdmin(Object handler) {
+        if (!(handler instanceof HandlerMethod method)) {
+            return false;
+        }
+        return method.hasMethodAnnotation(RequireAdmin.class)
+                || method.getBeanType().isAnnotationPresent(RequireAdmin.class);
+    }
+
+    /**
+     * 拒绝请求（403）。
+     *
+     * <p>⚠️ 与 {@link #reject} 一样手写响应：拦截器在 {@code @RestControllerAdvice} 之外。</p>
+     */
+    private void rejectForbidden(HttpServletResponse response, String message) {
+        try {
+            response.setStatus(HttpServletResponse.SC_FORBIDDEN);
+            response.setContentType("application/json;charset=UTF-8");
+            response.getWriter().write(
+                    "{\"code\":10003,\"message\":\"" + message + "\",\"data\":null}");
+        } catch (Exception e) {
+            // 响应已提交时写不进去 —— 客户端已断开，忽略
+        }
     }
 }
