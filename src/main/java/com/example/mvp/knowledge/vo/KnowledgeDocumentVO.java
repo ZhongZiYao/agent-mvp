@@ -10,7 +10,7 @@ import java.time.LocalDateTime;
  * @param mimeType   检测到的 MIME
  * @param fileSize   文件字节数
  * @param status     状态：PENDING / READY / FAILED
- * @param ruleCount  抽出的规则条数
+ * @param blockCount 解析出的块数（站 30：块，不是「规则行」）
  * @param chunkCount 写进向量表的分块数
  * @param lastError  最后一次失败原因
  * @param createdBy  上传人
@@ -22,7 +22,7 @@ public record KnowledgeDocumentVO(
         String mimeType,
         Long fileSize,
         String status,
-        Integer ruleCount,
+        Integer blockCount,
         Integer chunkCount,
         String lastError,
         String createdBy,

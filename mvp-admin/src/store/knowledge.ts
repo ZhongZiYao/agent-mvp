@@ -33,12 +33,13 @@ export const useKnowledgeStore = defineStore('knowledge', () => {
 
   /** 统计条 —— 由列表聚合。 */
   const stats = computed(() => {
-    let rules = 0
+    // ★ 站 30：「规则」这个概念没了 ⇒ 统计的是【块】
+    let blocks = 0
     let chunks = 0
     let pending = 0
     let failed = 0
     for (const doc of documents.value) {
-      rules += doc.ruleCount ?? 0
+      blocks += doc.blockCount ?? 0
       chunks += doc.chunkCount ?? 0
       if (doc.status === 'PENDING') {
         pending += 1
@@ -48,7 +49,7 @@ export const useKnowledgeStore = defineStore('knowledge', () => {
     }
     return {
       total: documents.value.length,
-      rules,
+      blocks,
       chunks,
       pending,
       failed,

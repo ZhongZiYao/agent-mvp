@@ -4,7 +4,8 @@ import com.example.mvp.dao.entity.KnowledgeDocumentDO;
 import com.example.mvp.dao.mapper.KnowledgeDocumentMapper;
 import com.example.mvp.knowledge.mq.ChunkTaskDispatcher;
 import com.example.mvp.knowledge.mq.KnowledgeDocumentEventBus;
-import com.example.mvp.knowledge.parser.DocumentParser;
+import com.example.mvp.knowledge.parser.MimeDetector;
+import com.example.mvp.knowledge.parser.registry.ParserRegistry;
 import com.example.mvp.knowledge.storage.FileStorage;
 import com.example.mvp.knowledge.vo.KnowledgeDocumentVO;
 import com.example.mvp.service.rag.KnowledgeIngestService;
@@ -37,7 +38,8 @@ class KnowledgeAdminServiceEventTest {
 
     private final KnowledgeDocumentMapper documentMapper = mock(KnowledgeDocumentMapper.class);
     private final FileStorage storage = mock(FileStorage.class);
-    private final DocumentParser parser = mock(DocumentParser.class);
+    private final MimeDetector mimeDetector = mock(MimeDetector.class);
+    private final ParserRegistry parserRegistry = mock(ParserRegistry.class);
     private final ChunkTaskDispatcher dispatcher = mock(ChunkTaskDispatcher.class);
     private final KnowledgeIndexService indexService = mock(KnowledgeIndexService.class);
     private final KnowledgeDocumentEventBus eventBus = new KnowledgeDocumentEventBus();
@@ -45,12 +47,12 @@ class KnowledgeAdminServiceEventTest {
     private KnowledgeAdminService service() {
         when(storage.available()).thenReturn(true);
         when(storage.put(anyString(), any(InputStream.class), anyString())).thenReturn("minio://b/k");
-        when(parser.detect(any(), anyString())).thenReturn("text/markdown");
-        when(parser.canParse(anyString())).thenReturn(true);
+        when(mimeDetector.detect(any(), anyString())).thenReturn("text/markdown");
+        when(parserRegistry.canParse(anyString())).thenReturn(true);
         when(dispatcher.dispatch(anyString(), any())).thenReturn(true);
         when(indexService.index(anyString(), anyString()))
                 .thenReturn(new KnowledgeIndexService.IndexResult(2, 2));
-        return new KnowledgeAdminService(documentMapper, storage, parser, dispatcher,
+        return new KnowledgeAdminService(documentMapper, storage, mimeDetector, parserRegistry, dispatcher,
                 indexService, new com.example.mvp.knowledge.KnowledgeProperties(
                         "minio", null, null, null, null, null, null, null, null, null),
                 eventBus);
@@ -75,7 +77,7 @@ class KnowledgeAdminServiceEventTest {
     }
 
     @Test
-    @DisplayName("站29-06：切块完成 ⇒ 推 READY（带规则数与分块数）")
+    @DisplayName("站29-06：切块完成 ⇒ 推 READY（带块数与分块数）")
     void indexCompletionPublishesReady() {
         List<KnowledgeDocumentVO> received = new ArrayList<>();
         eventBus.subscribe(received::add);
@@ -89,13 +91,13 @@ class KnowledgeAdminServiceEventTest {
         pending.setMimeType("text/markdown");
         pending.setFileSize(10L);
         pending.setStatus("PENDING");
-        pending.setRuleCount(0);
+        pending.setBlockCount(0);
         pending.setChunkCount(0);
         when(documentMapper.selectOne(any())).thenReturn(pending);
         when(documentMapper.updateById(any(KnowledgeDocumentDO.class))).thenAnswer(invocation -> {
             KnowledgeDocumentDO updated = invocation.getArgument(0);
             pending.setStatus(updated.getStatus());
-            pending.setRuleCount(updated.getRuleCount());
+            pending.setBlockCount(updated.getBlockCount());
             pending.setChunkCount(updated.getChunkCount());
             return 1;
         });
@@ -105,7 +107,7 @@ class KnowledgeAdminServiceEventTest {
         assertTrue(received.size() >= 1, "切块完成必须推一次状态");
         KnowledgeDocumentVO last = received.get(received.size() - 1);
         assertEquals("READY", last.status());
-        assertEquals(2, last.ruleCount());
+        assertEquals(2, last.blockCount());
         assertEquals(2, last.chunkCount());
     }
 
@@ -120,7 +122,7 @@ class KnowledgeAdminServiceEventTest {
         pending.setId(1L);
         pending.setDocId("doc-y");
         pending.setStatus("PENDING");
-        pending.setRuleCount(0);
+        pending.setBlockCount(0);
         pending.setChunkCount(0);
         when(documentMapper.selectOne(any())).thenReturn(pending);
         when(documentMapper.updateById(any(KnowledgeDocumentDO.class))).thenReturn(1);

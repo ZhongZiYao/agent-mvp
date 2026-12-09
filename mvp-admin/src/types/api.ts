@@ -51,7 +51,7 @@ export type KnowledgeStatus = 'PENDING' | 'READY' | 'FAILED'
  * 知识文档视图 —— 对应后端 {@code KnowledgeDocumentVO}。
  *
  * <p>⚠️ 字段名逐字对齐后端 record：
- * {@code docId / docName / mimeType / fileSize / status / ruleCount /
+ * {@code docId / docName / mimeType / fileSize / status / blockCount /
  * chunkCount / lastError / createdBy / createTime}。</p>
  */
 export interface KnowledgeDocumentVO {
@@ -60,7 +60,7 @@ export interface KnowledgeDocumentVO {
   mimeType: string
   fileSize: number
   status: KnowledgeStatus
-  ruleCount: number
+  blockCount: number
   chunkCount: number
   /** 最后一次失败原因（成功时为 null）。 */
   lastError: string | null
@@ -69,13 +69,22 @@ export interface KnowledgeDocumentVO {
   createTime: string
 }
 
-/** 从文档抽出的规则行 —— 对应后端 {@code GET /documents/{docId}/rules}。 */
-export interface KnowledgeRule {
+/**
+ * 文档切出的【块】 —— 对应后端 {@code GET /documents/{docId}/chunks}。
+ *
+ * <p>★ 站 30：这里不再是「规则行」（按空行猜出来的），而是**按文档结构切出来的块**
+ * （标题/段落/列表/表格各自成块），所以多了一个章节路径。</p>
+ */
+export interface KnowledgeChunk {
   docId: string
+  /** 块序号（同一文档内从 0 递增）。 */
+  chunkIndex: number
   title: string
   content: string
   category: string
   source: string
+  /** 章节层级路径（如 "售后政策 / 退款规则"），没有标题层级时为空。 */
+  outlinePath: string
 }
 
 /** 预览原文 —— 对应后端 {@code GET /documents/{docId}/preview}。 */

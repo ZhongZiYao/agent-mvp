@@ -36,8 +36,8 @@ public class KnowledgeDocumentDO {
     /** 状态：PENDING / READY / FAILED。 */
     private String status;
 
-    /** 抽取出的规则条数。 */
-    private Integer ruleCount;
+    /** 解析出的块数。 */
+    private Integer blockCount;
 
     /** 写进向量表的分块数。 */
     private Integer chunkCount;
@@ -108,12 +108,12 @@ public class KnowledgeDocumentDO {
         this.status = status;
     }
 
-    public Integer getRuleCount() {
-        return ruleCount;
+    public Integer getBlockCount() {
+        return blockCount;
     }
 
-    public void setRuleCount(Integer ruleCount) {
-        this.ruleCount = ruleCount;
+    public void setBlockCount(Integer blockCount) {
+        this.blockCount = blockCount;
     }
 
     public Integer getChunkCount() {

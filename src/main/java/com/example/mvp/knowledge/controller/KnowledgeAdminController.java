@@ -28,7 +28,7 @@ import java.util.Map;
  *
  * <h3>★ 这个面在 agent-mvp 里，不另起 admin 应用</h3>
  * <p>理由：写侧与读侧<b>同应用同库</b>（{@code cs_knowledge} 与
- * {@code cs_knowledge_vector} 都在这个 PG 里）⇒ 上传后写规则与建索引
+ * {@code cs_knowledge_vector} 都在这个 PG 里）⇒ 上传后写块与建索引
  * <b>没有跨库事务问题</b>；另起一个 admin 应用（像 customer_work 那样）
  * 会把 RAG 的写侧与读侧拆到两个进程，事务边界立刻变复杂。</p>
  */
@@ -46,8 +46,8 @@ public class KnowledgeAdminController {
     /**
      * 上传文档。
      *
-     * @param file     文件（txt / md / csv / html / pdf / docx / xlsx / pptx）
-     * @param category 默认分类（文档里没声明分类时用）
+     * @param file     文件（txt / md / csv / html / pdf / doc / docx / ppt / pptx）
+     * @param category 默认分类（★ 站 30：分类是【文档级】的，不再从正文里逐条猜）
      */
     @PostMapping("/documents")
     public Result<KnowledgeDocumentVO> upload(@RequestParam("file") MultipartFile file,
@@ -62,7 +62,7 @@ public class KnowledgeAdminController {
         return Result.success(adminService.list(limit));
     }
 
-    /** 文档详情（状态 / 规则数 / 分块数 / 最后一次错误）。 */
+    /** 文档详情（状态 / 块数 / 分块数 / 最后一次错误）。 */
     @GetMapping("/documents/{docId}")
     public Result<KnowledgeDocumentVO> get(@PathVariable String docId) {
         return Result.success(adminService.get(docId));
@@ -82,23 +82,30 @@ public class KnowledgeAdminController {
         return Result.success(adminService.reindex(docId, dispatchMode, currentUser(request)));
     }
 
-    /** 删文档（连带规则行、向量分块与原始文件）。 */
+    /** 删文档（连带块行、向量分块与原始文件）。 */
     @DeleteMapping("/documents/{docId}")
     public Result<Void> delete(@PathVariable String docId, HttpServletRequest request) {
         adminService.delete(docId, currentUser(request));
         return Result.success(null);
     }
 
-    /** ★ 站 29：这个文档抽出的规则行（管理面核对用）。 */
-    @GetMapping("/documents/{docId}/rules")
-    public Result<List<Map<String, Object>>> rules(@PathVariable String docId) {
-        return Result.success(adminService.rules(docId).stream().map(rule -> {
+    /**
+     * ★ 站 30：这个文档切出的【块】（管理面核对用）。
+     *
+     * <p>★ 端点名从 {@code /rules} 改成 {@code /chunks} —— 「规则」这个概念没了
+     * （站 29 的「规则行」是按空行猜出来的）。</p>
+     */
+    @GetMapping("/documents/{docId}/chunks")
+    public Result<List<Map<String, Object>>> chunks(@PathVariable String docId) {
+        return Result.success(adminService.chunks(docId).stream().map(chunk -> {
             Map<String, Object> item = new java.util.LinkedHashMap<>();
-            item.put("docId", rule.getDocId());
-            item.put("title", rule.getTitle());
-            item.put("content", rule.getContent());
-            item.put("category", rule.getCategory());
-            item.put("source", rule.getSource());
+            item.put("docId", chunk.getDocId());
+            item.put("chunkIndex", chunk.getChunkIndex());
+            item.put("title", chunk.getTitle());
+            item.put("content", chunk.getContent());
+            item.put("category", chunk.getCategory());
+            item.put("source", chunk.getSource());
+            item.put("outlinePath", chunk.getOutlinePath());
             return item;
         }).toList());
     }

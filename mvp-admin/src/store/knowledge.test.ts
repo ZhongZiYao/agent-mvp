@@ -11,7 +11,7 @@ function doc(partial: Partial<KnowledgeDocumentVO> = {}): KnowledgeDocumentVO {
     mimeType: 'text/markdown',
     fileSize: 1024,
     status: 'PENDING',
-    ruleCount: 0,
+    blockCount: 0,
     chunkCount: 0,
     lastError: null,
     createdBy: 'admin',
@@ -50,13 +50,13 @@ describe('知识文档合并', () => {
     // 新文档插在最前面（后端按创建时间倒序）⇒ 这里是 [doc-2, doc-1]
     expect(store.documents.map((item) => item.docId)).toEqual(['doc-2', 'doc-1'])
 
-    store.mergeDocument(doc({ docId: 'doc-1', status: 'READY', ruleCount: 4, chunkCount: 9 }))
+    store.mergeDocument(doc({ docId: 'doc-1', status: 'READY', blockCount: 4, chunkCount: 9 }))
 
     expect(store.documents).toHaveLength(2)
     // ★ 位置没变（还在第 2 位），只是内容被换掉了
     expect(store.documents.map((item) => item.docId)).toEqual(['doc-2', 'doc-1'])
     expect(store.documents[1].status).toBe('READY')
-    expect(store.documents[1].ruleCount).toBe(4)
+    expect(store.documents[1].blockCount).toBe(4)
     expect(store.documents[1].chunkCount).toBe(9)
   })
 
@@ -72,12 +72,12 @@ describe('知识文档合并', () => {
 
   it('统计条按列表聚合（文档数 / 规则数 / 分块数 / 待处理 / 失败）', () => {
     const store = useKnowledgeStore()
-    store.mergeDocument(doc({ docId: 'doc-1', status: 'READY', ruleCount: 3, chunkCount: 7 }))
-    store.mergeDocument(doc({ docId: 'doc-2', status: 'PENDING', ruleCount: 0, chunkCount: 0 }))
-    store.mergeDocument(doc({ docId: 'doc-3', status: 'FAILED', ruleCount: 1, chunkCount: 2 }))
+    store.mergeDocument(doc({ docId: 'doc-1', status: 'READY', blockCount: 3, chunkCount: 7 }))
+    store.mergeDocument(doc({ docId: 'doc-2', status: 'PENDING', blockCount: 0, chunkCount: 0 }))
+    store.mergeDocument(doc({ docId: 'doc-3', status: 'FAILED', blockCount: 1, chunkCount: 2 }))
 
     expect(store.stats.total).toBe(3)
-    expect(store.stats.rules).toBe(4)
+    expect(store.stats.blocks).toBe(4)
     expect(store.stats.chunks).toBe(9)
     expect(store.stats.pending).toBe(1)
     expect(store.stats.failed).toBe(1)
