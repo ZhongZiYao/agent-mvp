@@ -18,8 +18,10 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * @param topK            召回条数（默认）
  * @param scoreThreshold  相似度阈值（低于它的召回视为「没命中」）
  * @param scoreMargin     相对阈值（只保留与首名相差在它以内的分块）
- * @param chunkSize       切块长度（字符）
- * @param chunkOverlap    相邻分块的重叠长度（字符）
+ * @param chunkSize       ★ 站 30 起【已废弃】：切块参数迁到 {@code ChunkerProperties}
+ *                        （{@code mvp.rag.chunk.*}）—— 切块由文档结构决定，这两项不再生效；
+ *                        保留字段只为不破坏既有构造点
+ * @param chunkOverlap    ★ 同上（已废弃）
  * @param hybridEnabled   是否启用混合检索（关掉则只有向量路）
  * @param keywordChannel  关键词路实现（bigram / off）
  * @param rrfK            RRF 平滑常数（★ 站 22 实测扫描定，不拍脑袋）
