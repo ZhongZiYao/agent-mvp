@@ -1,6 +1,6 @@
 {
-  "version": 2,
-  "note": "★ 站 25：RAG 评测集（黄金集 v2）。站 21 的 40 条 + 站 25 的 56 条 = 96 条（其中 holdout 34 条）。\n★ 站 25 起【新用例的 holdout 标记是在跑任何评测之前就定好的】——站 23 的精排提示词是对着评测集调的，那个 36/36 偏乐观；\n  这一版把「没被调过的那一半」扩大到了 34 条，扫描阈值时只看另一半。\n每条问句 → 应命中的 doc_id。expected 为空数组表示「库里没有这条 ⇒ 系统应当说未检索到，而不是硬凑一条」。\n刻意包含大量近邻干扰项（多个规则共用 7 天 / 15 天 / 24 小时 / 48 小时 / 2~3 个工作日 / 30 天 这类时间窗，且分布在不同分类），否则测不出检索到底行不行。",
+  "version": 3,
+  "note": "★ 站 25/26：RAG 评测集（黄金集 v3）。站 21 的 40 条 + 站 25 的 56 条 + 站 26 的 6 条 = 102 条（其中 holdout 40 条）。\n★ 站 26 做了一件必须做但不好看的事：把【站 25 扩语料时引入的「新政策与老政策重叠」】修掉 ——\n  重叠会让同一条问句有两个都成立的答案，指标就变成「在歧义题里挑哪个」，不再是「答对没有」。\n  修法：① 六条新政策改成只讲一件事（去重）；② 六条受影响的用例换问法或跟着规则搬家；\n  ③ 另补 6 条【修完之后才写的】holdout ⇒ 把「没被调过的那一半」重新做出来。\n★ holdout 的意义：它既没参与提示词设计，也没参与阈值/参数选择 ⇒ 它是唯一无偏的数字。\n  expected 为空数组表示「库里没有这条 ⇒ 系统应当说未检索到，而不是硬凑一条」。\n刻意包含大量近邻干扰项（多个规则共用 7 天 / 15 天 / 24 小时 / 48 小时 / 2~3 个工作日 / 30 天 这类时间窗，且分布在不同分类），否则测不出检索到底行不行。",
   "cases": [
     {
       "id": "q01",
@@ -210,9 +210,9 @@
       "id": "q26",
       "query": "一个订单能换几次货",
       "expected": [
-        "kb-exchange-freight"
+        "kb-exchange-limit"
       ],
-      "note": ""
+      "note": "★ 站 26：规则搬进了「换货次数上限」那条政策（原先与运费规则混在一起）⇒ 期望跟着走"
     },
     {
       "id": "q27",
@@ -382,11 +382,11 @@
     {
       "id": "q48",
       "holdout": true,
-      "query": "退款最多能退订单的多少",
+      "query": "部分退款申请次数用完了还能再申请吗",
       "expected": [
         "kb-refund-partial-limit"
       ],
-      "note": "⚠️ 与 q13 近邻：都在问金额上限"
+      "note": "★ 站 26：原问法「最多能退订单的多少」与 kb-return-amount 撞题 ⇒ 改成问次数"
     },
     {
       "id": "q49",
@@ -433,11 +433,11 @@
     {
       "id": "q54",
       "holdout": true,
-      "query": "退完货钱几天到账",
+      "query": "退完货验收通过后多久发起退款",
       "expected": [
         "kb-return-refund-route"
       ],
-      "note": "⚠️ 与 q01 近邻：都在问钱多久到"
+      "note": "★ 站 26：原问法与 kb-refund-arrival 撞题（两个到账时间）⇒ 改成问「发起退款」"
     },
     {
       "id": "q55",
@@ -628,20 +628,20 @@
     },
     {
       "id": "q77",
-      "query": "发票抬头能改吗",
+      "query": "电子发票在哪里下载",
       "expected": [
         "kb-invoice-change"
       ],
-      "note": ""
+      "note": "★ 站 26：政策改成「电子发票下载与查询」后，问法同步"
     },
     {
       "id": "q78",
       "holdout": true,
-      "query": "开票前可以改抬头吗",
+      "query": "发票号在哪里能查",
       "expected": [
         "kb-invoice-change"
       ],
-      "note": ""
+      "note": "★ 站 26：同上（这条是 holdout，问法是新写的）"
     },
     {
       "id": "q79",
@@ -705,11 +705,11 @@
     {
       "id": "q86",
       "holdout": true,
-      "query": "店铺券和满减能一起用吗",
+      "query": "一张优惠券能同时用在两个订单上吗",
       "expected": [
         "kb-coupon-usage-scope"
       ],
-      "note": "⚠️ 与 q33 近邻：优惠券叠加"
+      "note": "★ 站 26：原问法与既有政策 kb-coupon-stack 原文重复 ⇒ 换问法（同一条政策）"
     },
     {
       "id": "q87",
@@ -783,6 +783,60 @@
       "query": "疫苗预约能改时间吗",
       "expected": [],
       "note": "库里没有"
+    },
+    {
+      "id": "q97",
+      "holdout": true,
+      "query": "换货的次数上限是多少",
+      "expected": [
+        "kb-exchange-limit"
+      ],
+      "note": "站 26 新写的 holdout（问法与 q69 不同，避免重复）"
+    },
+    {
+      "id": "q98",
+      "holdout": true,
+      "query": "非质量问题换货的运费谁出",
+      "expected": [
+        "kb-exchange-freight"
+      ],
+      "note": "站 26 新写的 holdout"
+    },
+    {
+      "id": "q99",
+      "holdout": true,
+      "query": "优惠券能用在别的品类上吗",
+      "expected": [
+        "kb-coupon-usage-scope"
+      ],
+      "note": "站 26 新写的 holdout"
+    },
+    {
+      "id": "q100",
+      "holdout": true,
+      "query": "退款审核后一般几个工作日到账",
+      "expected": [
+        "kb-refund-arrival"
+      ],
+      "note": "站 26 新写的 holdout"
+    },
+    {
+      "id": "q101",
+      "holdout": true,
+      "query": "发票抬头开错了怎么重开",
+      "expected": [
+        "kb-invoice-timing"
+      ],
+      "note": "站 26 新写的 holdout"
+    },
+    {
+      "id": "q102",
+      "holdout": true,
+      "query": "退货商品验收后多久能发起退款",
+      "expected": [
+        "kb-return-refund-route"
+      ],
+      "note": "站 26 新写的 holdout"
     }
   ]
 }
