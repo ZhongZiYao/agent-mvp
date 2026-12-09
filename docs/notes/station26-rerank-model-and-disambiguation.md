@@ -290,7 +290,7 @@ mvn -B -o clean test -Djacoco.skip=true
 mvn -B -o dependency:build-classpath -Dmdep.outputFile=target/cp-run.txt -Dmdep.includeScope=runtime
 
 # 语料 v3（一次性；init SQL 给新库，V5 给存量库）
-java -cp "target/classes;$(cat target/cp-run.txt)" target/ApplySql.java \
+java -cp "target/classes;$(cat target/cp-run.txt)" scripts/ApplySql.java \
      postgres/migrations/V5__knowledge_corpus_expansion_v2.sql
 
 # 评测（需要本机 PG + Ollama 的 bge-m3 与 qwen3:8b）
