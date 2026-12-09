@@ -209,6 +209,32 @@ services:
       retries: 5
       start_period: 40s
 
+  # ── ★ 站 30：自建 MinerU（版面解析 / Tasks API）──────────────────────
+  #   镜像由 deploy/mineru/Dockerfile 构建（479 MB，CPU 可跑）：
+  #     docker build -t mvp-mineru:4 -f deploy/mineru/Dockerfile deploy/mineru
+  #   模型在 mvp-mineru-home 卷里（首次起服务时按需下载，或先手动下好）：
+  #     docker compose run --rm mineru mineru-kit models download --tier basic
+  #   ★ 没有 GPU 时自动走 CPU；standard/advanced（vlm）需要 8GB+ 显存，本站默认 basic。
+  mineru:
+    image: mvp-mineru:4
+    container_name: mvp-mineru
+    # ★ 不用 build: —— 镜像要在仓库根单独构建（Dockerfile 里有 BuildKit 缓存挂载）
+    command: ["mineru-kit", "api-server", "--host", "0.0.0.0", "--port", "8000", "--tier", "basic"]
+    environment:
+      # ★ ModelScope 源在国内快得多（实测 22~25 MB/s）
+      MINERU_MODEL_SOURCE: ${MINERU_MODEL_SOURCE:-modelscope}
+      # ★ 关掉 Doclib 遥测（默认开）—— 我们不想有任何外发
+      MINERU_TELEMETRY_DISABLED: "1"
+    ports:
+      - "8000:8000"
+    volumes:
+      - mineru-home:/root/.mineru
+    # ★ restart: unless-stopped —— 机器重启后它自己起来，
+    #   否则应用的 PDF 上传会直接连不上（实测踩过：容器没了 ⇒ 连接错误而不是降级）
+    restart: unless-stopped
+    networks:
+      - mvp-net
+
 networks:
   mvp-net:
     driver: bridge
@@ -217,3 +243,5 @@ volumes:
   postgres-data:
   redis-data:
   minio-data:
+  # ★ 站 30：MinerU 的模型与配置（~/.mineru）—— 不挂卷的话每次重建容器都要重下 1~2 GB 模型
+  mineru-home:
