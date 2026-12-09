@@ -10,7 +10,7 @@ import {
 import { UploadFilled } from '@element-plus/icons-vue'
 import { useKnowledgeStore } from '@/store/knowledge'
 import * as knowledgeApi from '@/api/knowledge'
-import type { KnowledgeDocumentVO, KnowledgeRule, KnowledgeStatus } from '@/types/api'
+import type { KnowledgeDocumentVO, KnowledgeChunk, KnowledgeStatus } from '@/types/api'
 
 /**
  * 知识库页 —— <b>上传 / 列表 / 详情 / 重切 / 预览 / 移除</b>。
@@ -183,17 +183,17 @@ function toDoc(row: unknown): KnowledgeDocumentVO {
 async function openDetail(doc: KnowledgeDocumentVO): Promise<void> {
   drawerVisible.value = true
   detail.value = doc
-  rules.value = []
-  rulesLoading.value = true
+  chunks.value = []
+  chunksLoading.value = true
   try {
     const fresh = await knowledgeApi.getDocument(doc.docId)
     detail.value = fresh
     store.mergeDocument(fresh)
-    rules.value = await knowledgeApi.listRules(doc.docId)
+    chunks.value = await knowledgeApi.listChunks(doc.docId)
   } catch (e) {
     ElMessage.error(e instanceof Error ? e.message : '加载文档详情失败')
   } finally {
-    rulesLoading.value = false
+    chunksLoading.value = false
   }
 }
 
@@ -217,7 +217,7 @@ async function reindex(doc: KnowledgeDocumentVO): Promise<void> {
 async function remove(doc: KnowledgeDocumentVO): Promise<void> {
   try {
     await ElMessageBox.confirm(
-      `确定移除《${doc.docName}》吗？该文档抽出的规则与向量索引会一并删除，且不可恢复。`,
+      `确定移除《${doc.docName}》吗？该文档切出的块与向量索引会一并删除，且不可恢复。`,
       '移除文档',
       {
         type: 'warning',
@@ -261,8 +261,8 @@ async function preview(doc: KnowledgeDocumentVO): Promise<void> {
 
 const drawerVisible = ref(false)
 const detail = ref<KnowledgeDocumentVO | null>(null)
-const rules = ref<KnowledgeRule[]>([])
-const rulesLoading = ref(false)
+const chunks = ref<KnowledgeChunk[]>([])
+const chunksLoading = ref(false)
 /** 重新切块的模式：异步（发 MQ）/ 同步（当前线程当场做）。 */
 const reindexMode = ref<'async' | 'sync'>('async')
 
@@ -345,8 +345,8 @@ onUnmounted(() => {
         <span class="stat-value">{{ store.stats.total }}</span>
       </div>
       <div class="stat">
-        <span class="stat-label">规则数</span>
-        <span class="stat-value">{{ store.stats.rules }}</span>
+        <span class="stat-label">块数</span>
+        <span class="stat-value">{{ store.stats.blocks }}</span>
       </div>
       <div class="stat">
         <span class="stat-label">分块数</span>
@@ -433,7 +433,7 @@ onUnmounted(() => {
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column prop="ruleCount" label="规则数" width="80" align="right" />
+        <el-table-column prop="blockCount" label="块数" width="80" align="right" />
         <el-table-column prop="chunkCount" label="分块数" width="80" align="right" />
         <el-table-column prop="createdBy" label="上传人" width="120" show-overflow-tooltip />
         <el-table-column label="上传时间" width="140">
@@ -462,7 +462,7 @@ onUnmounted(() => {
               {{ statusLabel(detail.status) }}
             </el-tag>
           </el-descriptions-item>
-          <el-descriptions-item label="规则数">{{ detail.ruleCount ?? 0 }}</el-descriptions-item>
+          <el-descriptions-item label="块数">{{ detail.blockCount ?? 0 }}</el-descriptions-item>
           <el-descriptions-item label="分块数">{{ detail.chunkCount ?? 0 }}</el-descriptions-item>
           <el-descriptions-item label="上传人">{{ detail.createdBy || '—' }}</el-descriptions-item>
           <el-descriptions-item label="上传时间">{{ formatTime(detail.createTime) }}</el-descriptions-item>
@@ -479,21 +479,21 @@ onUnmounted(() => {
           :description="detail.lastError"
         />
 
-        <h3 class="section-title">规则（{{ rules.length }} 条）</h3>
-        <div v-loading="rulesLoading" class="rules">
-          <p v-if="!rulesLoading && rules.length === 0" class="empty-hint">
-            这个文档还没有抽出规则（可能仍在切块中）。
+        <h3 class="section-title">块（{{ chunks.length }} 块）</h3>
+        <div v-loading="chunksLoading" class="rules">
+          <p v-if="!chunksLoading && chunks.length === 0" class="empty-hint">
+            这个文档还没有切出块（可能仍在处理中）。
           </p>
           <el-collapse v-else>
             <el-collapse-item
-              v-for="(rule, index) in rules"
+              v-for="(chunk, index) in chunks"
               :key="index"
-              :title="rule.title || `规则 ${index + 1}`"
+              :title="chunk.title || `块 ${index + 1}`"
             >
               <p class="rule-meta">
-                分类：{{ rule.category || '—' }} ｜ 来源：{{ rule.source || '—' }}
+                章节：{{ chunk.outlinePath || '—' }} ｜ 分类：{{ chunk.category || '—' }} ｜ 来源：{{ chunk.source || '—' }}
               </p>
-              <pre class="rule-content">{{ rule.content }}</pre>
+              <pre class="rule-content">{{ chunk.content }}</pre>
             </el-collapse-item>
           </el-collapse>
         </div>

@@ -5,69 +5,91 @@ import com.example.mvp.dao.entity.KnowledgeDocumentDO;
 import com.example.mvp.dao.entity.KnowledgePO;
 import com.example.mvp.dao.mapper.KnowledgeDocumentMapper;
 import com.example.mvp.dao.mapper.KnowledgeMapper;
-import com.example.mvp.knowledge.extract.RuleExtractor;
-import com.example.mvp.knowledge.parser.DocumentParser;
+import com.example.mvp.knowledge.chunk.ChunkerProperties;
+import com.example.mvp.knowledge.chunk.ChunkingService;
+import com.example.mvp.knowledge.chunk.model.Chunk;
+import com.example.mvp.knowledge.parser.ParsedDocument;
+import com.example.mvp.knowledge.parser.StructuredDocumentParser;
+import com.example.mvp.knowledge.parser.registry.ParseProfile;
+import com.example.mvp.knowledge.parser.registry.ParserRegistry;
 import com.example.mvp.knowledge.storage.FileStorage;
 import com.example.mvp.service.rag.KnowledgeIngestService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
-import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
 
 /**
- * ★ 站 28：<b>把一份上传的文档变成可检索的知识</b>（解析 → 抽规则 → 写库 → 增量索引）。
+ * ★ 站 30：<b>把一份上传的文档变成可检索的知识</b>
+ * （解析 → 结构化 Block → 按结构切块 → 写块表 + 向量表）。
  *
- * <h3>为什么规则行要落进 {@code cs_knowledge}（而不是只进向量表）</h3>
- * <p>关键词路读的就是 {@code cs_knowledge} ⇒ 文档不落成规则行，
+ * <h3>★ 与站 28 的差别（一句话）</h3>
+ * <pre>
+ *   站 28：文档 → 纯文本 → 【按空行猜"哪句是规则"】→ 每条规则再切一刀 → 写规则行 + 向量表
+ *   站 30：文档 → 【结构化 Block】→ 按类型切（切点落在结构边界）→ 按标题分节打包 → 写块行 + 向量表
+ * </pre>
+ * <p>★ 「规则」这个概念没了：知识表里存的是<b>块</b>，
+ * 块的语义由<b>文档结构</b>决定（标题/段落/列表/表格），不由空行决定。</p>
+ *
+ * <h3>为什么块行要落 {@code cs_knowledge}（而不是只进向量表）</h3>
+ * <p>关键词路（应用侧 IDF 加权 2-gram）读的就是这张表 ⇒ 文档不落成块行，
  * 就<b>只有向量路能查到它</b>（检索能力少一半），而且答复里也说不出「来源」。</p>
- *
- * <h3>顺序：先删旧规则，再写新规则，最后增量建索引</h3>
- * <p>★ 规则行的替换写在 {@link KnowledgeRuleWriter} 里（单独一个 Bean）——
- * 同类内部调用不走 Spring 代理 ⇒ {@code @Transactional} 会静默失效。</p>
  */
 @Service
 public class KnowledgeIndexService {
 
     private static final Logger log = LoggerFactory.getLogger(KnowledgeIndexService.class);
 
+    /** 章节路径的显示分隔符。 */
+    private static final String OUTLINE_SEPARATOR = " / ";
+
     private final KnowledgeDocumentMapper documentMapper;
     private final KnowledgeMapper knowledgeMapper;
     private final FileStorage storage;
-    private final DocumentParser parser;
+    private final ParserRegistry parserRegistry;
+    private final ChunkingService chunkingService;
+    private final ChunkerProperties chunkerProperties;
     private final KnowledgeIngestService ingestService;
-    private final KnowledgeRuleWriter ruleWriter;
+    private final KnowledgeChunkWriter chunkWriter;
 
     public KnowledgeIndexService(KnowledgeDocumentMapper documentMapper,
-                                KnowledgeMapper knowledgeMapper,
-                                FileStorage storage,
-                                DocumentParser parser,
-                                KnowledgeIngestService ingestService,
-                                KnowledgeRuleWriter ruleWriter) {
+                                 KnowledgeMapper knowledgeMapper,
+                                 FileStorage storage,
+                                 ParserRegistry parserRegistry,
+                                 ChunkingService chunkingService,
+                                 ChunkerProperties chunkerProperties,
+                                 KnowledgeIngestService ingestService,
+                                 KnowledgeChunkWriter chunkWriter) {
         this.documentMapper = documentMapper;
         this.knowledgeMapper = knowledgeMapper;
         this.storage = storage;
-        this.parser = parser;
+        this.parserRegistry = parserRegistry;
+        this.chunkingService = chunkingService;
+        this.chunkerProperties = chunkerProperties;
         this.ingestService = ingestService;
-        this.ruleWriter = ruleWriter;
+        this.chunkWriter = chunkWriter;
     }
 
     /**
      * 索引结果。
      *
-     * @param ruleCount  抽出的规则条数
-     * @param chunkCount 写进向量表的分块数
+     * @param blockCount 写进块表的块数
+     * @param chunkCount 写进向量表的分块数（★ 站 30：块本身就是分块 ⇒ 两者相等）
      */
-    public record IndexResult(int ruleCount, int chunkCount) {
+    public record IndexResult(int blockCount, int chunkCount) {
     }
 
     /**
-     * 处理一个文档：取文件 → 解析 → 抽规则 → 写规则 → 增量索引。
+     * 处理一个文档：取文件 → 解析成块 → 按结构切块 → 写块行 + 增量索引。
      *
      * @param docId           文档 id
-     * @param defaultCategory 默认分类（文档里没声明时用）
+     * @param defaultCategory 默认分类（文档级；块级分类不再从正文里猜）
      * @return 处理结果
      */
     public IndexResult index(String docId, String defaultCategory) {
@@ -78,59 +100,102 @@ public class KnowledgeIndexService {
             throw new IllegalArgumentException("文档不存在：" + docId);
         }
 
-        // ① 取文件 → 解析
-        String text;
-        try (InputStream content = storage.get(document.getFileUrl())) {
-            DocumentParser.ParsedDocument parsed = parser.parse(content, document.getMimeType());
-            text = parsed.text();
+        // ① 取文件 → 解析成【结构化块】
+        byte[] bytes;
+        try (var content = storage.get(document.getFileUrl())) {
+            bytes = content.readAllBytes();
         } catch (Exception e) {
-            throw new IllegalStateException("取文件/解析失败：" + e.getMessage(), e);
+            throw new IllegalStateException("取文件失败：" + e.getMessage(), e);
         }
 
-        // ② 抽规则行
-        List<RuleExtractor.Rule> extracted = RuleExtractor.extract(text, defaultCategory);
-        if (extracted.isEmpty()) {
-            throw new IllegalStateException("文档里没抽到任何规则（空文件或格式不符）");
+        StructuredDocumentParser parser = parserRegistry.require(document.getMimeType(),
+                ParseProfile.defaultProfile());
+        ParsedDocument parsed = parser.parseStructured(bytes, document.getMimeType(),
+                Map.of("sourceFile", document.getDocName() == null ? docId : document.getDocName(),
+                        "documentId", docId));
+        if (parsed.blocks().isEmpty()) {
+            throw new IllegalStateException("文档里没解析出任何内容（空文件或格式不符）");
         }
 
-        // ③ 写规则行（先删这个文档的旧规则，再插新的 —— 同一事务）
-        List<KnowledgePO> rules = new ArrayList<>(extracted.size());
-        int index = 0;
-        for (RuleExtractor.Rule rule : extracted) {
+        // ② 按结构切块（★ 切点落在结构边界，不是按字符硬切）
+        List<Chunk> chunks = chunkingService.chunk(parsed.blocks(), chunkerProperties.resolvedBudget());
+        if (chunks.isEmpty()) {
+            throw new IllegalStateException("文档解析出了内容，但没有切出任何块");
+        }
+
+        // ③ 块行（关键词路的语料 + 来源锚点）
+        List<KnowledgePO> blocks = new ArrayList<>(chunks.size());
+        for (Chunk chunk : chunks) {
             KnowledgePO po = new KnowledgePO();
-            po.setDocId(docId + "-r" + index++);
-            po.setTitle(rule.title());
-            po.setContent(rule.content());
-            po.setCategory(rule.category());
+            po.setDocId(docId);
+            po.setChunkIndex(chunk.index());
+            po.setTitle(titleOf(chunk, document));
+            po.setContent(chunk.content());
+            po.setEmbeddingText(chunk.embeddingText());
+            po.setOutlinePath(outlineOf(chunk));
+            po.setContentHash(sha256(chunk.content()));
             po.setSource(document.getDocName());
-            rules.add(po);
+            po.setCategory(defaultCategory);
+            blocks.add(po);
         }
-        ruleWriter.replace(docId, rules);
+        // ★ 单独一个 Bean 写（事务代理才生效：删旧 + 写新必须同一事务）
+        chunkWriter.replace(docId, blocks);
 
         // ④ 增量索引（只碰这个文档的分块）
-        int chunks = ingestService.ingestDoc(docId, rules);
+        int written = ingestService.ingestDoc(docId, blocks);
 
-        log.info("[knowledge] 索引完成：docId={} ⇒ {} 条规则 / {} 个分块", docId, rules.size(), chunks);
-        return new IndexResult(rules.size(), chunks);
+        log.info("[knowledge] 索引完成：docId={} ⇒ {} 个块 / {} 条解析块", docId, blocks.size(), written);
+        return new IndexResult(blocks.size(), written);
     }
 
     /**
-     * ★ 站 28：删掉一个文档的【规则行 + 向量分块】。
+     * ★ 站 30：删掉一个文档的【块行 + 向量分块】。
      *
-     * <p>★ 顺序：先删向量分块、再删规则行 —— 反过来的话，
-     * 规则行没了但分块还在 ⇒ 召回到的是「已经没有出处」的内容。</p>
+     * <p>★ 顺序：先删向量分块、再删块行 —— 反过来的话，
+     * 块行没了但分块还在 ⇒ 召回到的是「已经没有出处」的内容。</p>
      */
     public void deleteDocument(String docId) {
         ingestService.deleteDoc(docId);
-        ruleWriter.delete(docId);
+        chunkWriter.delete(docId);
         log.info("[knowledge] 已清理文档的索引：docId={}", docId);
     }
 
-    /** 这个文档抽出的规则行（管理面核对用）。 */
-    public List<KnowledgePO> rulesOf(String docId) {
+    /** 这个文档切出的块（管理面核对用）。 */
+    public List<KnowledgePO> chunksOf(String docId) {
         return knowledgeMapper.selectList(
                 new LambdaQueryWrapper<KnowledgePO>()
-                        .likeRight(KnowledgePO::getDocId, docId + "-")
-                        .orderByAsc(KnowledgePO::getDocId));
+                        .eq(KnowledgePO::getDocId, docId)
+                        .orderByAsc(KnowledgePO::getChunkIndex));
+    }
+
+    /** 块的标题：优先用章节路径的末级（那一节的名字），没有就用文件名。 */
+    private String titleOf(Chunk chunk, KnowledgeDocumentDO document) {
+        List<String> path = chunk.metadata().outlinePath();
+        if (path != null && !path.isEmpty()) {
+            String last = path.get(path.size() - 1);
+            if (last != null && !last.isBlank()) {
+                return last;
+            }
+        }
+        return document.getDocName() == null ? chunk.index() + "" : document.getDocName();
+    }
+
+    /** 章节路径（人读格式）。 */
+    private String outlineOf(Chunk chunk) {
+        List<String> path = chunk.metadata().outlinePath();
+        if (path == null || path.isEmpty()) {
+            return "";
+        }
+        return String.join(OUTLINE_SEPARATOR, path);
+    }
+
+    /** 内容哈希（幂等/去重用）。 */
+    private static String sha256(String content) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            return HexFormat.of().formatHex(digest.digest(content.getBytes(StandardCharsets.UTF_8)));
+        } catch (Exception e) {
+            return null;
+        }
     }
 }
