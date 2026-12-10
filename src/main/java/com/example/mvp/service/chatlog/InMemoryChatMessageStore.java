@@ -95,6 +95,27 @@ public class InMemoryChatMessageStore implements ChatMessageStore {
     }
 
     @Override
+    public Long findLatestUserMessageId(String userId) {
+        if (userId == null || userId.isBlank()) {
+            return null;
+        }
+        Long latest = null;
+        for (List<ChatMessage> all : bySession.values()) {
+            synchronized (all) {
+                for (ChatMessage m : all) {
+                    if (!userId.equals(m.userId()) || !ChatMessage.ROLE_USER.equals(m.role())) {
+                        continue;
+                    }
+                    if (m.id() != null && (latest == null || m.id() > latest)) {
+                        latest = m.id();
+                    }
+                }
+            }
+        }
+        return latest;
+    }
+
+    @Override
     public List<ChatMessage> findUserMessagesAfter(String userId, Long afterId, int limit) {
         if (userId == null || userId.isBlank()) {
             return List.of();

@@ -88,6 +88,34 @@ public class MybatisLongTermMemoryRepository implements LongTermMemoryRepository
     }
 
     @Override
+    public int clearAllAndAdvanceCursor(String userId, String nextCursor) {
+        // ★ 同一事务：清空与推进游标之间不能挤进一个抽取批次
+        if (transactionTemplate == null) {
+            return doClearAllAndAdvance(userId, nextCursor);
+        }
+        Integer result = transactionTemplate.execute(status -> doClearAllAndAdvance(userId, nextCursor));
+        return result == null ? 0 : result;
+    }
+
+    private int doClearAllAndAdvance(String userId, String nextCursor) {
+        int removed = memoryMapper.delete(Wrappers.lambdaQuery(LongTermMemoryDO.class)
+                .eq(LongTermMemoryDO::getUserId, userId));
+        if (nextCursor != null) {
+            // 游标行【保留】：删掉会让下次学习从头重来 ⇒ 历史被重学一遍
+            cursorMapper.advance(userId, currentCursor(userId), nextCursor);
+        }
+        return removed;
+    }
+
+    /** 当前游标值（拿不到就当 null ⇒ advance 会失败 ⇒ 内存实现里也一样：拿不到就不推进）。 */
+    private String currentCursor(String userId) {
+        var row = cursorMapper.selectOne(Wrappers.lambdaQuery(
+                com.example.mvp.dao.entity.LongTermMemoryCursorDO.class)
+                .eq(com.example.mvp.dao.entity.LongTermMemoryCursorDO::getUserId, userId));
+        return row == null ? null : row.getLastMessageId();
+    }
+
+    @Override
     public int deleteExpiredBefore(String userId, java.time.LocalDateTime before) {
         return memoryMapper.delete(Wrappers.lambdaQuery(LongTermMemoryDO.class)
                 .eq(LongTermMemoryDO::getUserId, userId)

@@ -77,6 +77,20 @@ public class InMemoryLongTermMemoryRepository implements LongTermMemoryRepositor
     }
 
     @Override
+    public int clearAllAndAdvanceCursor(String userId, String nextCursor) {
+        // ★ 同一临界区：清空与推进游标之间不能挤进一个抽取批次
+        synchronized (this) {
+            int removed = clearAll(userId);
+            if (nextCursor != null) {
+                // 游标行【保留】（删掉会让下次学习从头重来 ⇒ 历史被重学一遍）
+                cursorRows.put(userId, Boolean.TRUE);
+                cursors.put(userId, nextCursor);
+            }
+            return removed;
+        }
+    }
+
+    @Override
     public int deleteExpiredBefore(String userId, java.time.LocalDateTime before) {
         List<LongTermMemoryItem> items = byUser.get(userId);
         if (items == null || before == null) {

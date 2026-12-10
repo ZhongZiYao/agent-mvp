@@ -114,6 +114,19 @@ public class MybatisChatMessageStore implements ChatMessageStore {
     }
 
     @Override
+    public Long findLatestUserMessageId(String userId) {
+        if (userId == null || userId.isBlank()) {
+            return null;
+        }
+        ChatMessageDO row = mapper.selectOne(new LambdaQueryWrapper<ChatMessageDO>()
+                .eq(ChatMessageDO::getUserId, userId)
+                .eq(ChatMessageDO::getRole, ChatMessage.ROLE_USER)
+                .orderByDesc(ChatMessageDO::getId)
+                .last("LIMIT 1"));
+        return row == null ? null : row.getId();
+    }
+
+    @Override
     public List<ChatMessage> findUserMessagesAfter(String userId, Long afterId, int limit) {
         if (userId == null || userId.isBlank()) {
             return List.of();
