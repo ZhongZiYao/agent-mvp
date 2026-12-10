@@ -20,6 +20,7 @@ public record LongTermMemoryDecision(
         Action action,
         String targetId,
         String content,
+        LongTermMemoryItem.Category category,
         String sourceMessageId,
         LocalDateTime expressedAt) {
 

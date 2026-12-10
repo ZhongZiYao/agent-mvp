@@ -164,8 +164,11 @@ class UserMemoryMiddlewareTest {
         LongTermMemoryItem.Snapshot recalled =
                 middleware.recallFrom(repository.listActiveItems("u1"), "我要开发票，抬头用什么？");
 
-        assertEquals(1, recalled.items().size(), "只该召回发票那条，实际: " + recalled.contents());
-        assertTrue(recalled.contents().get(0).contains("电子发票"));
+        // ★ 结果是【发票那条（相关性召回）+ 收货地址那条（身份类无条件注入）】
+        //   「以后我的收货地址…」命中身份标记词「我的收货地址」⇒ 规则判成 IDENTITY。
+        assertEquals(2, recalled.items().size(), "实际: " + recalled.contents());
+        assertTrue(recalled.contents().get(0).contains("电子发票"), "召回类在前");
+        assertTrue(recalled.contents().get(1).contains("收货地址"), "身份类在后");
     }
 
     @Test
@@ -210,6 +213,23 @@ class UserMemoryMiddlewareTest {
         assertEquals("我要开发票",
                 UserMemoryMiddleware.currentQuestion(new ReasoningInput(
                         List.of(system("你是客服"), question, toolMsg), List.of(), null)));
+    }
+
+    @Test
+    @DisplayName("★★ 身份类记忆无条件注入（模型那一轮始终知道用户是谁）")
+    void identityMemoryIsAlwaysInjected() {
+        InMemoryLongTermMemoryRepository repository = new InMemoryLongTermMemoryRepository();
+        repository.put("u1", "我叫张三。");
+        repository.put("u1", "我不喜欢电话催收，只接受短信通知。");
+        // ★ 「我叫…」命中身份标记词 ⇒ 规则把它判成 IDENTITY ⇒ 无条件注入
+        UserMemoryMiddleware middleware = middleware(repository, props(true, 1500));
+
+        // ★ 一个跟身份无关的问题 ⇒ 偏好那条召不回来，但身份那条必须在
+        LongTermMemoryItem.Snapshot recalled =
+                middleware.recallFrom(repository.listActiveItems("u1"), "今天天气怎么样？");
+
+        assertEquals(1, recalled.items().size(), "只该注入身份那条，实际: " + recalled.contents());
+        assertTrue(recalled.contents().get(0).contains("张三"));
     }
 
     @Test

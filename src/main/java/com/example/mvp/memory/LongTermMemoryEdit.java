@@ -31,13 +31,13 @@ public record LongTermMemoryEdit(
         List<String> changes) {
 
     /** 改写一条已有记忆。 */
-    public record Update(String id, String content, String sourceMessageId,
-                         java.time.LocalDateTime expressedAt) {
+    public record Update(String id, String content, LongTermMemoryItem.Category category,
+                         String sourceMessageId, java.time.LocalDateTime expressedAt) {
     }
 
     /** 新增一条记忆。 */
-    public record Addition(String content, String sourceMessageId,
-                           java.time.LocalDateTime expressedAt) {
+    public record Addition(String content, LongTermMemoryItem.Category category,
+                           String sourceMessageId, java.time.LocalDateTime expressedAt) {
     }
 
     /**
@@ -91,7 +91,7 @@ public record LongTermMemoryEdit(
         for (LongTermMemoryDecision decision : decisions) {
             switch (decision.action()) {
                 case ADD -> additions.add(new Addition(decision.content(),
-                        decision.sourceMessageId(), decision.expressedAt()));
+                        decision.category(), decision.sourceMessageId(), decision.expressedAt()));
                 case UPDATE -> {
                     LongTermMemoryItem old = requireTarget(untouched, targeted, decision.targetId());
                     String content = decision.content();
@@ -100,7 +100,8 @@ public record LongTermMemoryEdit(
                         continue;
                     }
                     untouched.remove(old.id());
-                    updates.add(new Update(old.id(), content, decision.sourceMessageId(), decision.expressedAt()));
+                    updates.add(new Update(old.id(), content, decision.category(),
+                            decision.sourceMessageId(), decision.expressedAt()));
                     changes.add("修改：" + old.content() + " → " + content);
                 }
                 case DELETE -> {
@@ -117,7 +118,7 @@ public record LongTermMemoryEdit(
         //   被删掉或改走的旧条目不算。
         List<LongTermMemoryItem> kept = new ArrayList<>(untouched.values());
         for (Update update : updates) {
-            kept.add(new LongTermMemoryItem(update.id(), update.content(),
+            kept.add(new LongTermMemoryItem(update.id(), update.content(), update.category(),
                     LongTermMemoryItem.SOURCE_BACKGROUND, update.sourceMessageId(), update.expressedAt()));
         }
         List<Addition> newAdditions = new ArrayList<>();
@@ -127,7 +128,7 @@ public record LongTermMemoryEdit(
                 continue;
             }
             newAdditions.add(addition);
-            kept.add(new LongTermMemoryItem(null, addition.content(),
+            kept.add(new LongTermMemoryItem(null, addition.content(), addition.category(),
                     LongTermMemoryItem.SOURCE_BACKGROUND, addition.sourceMessageId(), addition.expressedAt()));
             changes.add("新增：" + addition.content());
         }

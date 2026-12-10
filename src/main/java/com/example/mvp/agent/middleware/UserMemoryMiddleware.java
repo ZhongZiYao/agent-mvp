@@ -130,9 +130,11 @@ public class UserMemoryMiddleware implements MiddlewareBase {
             LongTermMemoryItem.Snapshot snapshot = CurrentUserContext.callWith(userId, () -> {
                 List<LongTermMemoryItem> active = repository.listActiveItems(userId);
                 LongTermMemoryItem.Snapshot recalled = recallFrom(active, question);
-                log.info("[memory] 记忆召回：有效 {} 条，问题「{}」⇒ 命中并注入 {} 条：{}",
-                        active.size(), abbreviate(question), recalled.items().size(),
-                        recalled.contents());
+                long identityCount = recalled.items().stream()
+                        .filter(i -> i.category() == LongTermMemoryItem.Category.IDENTITY).count();
+                log.info("[memory] 记忆召回：有效 {} 条（身份 {} 条），问题「{}」⇒ 注入 {} 条：{}",
+                        active.size(), identityCount, abbreviate(question),
+                        recalled.items().size(), recalled.contents());
                 return recalled;
             });
             if (context != null) {
