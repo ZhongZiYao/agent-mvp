@@ -56,6 +56,16 @@ public interface ChatMessageStore {
     boolean existsUserMessage(String sessionId, String userId);
 
     /**
+     * ★ 站 32 阶段六：<b>某个用户最新一条用户消息的 id</b> —— 「当前水位」。
+     *
+     * <p>用途：<b>清空全部记忆</b>时要把游标推进到这里，
+     * 让「正在飞行的后台抽取」提交时 CAS 失败 ⇒ 它那批不会把记忆写回来。</p>
+     *
+     * @return 最新一条用户消息的自增 id；没有消息时返回 null
+     */
+    Long findLatestUserMessageId(String userId);
+
+    /**
      * ★ 站 32 阶段二：<b>某个用户游标之后的发言</b> —— 长期记忆后台学习的素材。
      *
      * <p>只取 {@code USER} 角色：长期记忆记的是「用户说过的事实」，

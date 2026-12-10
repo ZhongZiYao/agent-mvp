@@ -10,6 +10,7 @@ import com.example.mvp.memory.LongTermMemoryItem;
 import com.example.mvp.memory.LongTermMemoryRepository;
 import com.example.mvp.security.AuthInterceptor;
 import com.example.mvp.security.CurrentUserContext;
+import com.example.mvp.service.chatlog.ChatMessageStore;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -45,10 +46,15 @@ public class MemoryController {
 
     private final LongTermMemoryRepository repository;
     private final LongTermMemoryProperties properties;
+    /** ★ 站 32 阶段六：取「当前水位」用（清空时推进游标 ⇒ 让在飞行的抽取批次作废）。 */
+    private final ChatMessageStore messageStore;
 
-    public MemoryController(LongTermMemoryRepository repository, LongTermMemoryProperties properties) {
+    public MemoryController(LongTermMemoryRepository repository,
+                             LongTermMemoryProperties properties,
+                             ChatMessageStore messageStore) {
         this.repository = repository;
         this.properties = properties;
+        this.messageStore = messageStore;
     }
 
     /**
@@ -109,8 +115,13 @@ public class MemoryController {
         if (!properties.resolvedEnabled()) {
             throw new ClientException(ErrorCode.MEMORY_DISABLED, "长期记忆未启用");
         }
-        int removed = CurrentUserContext.callWith(userId, () -> repository.clearAll(userId));
-        log.info("[memory] 用户清空了全部长期记忆，userId={}，清掉 {} 条", userId, removed);
+        // ★ 站 32 阶段六：清空【并推进游标】——
+        //   不推进的话，正在飞行的后台抽取提交时 CAS 照样通过 ⇒ 记忆被写回来。
+        Long latest = messageStore.findLatestUserMessageId(userId);
+        int removed = CurrentUserContext.callWith(userId, () -> repository.clearAllAndAdvanceCursor(
+                userId, latest == null ? null : String.valueOf(latest)));
+        log.info("[memory] 用户清空了全部长期记忆，userId={}，清掉 {} 条，游标推进到 {}",
+                userId, removed, latest);
         return Result.success(removed);
     }
 
