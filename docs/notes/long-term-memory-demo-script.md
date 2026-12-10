@@ -7,6 +7,9 @@
 > ```bash
 > python scripts/demo_long_term_memory.py --restart
 > ```
+>
+> ⚠️ 长期记忆功能**默认已开启**（`mvp.long-term-memory.enabled=true`）⇒
+> 脚本可以直接跑；`--restart` 只是为了把应用重启到最新代码 + 预热模型。
 
 ---
 
@@ -174,7 +177,7 @@
 | 现象 | 原因 | 处理 |
 |---|---|---|
 | 脚本提示「连不上 8093」 | 应用没起 | `python scripts/restart_app.py --wait 200` |
-| 脚本提示「长期记忆开关是关的」 | 默认关闭 | `python scripts/demo_long_term_memory.py --restart` |
+| 脚本提示「长期记忆开关是关的」 | 环境变量被显式关掉了 | `python scripts/demo_long_term_memory.py --restart` |
 | ① 迟迟没有记忆（超时 180s） | 抽取门槛是 **3 条**发言，且裁决要调一次模型 | 确认说满 4 句；看应用日志里 `[memory] 长期记忆后台学习已提交` |
 | ② 模型答不出抬头 | 召回没命中 | 看日志「记忆召回」那行：注入 0 条 ⇒ 调 `recall-top-k` / `recall-min-grams` |
 | ③ 关了开关还答得出 | 开关没生效 | 确认调的是 `PUT /api/memories/consent`，且**换了一个会话**问 |
@@ -198,7 +201,7 @@
 
 | 关键配置 | 默认 | 作用 |
 |---|---|---|
-| `mvp.long-term-memory.enabled` | false | 长期记忆总开关（**演示要打开**） |
+| `mvp.long-term-memory.enabled` | true | 长期记忆总开关 |
 | `mvp.long-term-memory.extract-min-turns` | 3 | 抽取门槛：够几条发言才值得叫一次模型 |
 | `mvp.long-term-memory.recall-top-k` | 3 | 相关性召回最多注入几条 |
 | `mvp.long-term-memory.recall-min-grams` | 2 | 命中几个 gram 才算相关（**1 会误召回**） |

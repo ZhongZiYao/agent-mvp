@@ -199,8 +199,10 @@ mvp:
     compaction-max-message-chars: ${MVP_MEMORY_COMPACTION_MAX_MESSAGE_CHARS:2000}
 
   # ── 站 32 阶段二：长期记忆（写侧）──────────────────────────
-  # ⚠️ 默认【关闭】：抽取要调一次模型做裁决（花钱 + 十几秒延迟）。
-  #    打开方式：MVP_LONG_TERM_MEMORY_ENABLED=true
+  # 默认【开启】：这个 demo 要的就是「用户说过的话能被记住」这件事看得见。
+  #    ⚠️ 抽取要调一次模型做裁决（花钱 + 十几秒延迟）⇒ 但它在【后台异步】跑，不挡用户；
+  #    而且有门槛（默认 3 条发言才够叫一次模型）⇒ 一两句话不会触发调用。
+  #    要关掉：MVP_LONG_TERM_MEMORY_ENABLED=false
   long-term-memory:
     enabled: ${MVP_LONG_TERM_MEMORY_ENABLED:true}
     # 抽取门槛：该用户待整理的发言够这么多条才值得叫一次模型
