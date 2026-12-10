@@ -79,12 +79,14 @@ public class SeedCorpus {
         String corpusDir = args[0];
         String profile = "full";
         String budgetMode = "chunked";
+        int maxChars = 1024;
         boolean purgeUploads = false;
         boolean dryRun = false;
         for (int i = 1; i < args.length; i++) {
             switch (args[i]) {
                 case "--profile" -> profile = args[++i];
                 case "--budget" -> budgetMode = args[++i];
+                case "--max-chars" -> maxChars = Integer.parseInt(args[++i]);
                 case "--purge-uploads" -> purgeUploads = true;
                 case "--dry-run" -> dryRun = true;
                 default -> {
@@ -118,13 +120,16 @@ public class SeedCorpus {
         ParserRegistry registry = new ParserRegistry(List.of(new MarkdownDocumentParser()));
         StructuredDocumentParser parser = registry.require("text/x-web-markdown", ParseProfile.defaultProfile());
 
+        // ★ 块大小必须与生产同源（application.yml 的 mvp.rag.chunk.max-chars）——
+        //   硬编码 1024 的话，运维把 yml 改成 512，重灌出来的块仍是 1024 ⇒ 语料与配置不一致。
         ChunkBudget budget = "whole".equalsIgnoreCase(budgetMode)
                 ? ChunkBudget.wholeDocument()
-                : new ChunkBudget(1024, 128, 50, 3);
+                : new ChunkBudget(maxChars, ChunkBudget.defaultOverlapFor(maxChars), 50, 3);
 
         System.out.println("语料目录：" + root.toAbsolutePath());
         System.out.println("档位：" + profile + "｜预算：" + budgetMode
-                + "（maxChars=" + budget.maxChars() + " tolerance=" + budget.toleranceChars() + "）"
+                + "（maxChars=" + budget.maxChars() + " overlap=" + budget.overlapChars()
+                + " tolerance=" + budget.toleranceChars() + "）"
                 + "｜解析器：" + parser.parserType());
 
         // ── ② 扫语料文件 ──
@@ -368,6 +373,7 @@ public class SeedCorpus {
         System.out.println("用法：java @target/java-args.txt scripts/SeedCorpus.java <语料目录> [选项]");
         System.out.println("  --profile full|base|plain   档位（默认 full；base=标题+首段；plain=只有首段）");
         System.out.println("  --budget 1024|whole   预算（默认 1024；whole = 整篇不分块）");
+        System.out.println("  --max-chars N         块的目标大小（默认 1024；生产值在 application.yml）");
         System.out.println("  --purge-uploads       删掉语料之外的行（清测试污染）");
         System.out.println("  --dry-run             只统计不写库");
     }
