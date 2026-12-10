@@ -17,13 +17,15 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class LongTermMemoryEditTest {
 
     private static LongTermMemoryItem item(String id, String content) {
-        return new LongTermMemoryItem(id, content, LongTermMemoryItem.SOURCE_BACKGROUND, "m1",
+        return new LongTermMemoryItem(id, content, LongTermMemoryItem.classify(content),
+                LongTermMemoryItem.SOURCE_BACKGROUND, "m1",
                 LocalDateTime.of(2026, 12, 10, 10, 0));
     }
 
     private static LongTermMemoryDecision decision(LongTermMemoryDecision.Action action,
                                                    String targetId, String content) {
-        return new LongTermMemoryDecision(action, targetId, content, "m2",
+        return new LongTermMemoryDecision(action, targetId, content,
+                LongTermMemoryItem.classify(content), "m2",
                 LocalDateTime.of(2026, 12, 10, 11, 0));
     }
 

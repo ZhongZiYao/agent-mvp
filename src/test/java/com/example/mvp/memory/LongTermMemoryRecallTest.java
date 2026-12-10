@@ -25,8 +25,19 @@ class LongTermMemoryRecallTest {
 
     private final LongTermMemoryRecall recall = new LongTermMemoryRecall();
 
+    /**
+     * ★ 测试里【显式指定分类】，不靠规则推断 ——
+     *   否则「以后我的收货地址…」会被规则判成 IDENTITY，
+     *   召回类的断言就全被身份类的无条件注入污染了。
+     */
     private static LongTermMemoryItem item(String id, String content) {
-        return new LongTermMemoryItem(id, content, LongTermMemoryItem.SOURCE_BACKGROUND, "m1", null);
+        return item(id, content, LongTermMemoryItem.Category.PREFERENCE);
+    }
+
+    private static LongTermMemoryItem item(String id, String content,
+                                            LongTermMemoryItem.Category category) {
+        return new LongTermMemoryItem(id, content, category,
+                LongTermMemoryItem.SOURCE_BACKGROUND, "m1", null);
     }
 
     /** 一组真实场景里的记忆（阶段二真机抽出来的那几条 + 两条干扰项）。 */
@@ -110,12 +121,51 @@ class LongTermMemoryRecallTest {
     }
 
     @Test
+    @DisplayName("★ 身份类不受相关性门槛约束（它是被无条件塞进来的，不是召回来的）")
+    void identityIsNotRecalledButInjected() {
+        List<LongTermMemoryItem> items = new ArrayList<>();
+        items.add(item("1", "我发票抬头是杭州某某科技有限公司。", LongTermMemoryItem.Category.IDENTITY));
+
+        // 问句与它毫无关系 ⇒ 相关性召回 0 条，但身份类照样在
+        List<LongTermMemoryItem> recalled = recall(items, "今天天气怎么样？");
+
+        assertEquals(1, recalled.size());
+        assertTrue(recalled.get(0).content().contains("发票抬头"));
+    }
+
+    @Test
     @DisplayName("★ Top-K 截断：命中多条时只注入最相关的 K 条")
     void truncatesToTopK() {
         List<LongTermMemoryItem> recalled =
                 recall.recall(memories(), "退货要不要联系顺丰？运费谁出？", 1, MIN_GRAMS, RARE_RATIO);
 
         assertEquals(1, recalled.size(), "Top-K=1 就该只注入 1 条");
+    }
+
+    @Test
+    @DisplayName("★★ 身份类【无条件注入】：与问题毫无关系也照样注入")
+    void identityIsAlwaysInjected() {
+        List<LongTermMemoryItem> items = new ArrayList<>(memories());
+        items.add(item("7", "我叫张三。", LongTermMemoryItem.Category.IDENTITY));
+
+        // ★ 一个跟身份毫无关系的问题 ⇒ 召回类 0 条，但身份类必须在里面
+        List<LongTermMemoryItem> recalled = recall(items, "今天天气怎么样？");
+
+        assertEquals(1, recalled.size(), "只该注入身份那条，实际: " + recalled);
+        assertTrue(recalled.get(0).content().contains("张三"));
+    }
+
+    @Test
+    @DisplayName("★ 身份类放在【最后】（预算不够时先丢召回类、最后才丢身份类）")
+    void identityComesLast() {
+        List<LongTermMemoryItem> items = new ArrayList<>(memories());
+        items.add(item("7", "我叫张三。", LongTermMemoryItem.Category.IDENTITY));
+
+        List<LongTermMemoryItem> recalled = recall(items, "我要开发票，抬头用什么？");
+
+        assertEquals(2, recalled.size(), "发票那条 + 身份那条");
+        assertTrue(recalled.get(0).content().contains("电子发票"), "召回类在前");
+        assertTrue(recalled.get(1).content().contains("张三"), "身份类在后");
     }
 
     @Test

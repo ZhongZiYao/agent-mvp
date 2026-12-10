@@ -142,13 +142,26 @@ public class LongTermMemoryRecall {
         if (topK <= 0) {
             return List.of();
         }
-        List<Hit> hits = rank(active, question);
-        if (hits.isEmpty()) {
-            return List.of();
+        // ★★ 身份类【无条件注入】—— 不用等问句相关性。
+        //   「我叫张三」在问「今天天气」时与问题没有任何共同 gram ⇒ 召不回来
+        //   ⇒ 模型那一轮不知道用户是谁 ⇒ 身份类必须在。
+        //   ⚠️ 顺序：身份类放在【最后】⇒ 注入预算不够时（上层从头部开始丢）
+        //   先丢召回类、最后才丢身份类。
+        List<LongTermMemoryItem> identities = new ArrayList<>();
+        List<LongTermMemoryItem> others = new ArrayList<>();
+        for (LongTermMemoryItem item : active) {
+            if (item.category() == LongTermMemoryItem.Category.IDENTITY) {
+                identities.add(item);
+            } else {
+                others.add(item);
+            }
         }
+        List<Hit> hits = rank(others, question);
+        // ★ 注意：这里【不能】因为 hits 为空就提前返回 ——
+        //   召回类没命中时，身份类仍然要注入（「我叫张三」与任何问句都无关）。
         // ★ 相对门槛：分数太低的不跟着最高分一起进来
         //   （「问寄中通」时顺丰那条只命中「邮政」1 个 gram，分数远低于中通那条 ⇒ 挡掉）
-        double topScore = hits.get(0).score();
+        double topScore = hits.isEmpty() ? 0 : hits.get(0).score();
         double floor = topScore * RELATIVE_FLOOR;
 
         List<LongTermMemoryItem> out = new ArrayList<>();
@@ -164,6 +177,8 @@ public class LongTermMemoryRecall {
                 break;
             }
         }
+        // ★ 身份类无条件跟在其后（放最后 ⇒ 预算不够时先丢召回类）
+        out.addAll(identities);
         return out;
     }
 

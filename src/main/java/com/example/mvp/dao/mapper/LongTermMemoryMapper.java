@@ -28,11 +28,13 @@ public interface LongTermMemoryMapper extends BaseMapper<LongTermMemoryDO> {
     /**
      * 改写一条记忆的正文（<b>不改 create_time</b> ⇒ 它在容量淘汰时仍按原始写入顺序排队）。
      */
-    @Update("UPDATE cs_long_term_memory SET content = #{content}, source_type = #{sourceType}, "
-            + "source_message_id = #{sourceMessageId}, expressed_at = #{expressedAt}, update_time = now() "
+    @Update("UPDATE cs_long_term_memory SET content = #{content}, category = #{category}, "
+            + "source_type = #{sourceType}, source_message_id = #{sourceMessageId}, "
+            + "expressed_at = #{expressedAt}, update_time = now() "
             + "WHERE user_id = #{userId} AND id = #{id} AND invalid_at IS NULL")
     int updateContent(@Param("userId") String userId, @Param("id") Long id,
                        @Param("content") String content,
+                       @Param("category") String category,
                        @Param("sourceType") String sourceType,
                        @Param("sourceMessageId") String sourceMessageId,
                        @Param("expressedAt") java.time.LocalDateTime expressedAt);

@@ -26,6 +26,8 @@ describe('memory api', () => {
       {
         id: '1',
         content: '只接受电子发票',
+        category: 'PREFERENCE',
+        categoryLabel: '偏好',
         sourceType: 'BACKGROUND',
         sourceMessageId: 'm1',
         expressedAt: '2026-12-10T10:00:00',

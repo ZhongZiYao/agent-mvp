@@ -101,7 +101,12 @@ public class LongTermMemoryJudge {
                 .append("- 任何敏感信息：密码、验证码、身份证号、银行卡号。\n\n");
         sb.append("【输出格式】只输出一个 JSON 对象，不要任何解释文字、不要 markdown 围栏：\n")
                 .append("{\"decisions\":[{\"action\":\"ADD\",\"content\":\"一句事实\"}],"
+                        + "\"category\":\"IDENTITY|PREFERENCE|CONSTRAINT\"}],"
                         + "\"explanation\":\"为什么这么判\"}\n\n")
+                .append("每条还要给一个 category（分类），三选一：\n")
+                .append("- IDENTITY：关于【用户是谁】的事实（姓名、工号、收货地址、发票抬头、身份标签）\n")
+                .append("- PREFERENCE：用户的偏好与习惯（喜欢什么、习惯怎么做）\n")
+                .append("- CONSTRAINT：用户明确划的红线（不要做什么、必须怎样）\n")
                 .append("action 只能是 ADD / UPDATE / DELETE：\n")
                 .append("- ADD：新增一条记忆（content 是那句话本身）。\n")
                 .append("- UPDATE：改写一条已有记忆（必须带 targetId = 下面「已有记忆」里的 id，content 是新的话）。\n")
@@ -193,9 +198,17 @@ public class LongTermMemoryJudge {
             if (action != LongTermMemoryDecision.Action.ADD && (targetId == null || targetId.isBlank())) {
                 throw new IllegalStateException("长期记忆裁决的 " + action + " 动作缺少 targetId");
             }
-            parsed.add(new LongTermMemoryDecision(action, targetId,
-                    // ★ 记忆会进上下文 ⇒ 落库前必须脱敏（复用出站脱敏的同一个纯函数）
-                    RedactionMiddleware.mask(content), sourceMessageId, expressedAt));
+            // ★ 分类：模型判 + 规则兜底。
+            //   规则只把结果【提升】为 IDENTITY、不会降级 ——
+            //   「把身份判成偏好」的代价（模型不知道用户是谁）明显大于反向。
+            String masked = RedactionMiddleware.mask(content);
+            LongTermMemoryItem.Category category = LongTermMemoryItem.Category.parse(
+                    node.path("category").asText(null));
+            if (LongTermMemoryItem.classify(masked) == LongTermMemoryItem.Category.IDENTITY) {
+                category = LongTermMemoryItem.Category.IDENTITY;
+            }
+            parsed.add(new LongTermMemoryDecision(action, targetId, masked, category,
+                    sourceMessageId, expressedAt));
         }
         String explanation = root.path("explanation").asText("");
         return new LongTermMemoryDecision.Judgement(parsed, explanation);

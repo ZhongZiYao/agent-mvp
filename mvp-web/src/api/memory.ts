@@ -14,6 +14,10 @@ export interface MemoryItem {
   id: string
   /** 记忆正文。 */
   content: string
+  /** 分类：IDENTITY（身份）/ PREFERENCE（偏好）/ CONSTRAINT（约束）。 */
+  category: string
+  /** 分类中文名。 */
+  categoryLabel: string
   /** 来源类型：BACKGROUND（后台抽取）/ FLUSH（模型主动落盘）。 */
   sourceType: string
   /** 来源消息号（可追溯到「这句话是从哪条消息学来的」）。 */

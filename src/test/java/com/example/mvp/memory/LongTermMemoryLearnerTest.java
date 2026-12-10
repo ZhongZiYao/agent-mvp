@@ -51,7 +51,7 @@ class LongTermMemoryLearnerTest {
 
     private static LongTermMemoryDecision add(String content) {
         return new LongTermMemoryDecision(LongTermMemoryDecision.Action.ADD, null, content,
-                null, LocalDateTime.now());
+                LongTermMemoryItem.classify(content), null, LocalDateTime.now());
     }
 
     private static LongTermMemoryProperties props(boolean enabled, int minTurns, int maxChars) {

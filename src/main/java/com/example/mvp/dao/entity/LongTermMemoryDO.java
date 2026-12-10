@@ -29,6 +29,14 @@ public class LongTermMemoryDO {
     /** 记忆正文（一句事实）。 */
     private String content;
 
+    /**
+     * ★ 站 32 阶段三补：分类标签（IDENTITY / PREFERENCE / CONSTRAINT）。
+     *
+     * <p>为 NULL 时按 {@code LongTermMemoryItem#classify} 的规则兜底
+     * ⇒ <b>老数据不用回填也能用</b>（V9 迁移还是回填了，让数据更干净）。</p>
+     */
+    private String category;
+
     /** BACKGROUND / FLUSH。 */
     private String sourceType;
 
@@ -67,6 +75,14 @@ public class LongTermMemoryDO {
 
     public void setContent(String content) {
         this.content = content;
+    }
+
+    public String getCategory() {
+        return category;
+    }
+
+    public void setCategory(String category) {
+        this.category = category;
     }
 
     public String getSourceType() {
