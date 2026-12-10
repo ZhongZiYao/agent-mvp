@@ -342,8 +342,11 @@ public class RedactionMiddleware implements MiddlewareBase {
      * <p><b>⚠️ 必须保持长度</b>：11 位 → {@code 138****8000}，仍是 11 个字符。
      * 流式路径靠「脱敏后前缀与原始前缀 1:1 对应」来切分放行点；
      * 长度一变，切分就错了（代码里有 fail-closed 兜底，但不该依赖它）。</p>
+     *
+     * <p>★ <b>站 32 阶段二起改为 public</b>：长期记忆的落库与摘要的落库都要用它，
+     * 而它们不在这个包里 ⇒ <b>同一个脱敏纯函数，不另写一套规则</b>。</p>
      */
-    static String mask(String text) {
+    public static String mask(String text) {
         if (text == null || text.isEmpty()) {
             return text;
         }

@@ -1,0 +1,120 @@
+package com.example.mvp.memory;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
+
+/**
+ * 进程内实现 —— <b>默认</b>（不依赖数据库）。
+ *
+ * <p>⚠️ 重启不保留。生产要按 {@code mvp.chat-log.store=jdbc} 切到
+ * {@link MybatisLongTermMemoryRepository}。</p>
+ *
+ * <p>本实现存在的意义与其它 Store 一致：<b>让「没有数据库也能跑」这条便利成立</b>。</p>
+ */
+public class InMemoryLongTermMemoryRepository implements LongTermMemoryRepository {
+
+    /** userId → 该用户的有效记忆（按写入顺序）。 */
+    private final Map<String, List<LongTermMemoryItem>> byUser = new ConcurrentHashMap<>();
+
+    /** userId → 游标（最后一个已学消息 id）。 */
+    private final Map<String, String> cursors = new ConcurrentHashMap<>();
+
+    /** userId → 游标行是否存在（区分「没有游标」与「游标值为空」）。 */
+    private final Map<String, Boolean> cursorRows = new ConcurrentHashMap<>();
+
+    private final AtomicLong idGenerator = new AtomicLong(0);
+
+    @Override
+    public List<LongTermMemoryItem> listActiveItems(String userId) {
+        List<LongTermMemoryItem> items = byUser.get(userId);
+        if (items == null) {
+            return List.of();
+        }
+        synchronized (items) {
+            return List.copyOf(items);
+        }
+    }
+
+    @Override
+    public LongTermMemoryCursor loadCursor(String userId) {
+        // ★ 「行不存在」与「行存在但值为空」要分开：
+        //   前者 = 入口建游标失败了 ⇒ 调用方要放弃学习；
+        //   后者 = 第一次学习的正常状态。
+        if (!cursorRows.containsKey(userId)) {
+            return null;
+        }
+        return new LongTermMemoryCursor(userId, cursors.get(userId));
+    }
+
+    @Override
+    public void ensureCursor(String userId) {
+        cursorRows.putIfAbsent(userId, Boolean.TRUE);
+    }
+
+    @Override
+    public boolean commitBackground(String userId, String expectedCursor, String nextCursor,
+                                    LongTermMemoryEdit edit) {
+        // ★ CAS：游标必须还是我读到的那个值。
+        //   「还没有游标值」用 null 表示：
+        //   第一次学习时游标行已由 ensureCursor 建好、但值为 null
+        //   ⇒ expected == current == null ⇒ CAS 通过。
+        String current = cursors.get(userId);
+        if (expectedCursor == null) {
+            if (current != null) {
+                return false;
+            }
+        } else if (!expectedCursor.equals(current)) {
+            return false;
+        }
+        // ★ 推进游标
+        cursorRows.put(userId, Boolean.TRUE);
+        cursors.put(userId, nextCursor);
+        // ★ 应用编辑
+        List<LongTermMemoryItem> items = byUser.computeIfAbsent(userId, k -> new ArrayList<>());
+        synchronized (items) {
+            for (String id : edit.deleteIds()) {
+                items.removeIf(item -> id.equals(item.id()));
+            }
+            for (LongTermMemoryEdit.Update update : edit.updates()) {
+                for (int i = 0; i < items.size(); i++) {
+                    if (update.id().equals(items.get(i).id())) {
+                        items.set(i, new LongTermMemoryItem(update.id(), update.content(),
+                                LongTermMemoryItem.SOURCE_BACKGROUND,
+                                update.sourceMessageId(), update.expressedAt()));
+                        break;
+                    }
+                }
+            }
+            for (LongTermMemoryEdit.Addition addition : edit.additions()) {
+                items.add(new LongTermMemoryItem(String.valueOf(idGenerator.incrementAndGet()),
+                        addition.content(), LongTermMemoryItem.SOURCE_BACKGROUND,
+                        addition.sourceMessageId(), addition.expressedAt()));
+            }
+        }
+        return true;
+    }
+
+    /** 测试用：直接塞一条记忆。 */
+    public void put(String userId, String content) {
+        List<LongTermMemoryItem> items = byUser.computeIfAbsent(userId, k -> new ArrayList<>());
+        synchronized (items) {
+            items.add(new LongTermMemoryItem(String.valueOf(idGenerator.incrementAndGet()), content,
+                    LongTermMemoryItem.SOURCE_BACKGROUND, null, null));
+        }
+    }
+
+    /** 测试用：当前全部有效记忆（按内容）。 */
+    public Map<String, List<String>> contentsByUser() {
+        Map<String, List<String>> view = new LinkedHashMap<>();
+        byUser.forEach((user, items) -> {
+            synchronized (items) {
+                view.put(user, items.stream().map(LongTermMemoryItem::content).toList());
+            }
+        });
+        return view;
+    }
+}

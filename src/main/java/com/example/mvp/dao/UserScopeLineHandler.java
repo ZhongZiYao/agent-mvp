@@ -48,7 +48,12 @@ public class UserScopeLineHandler implements TenantLineHandler {
             // ★ 站 28：知识文档表（上传侧管理记录）—— 知识库是全局的，
             //   按 user_id 过滤会让「A 上传的政策 B 查不到」。
             //   【实测】不加进白名单 ⇒ INSERT 被自动补上 user_id 列 ⇒ 该列不存在 ⇒ 上传直接报错。
-            "cs_knowledge_document");
+            "cs_knowledge_document",
+            // ★ 站 32 阶段二：长期记忆游标表 —— 主键就是 user_id，【没有 user_id 列】。
+            //   与 cs_knowledge_document 同理：被自动补条件就会报「列不存在」。
+            //   ⚠️ 注意【记忆表本身 cs_long_term_memory 不在白名单里】——
+            //   让拦截器自动补 user_id ⇒ 用户隔离在 SQL 层自动生效（少一处手写 where）。
+            "cs_long_term_memory_cursor");
 
     @Override
     public Expression getTenantId() {

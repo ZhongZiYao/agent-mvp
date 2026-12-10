@@ -79,6 +79,9 @@ public class ChatStreamController {
     /** ★ 站 14：空终稿时给用户的一句话（终稿为空 ⇒ 用户什么也没看到）。 */
     static final String EMPTY_REPLY_MESSAGE = "服务暂时不可用，请稍后重试";
 
+    /** ★ 站 32：超时给用户的一句话。 */
+    static final String SSE_TIMEOUT_MESSAGE = "响应超时，请重试";
+
     private final MvpAgentFactory agentFactory;
     private final ChatSessionService chatSessionService;
     /** ★ 站 14：审计写入方（可查询的留痕）。 */
@@ -111,6 +114,11 @@ public class ChatStreamController {
         //   在容器层就是这一行 flush。
         // ⚠️ done 只能发一次 —— 防止「正常收尾」与「异常收尾」两条路径都发
         AtomicBoolean finished = new AtomicBoolean(false);
+        // ★ 站 32：emitter 的收尾也只允许发生一次。
+        //   框架层面二次 complete 本身是安全的（javap -c 实测 Spring 7.0.11：
+        //   DeferredResult#setResultInternal 用 isSetOrExpired() 双重检查，二次调用静默 no-op），
+        //   但「谁最后收尾」这件事一旦不确定，排查起来很痛苦 ⇒ 结构上杜绝。
+        AtomicBoolean completed = new AtomicBoolean(false);
 
         // ★ 站 11：会话号解析 + 归属校验（与同步出口共用 Service 里那一份）。
         //   失败时把错误帧推给前端，而不是让它干等 —— 与并发超限的处理方式一致。
@@ -118,7 +126,7 @@ public class ChatStreamController {
         try {
             sessionId = chatSessionService.resolveWritableSession(request.sessionId(), userId);
         } catch (RuntimeException e) {
-            sendError(emitter, httpResponse, e, finished, null, null, null);
+            sendError(emitter, httpResponse, e, finished, null, null, null, completed);
             return emitter;
         }
 
@@ -139,18 +147,14 @@ public class ChatStreamController {
             lease = chatSessionService.open(userId, sessionId);
         } catch (RuntimeException e) {
             // 并发超限 / 等锁超时 —— 直接把错误推给前端，不让它干等超时
-            sendError(emitter, httpResponse, e, finished, sessionId, null, null);
+            sendError(emitter, httpResponse, e, finished, sessionId, null, null, completed);
             return emitter;
         }
 
         // ★ 客户端主动断开（关页面/切路由）时也要释放租约，
         //   否则槽位泄漏。这是「第四条收尾路径」，最容易漏。
         emitter.onCompletion(() -> lease.close());
-        emitter.onTimeout(() -> {
-            log.debug("[sse] timeout, sessionId={}", sessionId);
-            lease.close();
-            emitter.complete();
-        });
+        emitter.onTimeout(() -> handleTimeout(emitter, httpResponse, finished, accumulated, sessionId, lease, completed));
         emitter.onError(ex -> {
             log.debug("[sse] client error, sessionId={}: {}", sessionId, ex.getMessage());
             lease.close();
@@ -189,15 +193,71 @@ public class ChatStreamController {
                             delta -> send(emitter, httpResponse, SseFrame.delta(delta), accumulated,
                                     finished, sessionId, lease),
                             error -> sendError(emitter, httpResponse, error, finished, sessionId, lease,
-                                    accumulated),
+                                    accumulated, completed),
                             () -> sendDone(emitter, httpResponse, accumulated, finished, sessionId, lease,
-                                    finalText));
+                                    finalText, completed));
         } catch (Exception e) {
             // 装配阶段就失败（例如模型没配好）—— 也要把错误送出去并释放租约
-            sendError(emitter, httpResponse, e, finished, sessionId, lease, accumulated);
+            sendError(emitter, httpResponse, e, finished, sessionId, lease, accumulated, completed);
         }
 
         return emitter;
+    }
+
+    /**
+     * ★ 站 32：<b>超时收尾</b>。
+     *
+     * <p><b>为什么这条路径以前是残缺的</b>：原来的 {@code onTimeout} 回调只有
+     * {@code lease.close(); emitter.complete();} —— <b>一个帧都不发</b>。
+     * 而前端只在收到 {@code done} / {@code error} 帧时才改气泡状态
+     * （{@code mvp-web/src/store/chat.ts}）⇒
+     * 超时后客户端收到的是一个「<b>既没有 done 帧、也没有 error 帧的正常 EOF</b>」
+     * ⇒ <b>气泡永远停在「正在输入」，用户看不到任何提示</b>。
+     * 而且这轮「没答完」也<b>没有落库</b> ⇒ 复盘时看不出中断。</p>
+     *
+     * <p><b>⚠️ 当前配置下这条路径不会触发</b>（{@code SSE_TIMEOUT_MILLIS = 0} = 不超时，
+     * 因为「Agent 推理时长不可预估」）。但它是「一旦有人把超时改成非 0 就会炸」的那种残缺
+     * ⇒ 这里补齐，让它<b>配得上那个开关</b>。</p>
+     */
+    void handleTimeout(SseEmitter emitter, HttpServletResponse httpResponse, AtomicBoolean finished,
+                       StringBuffer accumulated, String sessionId,
+                       ChatSessionService.Lease lease, AtomicBoolean completed) {
+        log.warn("[sse] timeout, sessionId={}", sessionId);
+        // ★ 与站 14 的 sendError 同一口径：HTTP 200 之后不能靠状态码报错，
+        //   错误必须走流内事件 ⇒ 这里补一个 error 帧。
+        if (finished.compareAndSet(false, true)) {
+            try {
+                emitter.send(SseEmitter.event()
+                        .name(SseFrame.EVENT_ERROR)
+                        .data(new SseFrame.ErrorPayload(SSE_TIMEOUT_MESSAGE)));
+                flush(httpResponse);
+            } catch (IOException | IllegalStateException e) {
+                // 响应已被容器关闭 ⇒ 帧发不出去。
+                //   此时连接会被断开 ⇒ 前端的 fetch 抛错 ⇒ 走它的 catch 分支（同样有交代）。
+                log.debug("[sse] send timeout frame failed: {}", e.getMessage());
+            }
+            // ★ 已出网的那半截照常落库 + 审计：这轮确实没答完（站 14 的口径）。
+            persistAndAudit(lease, accumulated == null ? "" : accumulated.toString(),
+                    FINISH_ERROR, AUDIT_INTERRUPTED);
+        }
+        if (lease != null) {
+            lease.close();
+        }
+        completeOnce(emitter, completed);
+    }
+
+    /**
+     * ★ 站 32：emitter 的收尾<b>只允许发生一次</b>。
+     *
+     * <p>框架层面二次 {@code complete()} 本身是安全的
+     * （javap -c 实测 Spring 7.0.11：{@code DeferredResult#setResultInternal}
+     * 用 {@code isSetOrExpired()} 双重检查，二次调用静默 no-op，不抛异常也不重复触发回调），
+     * 但「谁最后收尾」这件事一旦不确定，排查起来很痛苦 ⇒ <b>结构上杜绝</b>。</p>
+     */
+    private static void completeOnce(SseEmitter emitter, AtomicBoolean completed) {
+        if (completed.compareAndSet(false, true)) {
+            emitter.complete();
+        }
     }
 
     /** 把一帧推出去（并 flush，让它【立刻】出网）。 */
@@ -266,7 +326,7 @@ public class ChatStreamController {
     private void sendDone(SseEmitter emitter, HttpServletResponse httpResponse, StringBuffer accumulated,
                           AtomicBoolean finished, String sessionId,
                           ChatSessionService.Lease lease,
-                          AtomicReference<String> finalText) {
+                          AtomicReference<String> finalText, AtomicBoolean completed) {
         if (!finished.compareAndSet(false, true)) {
             return;
         }
@@ -303,8 +363,8 @@ public class ChatStreamController {
         } catch (IOException | IllegalStateException e) {
             log.debug("[sse] send done failed: {}", e.getMessage());
         } finally {
-            // ⚠️ 必须 complete —— 否则连接一直挂着占资源
-            emitter.complete();
+            // ⚠️ 必须 complete —— 否则连接一直挂着占资源（★ 站 32：只允许一次）
+            completeOnce(emitter, completed);
             // ★ 释放租约（onCompletion 也会调，close 幂等）
             if (lease != null) {
                 lease.close();
@@ -323,7 +383,7 @@ public class ChatStreamController {
      */
     private void sendError(SseEmitter emitter, HttpServletResponse httpResponse, Throwable error,
                            AtomicBoolean finished, String sessionId, ChatSessionService.Lease lease,
-                           StringBuffer accumulated) {
+                           StringBuffer accumulated, AtomicBoolean completed) {
         log.error("[sse] stream failed, sessionId={}", sessionId, error);
         if (!finished.compareAndSet(false, true)) {
             return;
@@ -349,7 +409,8 @@ public class ChatStreamController {
             //   「No converter for LinkedHashMap with preset Content-Type 'text/event-stream」
             //   这种「响应已提交还试图写 body」的噪声（实测 8093）。
             //   这正是业界那条共识：**HTTP 200 之后不能靠状态码报错，错误必须走流内事件**。
-            emitter.complete();
+            // ★ 站 32：只允许一次（见 completeOnce）。
+            completeOnce(emitter, completed);
             if (lease != null) {
                 lease.close();
             }

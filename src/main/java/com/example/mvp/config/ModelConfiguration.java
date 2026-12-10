@@ -35,6 +35,8 @@ import org.springframework.context.annotation.Configuration;
         ChatConfig.ChatProperties.class,
         // 站 11 阶段 B6：上下文压缩参数（默认关闭）
         MemoryProperties.class,
+        // ★ 站 32 阶段二：长期记忆参数（默认关闭）
+        LongTermMemoryProperties.class,
         // 站 13：治理护栏参数（循环守卫 + 工具护栏）
         GuardProperties.class,
         // 站 19：RAG 参数（向量库 / 嵌入模型 / 召回条数 / 阈值 / 切块）

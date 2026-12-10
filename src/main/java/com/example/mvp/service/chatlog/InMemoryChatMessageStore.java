@@ -93,4 +93,58 @@ public class InMemoryChatMessageStore implements ChatMessageStore {
             return all.size();
         }
     }
+
+    @Override
+    public List<ChatMessage> findUserMessagesAfter(String userId, Long afterId, int limit) {
+        if (userId == null || userId.isBlank()) {
+            return List.of();
+        }
+        int cap = limit <= 0 ? 50 : Math.min(limit, 200);
+        List<ChatMessage> hits = new ArrayList<>();
+        for (List<ChatMessage> all : bySession.values()) {
+            synchronized (all) {
+                for (ChatMessage m : all) {
+                    if (!userId.equals(m.userId()) || !ChatMessage.ROLE_USER.equals(m.role())) {
+                        continue;
+                    }
+                    if (afterId != null && m.id() != null && m.id() <= afterId) {
+                        continue;
+                    }
+                    hits.add(m);
+                }
+            }
+        }
+        hits.sort(Comparator.comparing(ChatMessage::id));
+        if (hits.size() > cap) {
+            hits = new ArrayList<>(hits.subList(0, cap));
+        }
+        return List.copyOf(hits);
+    }
+
+    @Override
+    public List<ChatMessage> findRecentByUser(String userId, Long beforeId, int limit) {
+        if (userId == null || userId.isBlank()) {
+            return List.of();
+        }
+        int cap = limit <= 0 ? 50 : Math.min(limit, 200);
+        List<ChatMessage> hits = new ArrayList<>();
+        for (List<ChatMessage> all : bySession.values()) {
+            synchronized (all) {
+                for (ChatMessage m : all) {
+                    if (!userId.equals(m.userId())) {
+                        continue;
+                    }
+                    if (beforeId != null && m.id() != null && m.id() >= beforeId) {
+                        continue;
+                    }
+                    hits.add(m);
+                }
+            }
+        }
+        hits.sort(Comparator.comparing(ChatMessage::id));
+        if (hits.size() > cap) {
+            hits = new ArrayList<>(hits.subList(hits.size() - cap, hits.size()));
+        }
+        return List.copyOf(hits);
+    }
 }

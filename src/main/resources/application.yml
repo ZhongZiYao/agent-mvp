@@ -198,6 +198,20 @@ mvp:
     #    「按条截断」会把对话正文拦腰砍断，比长上下文更危险。
     compaction-max-message-chars: ${MVP_MEMORY_COMPACTION_MAX_MESSAGE_CHARS:2000}
 
+  # ── 站 32 阶段二：长期记忆（写侧）──────────────────────────
+  # ⚠️ 默认【关闭】：抽取要调一次模型做裁决（花钱 + 十几秒延迟）。
+  #    打开方式：MVP_LONG_TERM_MEMORY_ENABLED=true
+  long-term-memory:
+    enabled: ${MVP_LONG_TERM_MEMORY_ENABLED:false}
+    # 抽取门槛：该用户待整理的发言够这么多条才值得叫一次模型
+    extract-min-turns: ${MVP_LONG_TERM_MEMORY_EXTRACT_MIN_TURNS:3}
+    # 记忆块字符上限（按渲染后算：注入上下文时真正占的地方）
+    max-chars: ${MVP_LONG_TERM_MEMORY_MAX_CHARS:1500}
+    # 记忆条数上限
+    max-items: ${MVP_LONG_TERM_MEMORY_MAX_ITEMS:50}
+    # 裁决时带多少条背景消息（帮模型判断「这是一贯偏好还是临时要求」）
+    background-limit: ${MVP_LONG_TERM_MEMORY_BACKGROUND_LIMIT:20}
+
   # ── 站 5：会话状态存储选型 ────────────────────────────────
   # 框架给了接口 + 四个现成实现（InMemory / JsonFile / Redis / MySQL），
   # 持久化不用自造 —— 这里只做选型：
