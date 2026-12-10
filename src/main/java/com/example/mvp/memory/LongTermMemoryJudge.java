@@ -113,7 +113,7 @@ public class LongTermMemoryJudge {
                 .append("- 助手的回答、平台的政策条款。\n")
                 .append("- 任何敏感信息：密码、验证码、身份证号、银行卡号。\n\n");
         sb.append("【输出格式】只输出一个 JSON 对象，不要任何解释文字、不要 markdown 围栏：\n")
-                .append("{\"decisions\":[{\"action\":\"ADD\",\"content\":\"一句事实\"}],"
+                .append("{\"decisions\":[{\"action\":\"ADD\",\"content\":\"一句事实\","
                         + "\"category\":\"IDENTITY|PREFERENCE|CONSTRAINT\"}],"
                         + "\"explanation\":\"为什么这么判\"}\n\n")
                 .append("每条还要给一个 category（分类），三选一：\n")
