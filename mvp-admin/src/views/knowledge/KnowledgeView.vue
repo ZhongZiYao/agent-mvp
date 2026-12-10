@@ -299,6 +299,38 @@ const previewNote = ref('')
 
 // ────────────────────────────── 展示辅助 ──────────────────────────────
 
+/**
+ * mime → 短类型（★ 站 31）。
+ *
+ * <p>完整 mime 太长（「application/vnd.openxmlformats-officedocument.presentationml.presentation」
+ * 86 个字符）⇒ 在表格里必然被截断。短类型用扩展名，读起来也更像「这是个什么文件」。</p>
+ */
+function shortType(mime: string | null | undefined): string {
+  if (!mime) return '—'
+  if (mime.startsWith('text/')) return mime.slice(5) || 'text'
+  const slash = mime.indexOf('/')
+  if (slash < 0) return mime
+  const sub = mime.slice(slash + 1)
+  // vnd.* 这类「厂商类型」用扩展名更好认：…presentationml.presentation → pptx
+  const tail = sub.split('.').pop() ?? sub
+  const known: Record<string, string> = {
+    presentationml: 'pptx',
+    wordprocessingml: 'docx',
+    'spreadsheetml': 'xlsx',
+    presentation: 'ppt',
+    wordprocessing: 'doc',
+    spreadsheet: 'xls',
+    vnd: sub.includes('opendocument') ? 'odt' : sub,
+    plain: 'txt',
+    pdf: 'pdf',
+    json: 'json',
+    xml: 'xml',
+    csv: 'csv',
+    html: 'html',
+  }
+  return known[tail] ?? tail
+}
+
 /** 文件大小 → 人类可读。 */
 function formatSize(bytes: number | null | undefined): string {
   if (bytes === null || bytes === undefined) {
@@ -449,24 +481,49 @@ onUnmounted(() => {
         empty-text="还没有文档，先在上面上传一个"
       >
         <el-table-column prop="docName" label="文件名" min-width="170" show-overflow-tooltip />
-        <el-table-column prop="mimeType" label="类型" width="130" show-overflow-tooltip />
-        <el-table-column label="大小" width="90" align="right">
+        <!--
+          ★ 站 31：类型列显示【短类型】而不是完整 mime。
+          完整 mime（application/vnd.openxmlformats-officedocument.presentationml.presentation，86 字符）
+          在 130px 的列里必然溢出 ⇒ 文本被截成 "application/vnd…"，
+          还会引出「悬停弹出的 tooltip 盖住表头」那个烦人的浮层。
+          ⇒ 这里显示 pptx / pdf / md 这种短类型，完整 mime 仍可悬停查看。
+        -->
+        <el-table-column label="类型" width="86">
+          <template #default="{ row }">
+            <el-tooltip :content="row.mimeType || '—'" placement="top" :show-after="300">
+              <span>{{ shortType(row.mimeType) }}</span>
+            </el-tooltip>
+          </template>
+        </el-table-column>
+        <el-table-column label="大小" width="82" align="right">
           <template #default="{ row }">{{ formatSize(row.fileSize) }}</template>
         </el-table-column>
-        <el-table-column label="状态" width="90">
+        <el-table-column label="状态" width="86">
           <template #default="{ row }">
             <el-tag :type="statusType(row.status)" effect="plain">
               {{ statusLabel(row.status) }}
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column prop="blockCount" label="块数" width="80" align="right" />
-        <el-table-column prop="chunkCount" label="分块数" width="80" align="right" />
-        <el-table-column prop="createdBy" label="上传人" width="120" show-overflow-tooltip />
-        <el-table-column label="上传时间" width="140">
-          <template #default="{ row }">{{ formatTime(row.createTime) }}</template>
+        <!-- ★ 站 31：块数与分块数并成一列（窄容器里少一列就少挤一分） -->
+        <el-table-column label="块 / 分块" width="92" align="right">
+          <template #default="{ row }">{{ row.blockCount ?? 0 }} / {{ row.chunkCount ?? 0 }}</template>
         </el-table-column>
-        <el-table-column label="操作" width="265" fixed="right">
+        <!-- ★ 站 31：上传人与上传时间并成一列（完整信息在详情抽屉里都有） -->
+        <el-table-column label="上传" min-width="130">
+          <template #default="{ row }">
+            <el-tooltip :content="`${row.createdBy || '—'} · ${formatTime(row.createTime)}`" placement="top" :show-after="300">
+              <span>{{ row.createdBy || '—' }} · {{ formatTime(row.createTime) }}</span>
+            </el-tooltip>
+          </template>
+        </el-table-column>
+        <!--
+          ★ 站 31：操作列保留 fixed="right"，但列宽已经瘦下来。
+          之前盖住内容是因为列宽总和 1165px ≫ 可用 690px（面板窄）；
+          现在合并列 + 短类型之后只剩 ~916px ⇒ 固定列只盖住
+          「块/分块」「上传」这两列（详情抽屉里都有），关键列与操作按钮始终可见。
+        -->
+        <el-table-column label="操作" min-width="262" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" @click="openDetail(toDoc(row))">详情</el-button>
             <el-button link type="primary" @click="reindex(toDoc(row))">重新切块</el-button>
