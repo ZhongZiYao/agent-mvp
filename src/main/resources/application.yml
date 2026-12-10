@@ -166,19 +166,36 @@ mvp:
         - "\\brm\\s+-rf\\b"
         - "\\b(mkfs|format\\s+/dev|shutdown\\s+-r|reboot)\\b"
 
-  # ── 站 11 阶段 B6：记忆与上下文压缩 ─────────────────────────
-  # ⚠️ 压缩【默认关闭】：它要调一次模型做摘要（花钱 + 延迟），
-  #    短对话完全不需要。真有长对话时再打开。
-  #    打开方式：MVP_MEMORY_COMPACTION_ENABLED=true
+  # ── 站 11 阶段 B6 / 站 32 阶段一：整轮上下文预算 ──────────────
+  # 一轮上下文的总预算（字符）—— 换模型只需要动这一个数。
+  # 两道门都由它派生：裁剪门 0.5×（便宜、纯本地）/ 压缩门 0.8×（调模型，花钱）。
+  # ⚠️ 裁剪【默认开】（不调模型）；压缩【默认关】（要调模型做摘要）。
+  #    压缩打开方式：MVP_MEMORY_COMPACTION_ENABLED=true
   memory:
     compaction-enabled: ${MVP_MEMORY_COMPACTION_ENABLED:false}
-    # 上下文超过多少字符才触发压缩（按字符数，不按 token —— 少一个计数器依赖）
-    compaction-trigger-chars: ${MVP_MEMORY_COMPACTION_TRIGGER_CHARS:8000}
-    # 压缩时保留最近多少条消息原样
+    # 裁剪：把【老工具结果正文】换成占位（不调模型、不花钱、不阻塞）
+    trim-enabled: ${MVP_MEMORY_TRIM_ENABLED:true}
+    # ★ 一轮上下文的总预算（字符）。它派生出下面三个门。
+    context-window-chars: ${MVP_MEMORY_CONTEXT_WINDOW_CHARS:8000}
+    # 裁剪门比例：预算的 0.5 —— 过门就把老工具结果换成占位
+    trim-trigger-ratio: ${MVP_MEMORY_TRIM_TRIGGER_RATIO:0.5}
+    # 压缩门比例：预算的 0.8 —— 过门才调模型做摘要
+    compact-trigger-ratio: ${MVP_MEMORY_COMPACT_TRIGGER_RATIO:0.8}
+    # 保留段比例：预算的 0.2 —— 压缩切点之后至少留这么多原文
+    keep-recent-ratio: ${MVP_MEMORY_KEEP_RECENT_RATIO:0.2}
+    # 往前保几个已闭合的工具循环（本轮与未闭合的循环额外保护，不占配额）
+    keep-recent-cycles: ${MVP_MEMORY_KEEP_RECENT_CYCLES:2}
+    # 允许裁剪的工具白名单（只裁【可重新获取】的工具）
+    evictable-tools: ${MVP_MEMORY_EVICTABLE_TOOLS:search_policy}
+    # ↓↓↓ 站 11 的遗留直填项：显式配置时覆盖上面的派生值；留空即走派生
+    # 压缩门（留空 = 预算 × 0.8）
+    compaction-trigger-chars: ${MVP_MEMORY_COMPACTION_TRIGGER_CHARS:}
+    # 压缩时保留最近多少条消息（字符口径之外的下限）
     compaction-keep-messages: ${MVP_MEMORY_COMPACTION_KEEP_MESSAGES:6}
-    # 摘要最多多少字符
-    compaction-summary-max-chars: ${MVP_MEMORY_COMPACTION_SUMMARY_MAX_CHARS:800}
-    # 压缩失败回退时，单条消息最多保留多少字符
+    # 摘要最多多少字符（留空 = 预算 × 0.1）
+    compaction-summary-max-chars: ${MVP_MEMORY_COMPACTION_SUMMARY_MAX_CHARS:}
+    # ⚠️ 遗留项：站 32 阶段一后【不再使用】—— 回退已改为「工具结果裁剪」，
+    #    「按条截断」会把对话正文拦腰砍断，比长上下文更危险。
     compaction-max-message-chars: ${MVP_MEMORY_COMPACTION_MAX_MESSAGE_CHARS:2000}
 
   # ── 站 5：会话状态存储选型 ────────────────────────────────

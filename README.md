@@ -7,7 +7,7 @@
 **技术栈**：AgentScope Java 2.0.5 · Spring Boot 4.1.3 · Java 21 · Spring MVC（站 7 从 WebFlux 换掉）
 **前端**：Vue 3.5 + TypeScript 6 + Vite 8 + Pinia 2 + Element Plus（站 9）
 **持久化**：PostgreSQL 17 + pgvector（业务库与向量库同库）· Redis（框架扩展件，自带版本 CAS）· Docker 多阶段构建 · GitHub Actions
-**测试**：后端 106 条 + 前端 32 条全绿，全部用假模型，不联网、不烧 token
+**测试**：后端 404 条 + 前端 32 条全绿，全部用假模型，不联网、不烧 token
 
 ---
 
@@ -27,17 +27,37 @@
 | `modelExecutionConfig` / `maxIters` / `enablePendingToolRecovery` | 执行参数与中断恢复 |
 | `describe()` | 导出装配快照，供 `GET /api/assembly` 查看 |
 
-### 治理（4 个自写中间件 + 1 个框架自带）
+### 治理（5 个自写中间件 + 1 个框架自带）
 
 | 中间件 | order | 作用 |
 |---|---|---|
 | `AuditTrailMiddleware` | 150 | 审计留痕 |
 | `RedactionMiddleware` | 125 | 出站脱敏（按 text block 整段缓冲） |
 | `InputGuardMiddleware` | 120 | 入站拦截，命中即短路 |
+| `ContextCompactionMiddleware` | 110 | 整轮上下文预算（裁剪 + 压缩，见下） |
 | `ToolAuditMiddleware` | 100 | 工具调用审计 |
 | `FinalAnswerFilterMiddleware` | 框架自带 | 最终答复过滤 |
 
 order 数值只决定执行顺序（框架按 `order()` 降序重排），定义在 `MvpMiddlewareOrders`。
+
+### 上下文预算（站 32 阶段一，对齐 ragent）
+
+**一个数派生两道门**——换模型只需要改 `mvp.memory.context-window-chars`：
+
+```
+一轮上下文总预算（默认 8000 字符，口径含文本/思考/工具调用/工具结果）
+     ├─ > 裁剪门(0.5×) ⇒ 把【老工具结果正文】换成占位（纯本地，不调模型，默认开）
+     └─ > 压缩门(0.8×) ⇒ 调模型做摘要（花钱，默认关；不成立则退回裁剪）
+```
+
+| 类 | 作用 |
+|---|---|
+| `agent/context/AgentContextChars` | 上下文体量口径（字符数当 token 的粗代理） |
+| `agent/context/AgentContextTrimmer` | 工具结果裁剪器（只裁老结果 / 只裁可重取的工具 / 保留配对 id） |
+
+★ 实测：同一个真实会话，**旧口径 966 字符（不过门）vs 新口径 7746 字符（两道门都过）**——
+工具结果与思考块是旧口径完全看不见的部分。
+详见 `docs/notes/station32-context-budget.md`。
 
 ### 出站与接口
 
@@ -240,6 +260,9 @@ agent-mvp/
 │   │   ├── ToolAuditMiddleware        工具调用审计（100）
 │   │   ├── OrderTools                 业务工具（假数据）
 │   │   ├── InMemoryAgentStateStore    短期记忆（自建，带版本 CAS）
+│   │   ├── context/                    站 32 阶段一：上下文预算
+│   │   │   ├── AgentContextChars       体量口径（文本/思考/工具调用/工具结果）
+│   │   │   └── AgentContextTrimmer     工具结果裁剪器
 │   │   ├── OutboundFilter             出站过滤
 │   │   ├── RedisRealCheck             站 5 真机验证程序（连真 Redis）
 │   │   └── SimpleAgentFactory         裸版最小 Agent（对照用）
@@ -248,7 +271,7 @@ agent-mvp/
 │   ├── ChatStreamController           站 6：SSE 出口
 │   └── model/                         SwappableModel（模型热替换）
 ├── src/main/resources/application.yml
-├── src/test/java/com/example/mvp/    19 个测试类 / 106 条
+├── src/test/java/com/example/mvp/    70 个测试类 / 404 条
 ├── src/test/http/mvp-api.http
 ├── mvp-web/                         前端（流式对话 / 32 条测试）
 │   └── narrow-check.html            窄屏布局核对工具（仅 dev server 可见，不进生产构建）
