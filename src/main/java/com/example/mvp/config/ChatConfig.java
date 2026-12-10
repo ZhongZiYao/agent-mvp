@@ -3,6 +3,7 @@ package com.example.mvp.config;
 import com.example.mvp.concurrency.SessionLock;
 import com.example.mvp.concurrency.UserConcurrencyGate;
 import com.example.mvp.agent.middleware.ContextCompactionMiddleware;
+import com.example.mvp.agent.middleware.UserMemoryMiddleware;
 import com.example.mvp.dao.mapper.ChatCompactionMapper;
 import com.example.mvp.dao.mapper.ChatMessageMapper;
 import com.example.mvp.dao.mapper.ChatSessionMapper;
@@ -216,6 +217,24 @@ public class ChatConfig {
                 properties.resolvedEnabled() ? "开" : "关",
                 properties.resolvedExtractMinTurns(), properties.resolvedMaxChars());
         return new LongTermMemoryLearner(repository, messageStore, judge, lock, properties);
+    }
+
+    /**
+     * ★ 站 32 阶段三：<b>长期记忆注入中间件</b>（读侧）。
+     *
+     * <p>★ 它是一个 {@code MiddlewareBase} Bean ⇒ 治理装配器会自动挂上
+     * （{@code MvpGovernanceAssembler} 收集容器里所有 {@code MiddlewareBase} Bean）。</p>
+     *
+     * <p>★ order = 111 ⇒ <b>在上下文压缩（110）之外</b> ⇒ 推理时先注入记忆、再压缩。
+     * 记忆块插在「人设之后、第一条用户消息之前」，
+     * 而压缩重建上行列表时会把框架前缀（system + 记忆块）原样带回 ⇒ 压缩不会切掉它。</p>
+     */
+    @Bean
+    public UserMemoryMiddleware userMemoryMiddleware(LongTermMemoryRepository repository,
+                                                     LongTermMemoryProperties properties) {
+        log.info("[memory] 长期记忆注入：{}（注入上限 {} 字符）",
+                properties.resolvedEnabled() ? "开" : "关", properties.resolvedMaxChars());
+        return new UserMemoryMiddleware(repository, properties);
     }
 
     /**

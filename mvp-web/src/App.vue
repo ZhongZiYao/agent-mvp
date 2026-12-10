@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import ChatView from '@/views/ChatView.vue'
+import MemoryView from '@/views/MemoryView.vue'
 import AuthView from '@/views/AuthView.vue'
 import AppIcon from '@/components/AppIcon.vue'
 import { useChatStore } from '@/store/chat'
@@ -67,6 +68,9 @@ const rightPanelOpen = ref(
   typeof window !== 'undefined'
     && window.matchMedia('(min-width: 1200px)').matches,
 )
+
+/** ★ 站 32 阶段三：「我的长期记忆」面板是否展开。 */
+const memoryOpen = ref(false)
 
 /** 装配快照 —— 来自后端真实接口。 */
 const assembly = ref<Record<string, unknown> | null>(null)
@@ -270,6 +274,14 @@ async function onLogout(): Promise<void> {
             <span class="user-id mono">{{ auth.user?.userId }}</span>
           </div>
         </div>
+        <!-- ★ 站 32 阶段三：长期记忆的入口（用户可见可删） -->
+        <button
+          class="btn btn-ghost logout-btn"
+          type="button"
+          @click="memoryOpen = !memoryOpen"
+        >
+          我的长期记忆
+        </button>
         <button class="btn btn-ghost logout-btn" type="button" @click="onLogout">
           退出登录
         </button>
@@ -282,6 +294,9 @@ async function onLogout(): Promise<void> {
       class="scrim"
       @click="sidebarOpen = false"
     ></div>
+
+    <!-- ★ 站 32 阶段三：长期记忆面板（浮层，不打断对话） -->
+    <MemoryView :open="memoryOpen" @close="memoryOpen = false" />
 
     <!-- ── 主区 ──────────────────────────────────────────────────── -->
     <div class="main">

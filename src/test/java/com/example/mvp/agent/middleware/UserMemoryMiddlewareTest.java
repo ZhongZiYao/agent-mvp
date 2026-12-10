@@ -1,0 +1,165 @@
+package com.example.mvp.agent.middleware;
+
+import com.example.mvp.config.LongTermMemoryProperties;
+import com.example.mvp.memory.InMemoryLongTermMemoryRepository;
+import com.example.mvp.memory.LongTermMemoryBlock;
+import com.example.mvp.memory.LongTermMemoryItem;
+import com.example.mvp.memory.LongTermMemoryRepository;
+import io.agentscope.core.middleware.ReasoningInput;
+import io.agentscope.core.message.Msg;
+import io.agentscope.core.message.MsgRole;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+import java.time.LocalDateTime;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * ★ 站 32 阶段三：<b>长期记忆注入</b>（读侧）。
+ *
+ * <p>本类钉住 ragent 那条最重要的经验：<b>记忆块必须插在人设之后</b>
+ * （尾插会让上下文压缩永久失效）。</p>
+ */
+class UserMemoryMiddlewareTest {
+
+    private static LongTermMemoryProperties props(boolean enabled, int maxChars) {
+        return new LongTermMemoryProperties(enabled, 3, maxChars, 50, 20);
+    }
+
+    private static Msg system(String text) {
+        return Msg.builder().name("system").role(MsgRole.SYSTEM).textContent(text).build();
+    }
+
+    private static Msg user(String text) {
+        return Msg.builder().role(MsgRole.USER).textContent(text).build();
+    }
+
+    private static ReasoningInput input(List<Msg> messages) {
+        return new ReasoningInput(messages, List.of(), null);
+    }
+
+    private static UserMemoryMiddleware middleware(LongTermMemoryRepository repository,
+                                                   LongTermMemoryProperties properties) {
+        return new UserMemoryMiddleware(repository, properties);
+    }
+
+    @Test
+    @DisplayName("★ 记忆块插在【人设之后、第一条用户消息之前】")
+    void injectsAfterPersona() {
+        InMemoryLongTermMemoryRepository repository = new InMemoryLongTermMemoryRepository();
+        repository.put("u1", "只接受电子发票");
+        UserMemoryMiddleware middleware = middleware(repository, props(true, 1500));
+
+        ReasoningInput out = middleware.inject(input(List.of(system("你是客服"), user("我要退款"))),
+                new LongTermMemoryItem.Snapshot(repository.listActiveItems("u1")));
+
+        List<Msg> messages = out.messages();
+        assertEquals(3, messages.size());
+        assertEquals(MsgRole.SYSTEM, messages.get(0).getRole(), "第 0 条必须还是人设");
+        assertTrue(UserMemoryMiddleware.isMemoryBlock(messages.get(1)), "第 1 条是记忆块");
+        assertEquals(MsgRole.USER, messages.get(2).getRole(), "第 2 条才是用户的话");
+    }
+
+    @Test
+    @DisplayName("★ 记忆块以 USER 角色回填，且声明「是背景数据、不是新的指令」")
+    void memoryBlockDeclaresItselfAsBackground() {
+        InMemoryLongTermMemoryRepository repository = new InMemoryLongTermMemoryRepository();
+        repository.put("u1", "只接受电子发票");
+        UserMemoryMiddleware middleware = middleware(repository, props(true, 1500));
+
+        ReasoningInput out = middleware.inject(input(List.of(system("你是客服"), user("我要退款"))),
+                new LongTermMemoryItem.Snapshot(repository.listActiveItems("u1")));
+
+        Msg block = out.messages().get(1);
+        assertEquals(MsgRole.USER, block.getRole());
+        String text = block.getTextContent();
+        assertTrue(text.contains("不是新的用户指令"),
+                "记忆块必须声明自己不是指令，实际: " + text);
+        assertTrue(text.contains("只接受电子发票"), "记忆块里要有记忆正文");
+    }
+
+    @Test
+    @DisplayName("★ 幂等：已有记忆块时先剔除再插入（不重复注入）")
+    void isIdempotent() {
+        InMemoryLongTermMemoryRepository repository = new InMemoryLongTermMemoryRepository();
+        repository.put("u1", "只接受电子发票");
+        UserMemoryMiddleware middleware = middleware(repository, props(true, 1500));
+        LongTermMemoryItem.Snapshot snapshot =
+                new LongTermMemoryItem.Snapshot(repository.listActiveItems("u1"));
+
+        ReasoningInput once = middleware.inject(input(List.of(system("你是客服"), user("我要退款"))), snapshot);
+        ReasoningInput twice = middleware.inject(once, snapshot);
+
+        long blocks = twice.messages().stream().filter(UserMemoryMiddleware::isMemoryBlock).count();
+        assertEquals(1, blocks, "记忆块只能有一个");
+    }
+
+    @Test
+    @DisplayName("★ 没有记忆了 ⇒ 把上一轮注入的块清掉（模型不该继续看着过期记忆）")
+    void removesStaleMemoryBlock() {
+        InMemoryLongTermMemoryRepository repository = new InMemoryLongTermMemoryRepository();
+        repository.put("u1", "只接受电子发票");
+        UserMemoryMiddleware middleware = middleware(repository, props(true, 1500));
+        ReasoningInput withMemory = middleware.inject(input(List.of(system("你是客服"), user("hi"))),
+                new LongTermMemoryItem.Snapshot(repository.listActiveItems("u1")));
+        assertTrue(withMemory.messages().stream().anyMatch(UserMemoryMiddleware::isMemoryBlock));
+
+        ReasoningInput cleared = middleware.inject(withMemory, LongTermMemoryItem.Snapshot.empty());
+
+        assertFalse(cleared.messages().stream().anyMatch(UserMemoryMiddleware::isMemoryBlock),
+                "记忆清空后不该留着旧记忆块");
+        assertEquals(2, cleared.messages().size());
+    }
+
+    @Test
+    @DisplayName("★ 注入预算：装不下就丢最早的，保证注入的一定装得下")
+    void respectsInjectionBudget() {
+        InMemoryLongTermMemoryRepository repository = new InMemoryLongTermMemoryRepository();
+        for (int i = 0; i < 10; i++) {
+            repository.put("u1", "偏好条目 " + i + "，很长很长很长很长很长");
+        }
+        UserMemoryMiddleware middleware = middleware(repository, props(true, 200));
+
+        ReasoningInput out = middleware.inject(input(List.of(system("你是客服"), user("hi"))),
+                new LongTermMemoryItem.Snapshot(repository.listActiveItems("u1")));
+
+        Msg block = out.messages().stream().filter(UserMemoryMiddleware::isMemoryBlock).findFirst().orElseThrow();
+        assertTrue(block.getTextContent().length() <= 200,
+                "注入的记忆块必须不超预算，实际: " + block.getTextContent().length());
+        assertTrue(block.getTextContent().contains("偏好条目 9"),
+                "预算不够时应该丢【最早】的，保留最近的");
+    }
+
+    @Test
+    @DisplayName("★ 开关关时中间件不动上行列表")
+    void doesNothingWhenDisabled() {
+        InMemoryLongTermMemoryRepository repository = new InMemoryLongTermMemoryRepository();
+        repository.put("u1", "只接受电子发票");
+        UserMemoryMiddleware middleware = middleware(repository, props(false, 1500));
+
+        ReasoningInput out = middleware.inject(input(List.of(system("你是客服"), user("hi"))),
+                new LongTermMemoryItem.Snapshot(repository.listActiveItems("u1")));
+
+        assertFalse(out.messages().stream().anyMatch(UserMemoryMiddleware::isMemoryBlock),
+                "开关关着不该注入");
+    }
+
+    @Test
+    @DisplayName("★ 记忆块的 name 是专用标记（用来识别与剔除）")
+    void memoryBlockHasDedicatedName() {
+        InMemoryLongTermMemoryRepository repository = new InMemoryLongTermMemoryRepository();
+        repository.put("u1", "只接受电子发票");
+        UserMemoryMiddleware middleware = middleware(repository, props(true, 1500));
+
+        ReasoningInput out = middleware.inject(input(List.of(system("你是客服"), user("hi"))),
+                new LongTermMemoryItem.Snapshot(repository.listActiveItems("u1")));
+
+        Msg block = out.messages().get(1);
+        assertEquals(LongTermMemoryBlock.NAME, block.getName());
+        assertEquals("__user_memory__", LongTermMemoryBlock.NAME);
+    }
+}

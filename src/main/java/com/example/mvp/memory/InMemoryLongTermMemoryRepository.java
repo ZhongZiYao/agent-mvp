@@ -98,6 +98,17 @@ public class InMemoryLongTermMemoryRepository implements LongTermMemoryRepositor
         return true;
     }
 
+    @Override
+    public boolean invalidate(String userId, String id) {
+        List<LongTermMemoryItem> items = byUser.get(userId);
+        if (items == null || id == null) {
+            return false;
+        }
+        synchronized (items) {
+            return items.removeIf(item -> id.equals(item.id()));
+        }
+    }
+
     /** 测试用：直接塞一条记忆。 */
     public void put(String userId, String content) {
         List<LongTermMemoryItem> items = byUser.computeIfAbsent(userId, k -> new ArrayList<>());

@@ -42,6 +42,18 @@ public interface LongTermMemoryRepository {
     void ensureCursor(String userId);
 
     /**
+     * ★ 站 32 阶段三：<b>用户主动删除一条记忆</b>。
+     *
+     * <p>★ 数据库实现走「失效」（{@code invalid_at = now()}）而不是物理删
+     * ⇒ 事后能查「什么时候被删的」；
+     * 内存实现直接移除（进程内没有失效列，对用户可见的效果一致）。</p>
+     *
+     * @param id 记忆 id
+     * @return true = 确实删掉了；false = 没有这条（或已失效）
+     */
+    boolean invalidate(String userId, String id);
+
+    /**
      * 提交一批后台学习的结果：<b>CAS 推进游标 + 应用编辑</b>，同一事务。
      *
      * @param userId       用户
