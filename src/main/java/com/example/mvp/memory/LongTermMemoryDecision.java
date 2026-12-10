@@ -31,7 +31,14 @@ public record LongTermMemoryDecision(
         /** 改写一条已有记忆（{@code targetId} 指向它）。 */
         UPDATE,
         /** 删除一条已有记忆（{@code targetId} 指向它）。 */
-        DELETE
+        DELETE,
+        /**
+         * ★ 站 32 阶段四：清空【全部】记忆。
+         *
+         * <p>用户说「把你记住的关于我的东西全删了」时用这个 ——
+         * 逐条删做不到（用户说不出具体是哪几条）。</p>
+         */
+        CLEAR
     }
 
     /**

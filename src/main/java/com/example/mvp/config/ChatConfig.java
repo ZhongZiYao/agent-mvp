@@ -7,6 +7,7 @@ import com.example.mvp.agent.middleware.UserMemoryMiddleware;
 import com.example.mvp.dao.mapper.ChatCompactionMapper;
 import com.example.mvp.dao.mapper.ChatMessageMapper;
 import com.example.mvp.dao.mapper.ChatSessionMapper;
+import com.example.mvp.dao.mapper.LongTermMemoryConsentMapper;
 import com.example.mvp.dao.mapper.LongTermMemoryCursorMapper;
 import com.example.mvp.dao.mapper.LongTermMemoryMapper;
 import com.example.mvp.memory.LongTermMemoryJudge;
@@ -29,6 +30,7 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.scheduling.annotation.EnableScheduling;
 
 /**
  * 站 9：会话与并发的装配层 —— <b>按配置选实现</b>。
@@ -50,6 +52,7 @@ import org.springframework.context.annotation.Configuration;
  * <b>这是已知的边界，不是「差不多能用」</b>。</p>
  */
 @Configuration(proxyBeanMethods = false)
+@EnableScheduling   // ★ 站 32 阶段四：长期记忆的保留期清理需要定时器
 public class ChatConfig {
 
     private static final Logger log = LoggerFactory.getLogger(ChatConfig.class);
@@ -164,15 +167,18 @@ public class ChatConfig {
             ChatProperties properties,
             ObjectProvider<LongTermMemoryMapper> memoryMapperProvider,
             ObjectProvider<LongTermMemoryCursorMapper> cursorMapperProvider,
+            ObjectProvider<LongTermMemoryConsentMapper> consentMapperProvider,
             ObjectProvider<org.springframework.transaction.PlatformTransactionManager> txProvider) {
         String mode = properties.resolvedStore();
         LongTermMemoryMapper mapper = memoryMapperProvider.getIfAvailable();
         LongTermMemoryCursorMapper cursorMapper = cursorMapperProvider.getIfAvailable();
-        if ("jdbc".equalsIgnoreCase(mode) && mapper != null && cursorMapper != null) {
+        LongTermMemoryConsentMapper consentMapper = consentMapperProvider.getIfAvailable();
+        if ("jdbc".equalsIgnoreCase(mode) && mapper != null && cursorMapper != null && consentMapper != null) {
             var txManager = txProvider == null ? null : txProvider.getIfAvailable();
             var template = txManager == null ? null : new org.springframework.transaction.support.TransactionTemplate(txManager);
             log.info("[memory] 长期记忆 store=jdbc（表 cs_long_term_memory）");
-            return new com.example.mvp.memory.MybatisLongTermMemoryRepository(mapper, cursorMapper, template);
+            return new com.example.mvp.memory.MybatisLongTermMemoryRepository(
+                    mapper, cursorMapper, consentMapper, template);
         }
         if ("jdbc".equalsIgnoreCase(mode)) {
             // ⚠️ 配了 jdbc 但没有数据源 —— 这是【配置错误】，要明确报出来，

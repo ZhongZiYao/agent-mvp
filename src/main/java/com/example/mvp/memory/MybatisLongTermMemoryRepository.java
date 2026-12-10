@@ -25,15 +25,18 @@ public class MybatisLongTermMemoryRepository implements LongTermMemoryRepository
 
     private final LongTermMemoryMapper memoryMapper;
     private final LongTermMemoryCursorMapper cursorMapper;
+    private final com.example.mvp.dao.mapper.LongTermMemoryConsentMapper consentMapper;
 
     /** 事务模板；没有事务管理器时为 null（此时不保证原子性）。 */
     private final TransactionTemplate transactionTemplate;
 
     public MybatisLongTermMemoryRepository(LongTermMemoryMapper memoryMapper,
                                             LongTermMemoryCursorMapper cursorMapper,
+                                            com.example.mvp.dao.mapper.LongTermMemoryConsentMapper consentMapper,
                                             TransactionTemplate transactionTemplate) {
         this.memoryMapper = memoryMapper;
         this.cursorMapper = cursorMapper;
+        this.consentMapper = consentMapper;
         this.transactionTemplate = transactionTemplate;
     }
 
@@ -62,6 +65,36 @@ public class MybatisLongTermMemoryRepository implements LongTermMemoryRepository
     }
 
     @Override
+    public LongTermMemoryConsent loadConsent(String userId) {
+        var row = consentMapper.selectOne(Wrappers.lambdaQuery(
+                com.example.mvp.dao.entity.LongTermMemoryConsentDO.class)
+                .eq(com.example.mvp.dao.entity.LongTermMemoryConsentDO::getUserId, userId));
+        if (row == null) {
+            return null;
+        }
+        return new LongTermMemoryConsent(userId,
+                row.getEnabled() == null || row.getEnabled(), row.getUpdatedAt());
+    }
+
+    @Override
+    public void saveConsent(String userId, boolean enabled) {
+        consentMapper.upsert(userId, enabled);
+    }
+
+    @Override
+    public int clearAll(String userId) {
+        return memoryMapper.delete(Wrappers.lambdaQuery(LongTermMemoryDO.class)
+                .eq(LongTermMemoryDO::getUserId, userId));
+    }
+
+    @Override
+    public int deleteExpiredBefore(String userId, java.time.LocalDateTime before) {
+        return memoryMapper.delete(Wrappers.lambdaQuery(LongTermMemoryDO.class)
+                .eq(LongTermMemoryDO::getUserId, userId)
+                .lt(LongTermMemoryDO::getCreateTime, before));
+    }
+
+    @Override
     public void ensureCursor(String userId) {
         cursorMapper.insertIfAbsent(userId);
     }
@@ -84,6 +117,12 @@ public class MybatisLongTermMemoryRepository implements LongTermMemoryRepository
         if (advanced != 1) {
             // ★ 游标已被别人推进过 ⇒ 本批放弃（不改任何记忆行）
             return false;
+        }
+        if (edit.clearAll()) {
+            // ★ 用户明确要求清空全部 ⇒ 这一批的其他改动一律作废
+            memoryMapper.delete(Wrappers.lambdaQuery(LongTermMemoryDO.class)
+                    .eq(LongTermMemoryDO::getUserId, userId));
+            return true;
         }
         for (String id : edit.deleteIds()) {
             requireHit(memoryMapper.invalidate(userId, Long.parseLong(id)), "删除 " + id);

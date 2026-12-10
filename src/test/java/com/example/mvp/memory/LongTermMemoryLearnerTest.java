@@ -55,7 +55,7 @@ class LongTermMemoryLearnerTest {
     }
 
     private static LongTermMemoryProperties props(boolean enabled, int minTurns, int maxChars) {
-        return new LongTermMemoryProperties(enabled, minTurns, maxChars, 50, 20, 3, 2, 0.2);
+        return new LongTermMemoryProperties(enabled, minTurns, maxChars, 50, 20, 3, 2, 0.2, 90, true);
     }
 
     /** 造一个「已说了 n 条用户消息」的场景。 */
@@ -169,7 +169,7 @@ class LongTermMemoryLearnerTest {
         // ★ 模拟「读完之后、提交之前，别人抢先提交了」：
         //   游标被推进 ⇒ 本批的 CAS 必然失败 ⇒ 一条都不能写。
         judge.onJudge = () -> repository.commitBackground("u1", null, "99999",
-                new LongTermMemoryEdit(List.of(), List.of(), List.of(), List.of()));
+                new LongTermMemoryEdit(List.of(), List.of(), List.of(), List.of(), false));
 
         LongTermMemoryOutcome outcome = learner.learn("u1");
         assertEquals(LongTermMemoryOutcome.Status.FAILED, outcome.status(),

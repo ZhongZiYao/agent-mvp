@@ -28,7 +28,8 @@ public record LongTermMemoryEdit(
         List<String> deleteIds,
         List<Update> updates,
         List<Addition> additions,
-        List<String> changes) {
+        List<String> changes,
+        boolean clearAll) {
 
     /** 改写一条已有记忆。 */
     public record Update(String id, String content, LongTermMemoryItem.Category category,
@@ -87,6 +88,7 @@ public record LongTermMemoryEdit(
         List<Update> updates = new ArrayList<>();
         List<Addition> additions = new ArrayList<>();
         List<String> changes = new ArrayList<>();
+        boolean clearAll = false;
 
         for (LongTermMemoryDecision decision : decisions) {
             switch (decision.action()) {
@@ -109,6 +111,11 @@ public record LongTermMemoryEdit(
                     untouched.remove(old.id());
                     deleteIds.add(old.id());
                     changes.add("删除：" + old.content());
+                }
+                case CLEAR -> {
+                    // ★ 用户明确要求清空全部记忆 ⇒ 整批作废（清空由提交层执行）
+                    clearAll = true;
+                    changes.add("清空：该用户的全部长期记忆");
                 }
             }
         }
@@ -155,12 +162,12 @@ public record LongTermMemoryEdit(
         if (chars > maxChars) {
             throw new CapacityException(chars, maxChars);
         }
-        return new LongTermMemoryEdit(deleteIds, updates, newAdditions, changes);
+        return new LongTermMemoryEdit(deleteIds, updates, newAdditions, changes, clearAll);
     }
 
     /** 这批没有任何改动。 */
     public boolean isEmpty() {
-        return deleteIds.isEmpty() && updates.isEmpty() && additions.isEmpty();
+        return deleteIds.isEmpty() && updates.isEmpty() && additions.isEmpty() && !clearAll;
     }
 
     /**
