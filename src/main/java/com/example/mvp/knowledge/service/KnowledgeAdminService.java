@@ -26,6 +26,7 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 
 /**
@@ -55,6 +56,15 @@ public class KnowledgeAdminService {
     public static final String STATUS_READY = "READY";
     /** 文档状态：失败。 */
     public static final String STATUS_FAILED = "FAILED";
+
+    /**
+     * 预览返回的最大字符数（★ 站 31）。
+     *
+     * <p>★ 为什么要上限：原来预览接口把原文件整个读出来当字符串返回，
+     * 那份 PPTX 是 <b>372 万字符</b> ⇒ 前端 {@code <pre>} 直接把页面撑爆
+     * （顺带把表格的溢出 tooltip 也搞失效了 —— 同一个 DOM 里塞了 372 万字符）。</p>
+     */
+    public static final int PREVIEW_MAX_CHARS = 200_000;
 
     private final KnowledgeDocumentMapper documentMapper;
     private final FileStorage storage;
@@ -261,14 +271,165 @@ public class KnowledgeAdminService {
         return indexService.chunksOf(docId);
     }
 
-    /** 预览原文（从对象存储取）。 */
-    public String preview(String docId) {
+    /**
+     * 预览内容。
+     *
+     * <h3>★ 站 31 修：原来这里把原文件字节【按 UTF-8 解成字符串】返回</h3>
+     * <p>实测（2026-12-10）：预览那份上传的 PDF 返回了 <b>47 万字符</b>的二进制乱码
+     * （{@code %PDF-1.7\n%³…}），预览 PPTX 返回 <b>372 万字符</b>的 zip 二进制
+     * （{@code PK\x03\x04…}）⇒ 前端把些塞进 {@code <pre>} ⇒ <b>页面被撑爆</b>。</p>
+     *
+     * <h3>现在按 MIME 分流</h3>
+     * <ul>
+     *   <li><b>文本类</b>（md / txt / csv / json / xml / html…）⇒ 真的原文（带长度上限）；</li>
+     *   <li><b>富文档</b>（pdf / doc / ppt…）⇒ 返回<b>解析后的文本</b>
+     *       （把它切出的块按序拼起来）—— 原始二进制浏览器本来就看不下去，
+     *       而管理员点「预览」真正想看的是「这份文档被解析成了什么」。</li>
+     * </ul>
+     *
+     * <h3>★ 兜底护栏：可打印字符比例</h3>
+     * <p>即使 MIME 说自己是文本，内容也可能其实是二进制 ⇒
+     * 解码后按「可打印字符占比」再判一次，低于阈值就当二进制处理
+     * ⇒ <b>永远不把二进制当文本返回</b>（这才是根治点，光按 MIME 分流还会漏）。</p>
+     *
+     * @return {@code content} + {@code mode}(text/parsed) + {@code truncated} + {@code note}
+     */
+    public java.util.Map<String, Object> preview(String docId) {
         KnowledgeDocumentDO document = require(docId);
-        try (InputStream content = storage.get(document.getFileUrl())) {
-            return new String(content.readAllBytes(), StandardCharsets.UTF_8);
-        } catch (Exception e) {
-            throw new ClientException(ErrorCode.INTERNAL_ERROR, "读取原文失败：" + e.getMessage());
+        String mime = document.getMimeType() == null ? "" : document.getMimeType().toLowerCase(Locale.ROOT);
+
+        // ① 文本类：给原文（截断到上限）
+        if (isTextMime(mime)) {
+            byte[] bytes;
+            try (InputStream content = storage.get(document.getFileUrl())) {
+                bytes = content.readAllBytes();
+            } catch (Exception e) {
+                throw new ClientException(ErrorCode.INTERNAL_ERROR, "读取原文失败：" + e.getMessage());
+            }
+            String text = new String(bytes, StandardCharsets.UTF_8);
+            if (!looksLikeText(text)) {
+                // ★ MIME 说文本、实际是二进制 ⇒ 退回「解析后的文本」
+                return parsedPreview(docId, "文件内容不是可读文本（已按二进制处理）");
+            }
+            boolean truncated = text.length() > PREVIEW_MAX_CHARS;
+            if (truncated) {
+                text = text.substring(0, PREVIEW_MAX_CHARS);
+            }
+            return previewResult(text, "text", truncated,
+                    truncated ? "原文过长，已截断到 " + PREVIEW_MAX_CHARS + " 字符" : "");
         }
+
+        // ② 富文档：给解析后的文本（块）
+        return parsedPreview(docId, "原始文件是二进制（" + (mime.isBlank() ? "未知类型" : mime) + "），以下为解析后的文本");
+    }
+
+    /**
+     * 「解析后的文本」预览：把它切出的块按序拼起来。
+     *
+     * <p>★ 为什么不用「重新解析一次」：解析一次要几秒到几十秒（MinerU 还要发云端），
+     * 而块里就是解析后的文本 ⇒ 直接用，零成本、零副作用。</p>
+     */
+    private java.util.Map<String, Object> parsedPreview(String docId, String note) {
+        StringBuilder sb = new StringBuilder();
+        for (KnowledgePO chunk : indexService.chunksOf(docId)) {
+            sb.append(chunk.getContent() == null ? "" : chunk.getContent()).append("\n\n");
+        }
+        String text = sb.toString().strip();
+        if (text.isEmpty()) {
+            text = "（这份文档还没有切出任何块 —— 可能仍在处理中，或解析失败。）";
+        }
+        boolean truncated = text.length() > PREVIEW_MAX_CHARS;
+        if (truncated) {
+            text = text.substring(0, PREVIEW_MAX_CHARS);
+        }
+        return previewResult(text, "parsed", truncated,
+                (truncated ? note + "；已截断到 " + PREVIEW_MAX_CHARS + " 字符" : note));
+    }
+
+    /** 预览结果的统一形状（前端 {@code KnowledgePreview}）。 */
+    private static java.util.Map<String, Object> previewResult(String content, String mode,
+                                                                boolean truncated, String note) {
+        java.util.Map<String, Object> result = new java.util.LinkedHashMap<>();
+        result.put("content", content);
+        result.put("mode", mode);
+        result.put("truncated", truncated);
+        result.put("note", note == null ? "" : note);
+        return result;
+    }
+
+    /** 是不是「可以直接当文本读」的 MIME。 */
+    private static boolean isTextMime(String mime) {
+        return mime.startsWith("text/")
+                || mime.equals("application/json")
+                || mime.equals("application/xml")
+                || mime.equals("application/javascript")
+                || mime.equals("application/x-yaml")
+                || mime.equals("application/yaml")
+                || mime.endsWith("+json")
+                || mime.endsWith("+xml");
+    }
+
+    /**
+     * 解码后的文本是不是「像人写的文字」。
+     *
+     * <h3>★ 站 31：判据必须是【白名单】，不是黑名单</h3>
+     * <p>第一版写的是「控制字符占比 < 15% 就算文本」⇒ <b>被二进制打穿了</b>：
+     * {@code 0xFF} 在 Unicode 里是「ÿ」（可打印）⇒ 二进制里的高位字节全被算成正常字符
+     * ⇒ 护栏形同虚设（实测：把 PDF 声明成 text/plain，预览照样返回乱码）。</p>
+     * <p>现在改成白名单：只有 <b>ASCII 可打印</b>、<b>换行/制表</b>、
+     * <b>CJK 与全角</b>、<b>常见中英标点</b> 才算「像文本」；
+     * 其余（{@code 0x00–0x08}、{@code 0x0B}、{@code 0x0E–0x1F}、{@code 0x80–0xFF} 里的非全角部分…）都算二进制。
+     * 真实中英文文本几乎 100% 命中白名单；二进制几乎 0%。</p>
+     *
+     * @param text 解码后的文本（只看前 8192 个字符就够判型）
+     */
+    private static boolean looksLikeText(String text) {
+        if (text == null || text.isEmpty()) {
+            return true;
+        }
+        int limit = Math.min(text.length(), 8192);
+        int textLike = 0;
+        for (int i = 0; i < limit; i++) {
+            if (isTextLike(text.charAt(i))) {
+                textLike++;
+            }
+        }
+        return (double) textLike / limit >= 0.85;
+    }
+
+    /** 这个字符像「人写的文字」吗？（★ 白名单，见 {@link #looksLikeText(String)}） */
+    private static boolean isTextLike(char c) {
+        if (c == '\n' || c == '\r' || c == '\t') {
+            return true;
+        }
+        if (c >= 0x20 && c <= 0x7E) {
+            return true;                       // ASCII 可打印
+        }
+        if (c >= 0x4E00 && c <= 0x9FFF) {
+            return true;                       // CJK 统一表意文字
+        }
+        if (c >= 0x3400 && c <= 0x4DBF) {
+            return true;                       // CJK 扩展 A
+        }
+        if (c >= 0x3000 && c <= 0x303F) {
+            return true;                       // CJK 标点
+        }
+        if (c >= 0xF900 && c <= 0xFAFF) {
+            return true;                       // CJK 兼容表意文字
+        }
+        if (c >= 0xFF01 && c <= 0xFF60) {
+            return true;                       // 全角字符
+        }
+        if (c >= 0xFFE0 && c <= 0xFFE6) {
+            return true;                       // 全角符号
+        }
+        if (c >= 0x2010 && c <= 0x203A) {
+            return true;                       // 常见标点（– — ‘ ’ “ ” … 等）
+        }
+        if (c == 0x00A0 || c == 0x2026 || c == 0x2190 || c == 0x2192) {
+            return true;                       // 不换行空格 / 省略号 / 箭头
+        }
+        return false;
     }
 
     /** 文档是否存在（消费者用它判断「这消息是不是来晚了」）。 */
