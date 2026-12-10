@@ -80,6 +80,18 @@ public interface LongTermMemoryRepository {
     int deleteExpiredBefore(String userId, java.time.LocalDateTime before);
 
     /**
+     * ★ 站 32 阶段五：<b>立即写入</b>（不推进游标）。
+     *
+     * <p>★ 为什么单独一条路径：游标是「后台抽取学到哪了」的水位；
+     * 工具写入的内容<b>不在消息流里</b> ⇒ 推进游标会把那批发言标记成「已学」而实际没学
+     * ⇒ 工具写入<b>只应用编辑、不碰游标</b>。</p>
+     *
+     * @param edit 编辑计划
+     * @return 实际写入/删除的条数
+     */
+    int commitNow(String userId, LongTermMemoryEdit edit);
+
+    /**
      * 提交一批后台学习的结果：<b>CAS 推进游标 + 应用编辑</b>，同一事务。
      *
      * @param userId       用户

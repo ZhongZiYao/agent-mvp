@@ -100,6 +100,47 @@ public class MybatisLongTermMemoryRepository implements LongTermMemoryRepository
     }
 
     @Override
+    public int commitNow(String userId, LongTermMemoryEdit edit) {
+        if (transactionTemplate == null) {
+            return applyEdit(userId, edit);
+        }
+        Integer result = transactionTemplate.execute(status -> applyEdit(userId, edit));
+        return result == null ? 0 : result;
+    }
+
+    /** 应用编辑（不含游标推进）—— 返回影响条数。 */
+    private int applyEdit(String userId, LongTermMemoryEdit edit) {
+        if (edit.clearAll()) {
+            return memoryMapper.delete(Wrappers.lambdaQuery(LongTermMemoryDO.class)
+                    .eq(LongTermMemoryDO::getUserId, userId));
+        }
+        int touched = 0;
+        for (String id : edit.deleteIds()) {
+            requireHit(memoryMapper.invalidate(userId, Long.parseLong(id)), "删除 " + id);
+            touched++;
+        }
+        for (LongTermMemoryEdit.Update update : edit.updates()) {
+            requireHit(memoryMapper.updateContent(userId, Long.parseLong(update.id()), update.content(),
+                            update.category() == null ? null : update.category().name(),
+                            LongTermMemoryItem.SOURCE_BACKGROUND, update.sourceMessageId(), update.expressedAt()),
+                    "修改 " + update.id());
+            touched++;
+        }
+        for (LongTermMemoryEdit.Addition addition : edit.additions()) {
+            LongTermMemoryDO row = new LongTermMemoryDO();
+            row.setUserId(userId);
+            row.setContent(addition.content());
+            row.setCategory(addition.category() == null ? null : addition.category().name());
+            row.setSourceType(LongTermMemoryItem.SOURCE_BACKGROUND);
+            row.setSourceMessageId(addition.sourceMessageId());
+            row.setExpressedAt(addition.expressedAt());
+            requireHit(memoryMapper.insert(row), "新增");
+            touched++;
+        }
+        return touched;
+    }
+
+    @Override
     public boolean commitBackground(String userId, String expectedCursor, String nextCursor,
                                     LongTermMemoryEdit edit) {
         if (transactionTemplate == null) {

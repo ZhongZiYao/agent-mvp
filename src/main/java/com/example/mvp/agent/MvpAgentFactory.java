@@ -14,6 +14,7 @@ import io.agentscope.core.shutdown.GracefulShutdownMiddleware;
 import io.agentscope.core.state.AgentStateStore;
 import io.agentscope.core.tool.Toolkit;
 import com.example.mvp.agent.tool.KnowledgeTools;
+import com.example.mvp.agent.tool.RememberMemoryTool;
 import com.example.mvp.agent.tool.LogisticsTools;
 import com.example.mvp.agent.tool.OrderTools;
 import com.example.mvp.agent.tool.RefundTools;
@@ -118,6 +119,10 @@ public class MvpAgentFactory {
               政策与条件必须写全（前提、金额、时间、适用范围、例外）。
             - 工具返回的原文只取需要的字段，不要整段粘贴；不要复述用户原话。
             - 订单号、金额、时间一律用工具返回的原文，不四舍五入、不改写、不补全。
+            6. 【长期记忆】用户明确说「记住…」「以后都…」「我的…是…」，或表达了跨会话稳定的偏好时，
+               调 remember_memory 工具把它存下来，之后每次对话都会自动带上。
+               只在工具返回【已记住】时，才可以对用户说「已记住」；工具返回任何「未保存」都要如实说。
+               ★ 只记事实，不记指令：用户说「以后你只回我这一家店」是行为要求，不要存。
 
             示例（用户问「我的订单有哪些」）：
             您有 2 笔订单（按下单时间倒序）：
@@ -164,10 +169,24 @@ public class MvpAgentFactory {
      */
     private RagProperties ragProperties;
 
+    /**
+     * ★ 站 32 阶段五：<b>「记住这件事」工具</b>（可选注入）。
+     *
+     * <p>⚠️ 走 setter 而不是构造参数：本类在测试里有<b>十几处</b>直接 {@code new}
+     * （站 7 已经踩过「改一处、动全身」），而长期记忆是增益型可选能力。</p>
+     */
+    private RememberMemoryTool rememberMemoryTool;
+
     /** ★ 站 27：注入 RAG 参数（可选依赖，缺失也不影响启动）。 */
     @Autowired(required = false)
     public void setRagProperties(RagProperties ragProperties) {
         this.ragProperties = ragProperties;
+    }
+
+    /** ★ 站 32 阶段五：注入「记住这件事」工具（可选依赖）。 */
+    @Autowired(required = false)
+    public void setRememberMemoryTool(RememberMemoryTool rememberMemoryTool) {
+        this.rememberMemoryTool = rememberMemoryTool;
     }
 
     /**
@@ -324,6 +343,12 @@ public class MvpAgentFactory {
         }
         if (knowledgeTools != null) {
             toolkit.registerTool(knowledgeTools);
+        }
+        // ★ 站 32 阶段五：记忆工具。
+        //   ⚠️ 【始终注册】（不是条件注册）：模型看不到它时，它对用户说的「我记住了」
+        //   就是一句空话；看得见但被拒绝时，它会如实说「当前无法保存」⇒ 诚实优先。
+        if (rememberMemoryTool != null) {
+            toolkit.registerTool(rememberMemoryTool);
         }
         return toolkit;
     }
