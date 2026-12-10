@@ -112,10 +112,14 @@ public class KnowledgeAdminController {
         }).toList());
     }
 
-    /** 预览原文。 */
+    /**
+     * 预览内容（★ 站 31：文本类给原文，富文档给解析后的文本；绝不再返回二进制）。
+     *
+     * <p>返回 {@code {content, mode, truncated, note}}。</p>
+     */
     @GetMapping("/documents/{docId}/preview")
-    public Result<Map<String, String>> preview(@PathVariable String docId) {
-        return Result.success(Map.of("content", adminService.preview(docId)));
+    public Result<Map<String, Object>> preview(@PathVariable String docId) {
+        return Result.success(adminService.preview(docId));
     }
 
     private static String currentUser(HttpServletRequest request) {

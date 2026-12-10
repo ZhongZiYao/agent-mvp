@@ -251,17 +251,27 @@ async function remove(doc: KnowledgeDocumentVO): Promise<void> {
   }
 }
 
-/** 预览原文。 */
+/**
+ * 预览内容（★ 站 31）。
+ *
+ * <p>★ 后端现在按 MIME 分流（文本类给原文、富文档给解析后的文本）⇒
+ * 前端要把「这是哪一种」说清楚，否则管理员会以为看到的是原件。</p>
+ */
 async function preview(doc: KnowledgeDocumentVO): Promise<void> {
   previewVisible.value = true
   previewLoading.value = true
   previewContent.value = ''
   previewName.value = doc.docName
+  previewNote.value = ''
+  previewMode.value = 'text'
   try {
     const result = await knowledgeApi.previewDocument(doc.docId)
     previewContent.value = result.content
+    previewMode.value = result.mode ?? 'text'
+    previewNote.value = result.note ?? ''
   } catch (e) {
     previewContent.value = `（读取失败：${e instanceof Error ? e.message : '未知错误'}）`
+    previewNote.value = ''
   } finally {
     previewLoading.value = false
   }
@@ -282,6 +292,10 @@ const previewVisible = ref(false)
 const previewLoading = ref(false)
 const previewContent = ref('')
 const previewName = ref('')
+/** ★ 站 31：预览给的是「原文」还是「解析后的文本」。 */
+const previewMode = ref<'text' | 'parsed'>('text')
+/** ★ 站 31：后端给的说明（为什么不是原文 / 是否截断）。 */
+const previewNote = ref('')
 
 // ────────────────────────────── 展示辅助 ──────────────────────────────
 
@@ -529,10 +543,18 @@ onUnmounted(() => {
     <!-- ── 原文预览 ─────────────────────────────────────────────────── -->
     <el-dialog
       v-model="previewVisible"
-      :title="`原文预览 · ${previewName}`"
+      :title="`${previewMode === 'parsed' ? '解析后内容' : '原文'}预览 · ${previewName}`"
       width="820px"
       top="6vh"
     >
+      <el-alert
+        v-if="previewNote"
+        class="preview-note"
+        type="info"
+        show-icon
+        :closable="false"
+        :title="previewNote"
+      />
       <pre v-loading="previewLoading" class="preview-body">{{ previewContent }}</pre>
     </el-dialog>
   </div>
@@ -685,6 +707,10 @@ onUnmounted(() => {
 }
 
 /* ── 预览 ───────────────────────────────────────────────────────────── */
+.preview-note {
+  margin-bottom: 10px;
+}
+
 .preview-body {
   margin: 0;
   max-height: 62vh;

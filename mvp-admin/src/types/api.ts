@@ -88,8 +88,21 @@ export interface KnowledgeChunk {
 }
 
 /** 预览原文 —— 对应后端 {@code GET /documents/{docId}/preview}。 */
+/**
+ * 预览结果（★ 站 31）。
+ *
+ * <p>★ 原来只有 `content`，而后端把 PDF/PPTX 的**原始二进制**按 UTF-8 解成字符串返回
+ * （实测 47 万 / 372 万字符的乱码）⇒ 现在按 MIME 分流：</p>
+ * - `mode: 'text'` —— 文本类文档，给的是**原文**；
+ * - `mode: 'parsed'` —— 富文档，给的是**解析后的文本**（原始二进制浏览器看不下去）。
+ *
+ * <p>`note` 说明这次给的是哪一种、是否被截断。</p>
+ */
 export interface KnowledgePreview {
   content: string
+  mode: 'text' | 'parsed'
+  truncated: boolean
+  note: string
 }
 
 // ────────────────────────────── SSE 契约 ──────────────────────────────

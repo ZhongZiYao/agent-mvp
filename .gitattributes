@@ -1,0 +1,59 @@
+# ★ 站 31：把行尾策略写进仓库，不再依赖全局 git 配置。
+#
+# 【为什么必须有这个文件】
+# 本机 git 的全局配置是 core.autocrlf=true ⇒ **每次 checkout 都会把 LF 改写成 CRLF**
+# （文本文件一律如此）。实测：2026-12-10 那次 rebase 之后，
+# 51 份语料 .md + 188 个主代码 .java + 65 个测试 .java 全变成了 CRLF。
+#
+# ⇒ 后果有两个：
+#   ① 仓库自己写明的约定（「Java 用 LF；yml/pom 用 CRLF；.md/.sql 用 LF」）
+#      **在 checkout 之后就不成立了** —— 谁也说不清哪个状态才是「对的」；
+#   ② 同一份代码在别人机器上（autocrlf=false）检出就是 LF ⇒
+#      出现「我这能过你那不能过」的幽灵差异。
+#
+# 【本仓库的策略】
+#   · 源码 / 文档 / 脚本 / 前端：LF（跨平台一致，diff 干净）
+#   · yml / xml（配置与构建）：CRLF（Windows 生态的默认习惯）
+#   · 二进制（图片、jar、pdf…）：不转换
+#
+# ★ 加了这个文件后请跑一次 `git add --renormalize .`（把索引按新策略归一），
+#   否则索引里可能还留着按旧规则写入的行尾。
+
+* text=auto
+
+# ── 源码与文档：LF ───────────────────────────────────────────────
+*.java   text eol=lf
+*.kt     text eol=lf
+*.md     text eol=lf
+*.sql    text eol=lf
+*.py     text eol=lf
+*.sh     text eol=lf
+*.ts     text eol=lf
+*.vue    text eol=lf
+*.js     text eol=lf
+*.json   text eol=lf
+*.css    text eol=lf
+*.html   text eol=lf
+*.txt    text eol=lf
+*.properties text eol=lf
+
+# ── 配置与构建：CRLF（沿用本仓库原有习惯）────────────────────────
+# ★ 注意：同一扩展名**只写一次**（后写的覆盖先写的）⇒ 这里不再重复 *.yml/*.xml。
+pom.xml      text eol=crlf
+*.yml        text eol=crlf
+*.yaml       text eol=crlf
+*.xml        text eol=crlf
+
+# ── 二进制：一律不转换 ───────────────────────────────────────────
+*.png   binary
+*.jpg   binary
+*.jpeg  binary
+*.gif   binary
+*.webp  binary
+*.ico   binary
+*.pdf   binary
+*.zip   binary
+*.jar   binary
+*.war   binary
+*.class binary
+*.pyc   binary
