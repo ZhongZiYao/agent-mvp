@@ -127,7 +127,13 @@ mvp:
     stream: true
     temperature: 0.3
     # 注意字段名：MiniMax 已弃用 max_tokens，要求用 max_completion_tokens
-    max-completion-tokens: 1024
+    # ★ 站 32：输出预算从 1024 提到 4096。
+    #   原来 1024（≈ 700~1000 汉字）⇒ RAG 场景下模型写「政策综述式答复」必然撞上限
+    #   ⇒ 答复断在半句话（用户看着像系统坏了）。
+    #   ★ 参照：ragent 的 Anthropic 客户端默认 32000；customer_work 也是 1024，
+    #     但它的答复是工具调用后的一两句话 ⇒ 撞不到上限。我们是长答复 ⇒ 必须给够。
+    #   ★ 成本只按【实际生成】计 ⇒ 给上限不等于每次都烧满。
+    max-completion-tokens: 4096
   # ── 站 11 阶段 C：DAO 层用户范围过滤 ───────────────────────────
   # 兜底机制：DAO 层自动补 where user_id = 当前用户（阶段 A 的显式过滤是第一道）
   # 临时排查 SQL 时可以关掉：MVP_SCOPE_USER_FILTER_ENABLED=false
@@ -256,6 +262,9 @@ mvp:
     #   ★ 语义变了：站 19~29 的 chunk-size/chunk-overlap 是【框架 TextChunker 按字符硬切】
     #     的参数；站 30 起切块由【文档结构】决定（标题/段落/列表/表格），
     #     这几个参数只决定【块有多大】与【允许多大】，切点落在结构边界上。
+    # ★ 站 32：单条命中块注入上下文的字符上限（保头截尾 + 显式标注「已截断」）。
+    #   检索给的是整块正文 ⇒ 不设限的话 topK=3 就是 4000+ 字进上下文 ⇒ 模型写长答复 ⇒ 撞输出上限。
+    injection-max-chars: ${MVP_RAG_INJECTION_MAX_CHARS:800}
     chunk:
       # 块的目标大小（字符）。★ ragent 取 1024 —— 防语义稀释靠章节边界，
       # 不是靠把块压小；块太小会让 topK 名额被同一章节的碎片占满。

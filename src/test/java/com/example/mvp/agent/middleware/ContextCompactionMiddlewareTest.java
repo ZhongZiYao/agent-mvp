@@ -39,9 +39,17 @@ class ContextCompactionMiddlewareTest {
         private final String summary;
         private final boolean failOnSummary;
 
+        /** 摘要这一轮的 finish_reason（★ 站 32：非 stop ⇒ 必须放弃压缩）。 */
+        private final String summaryFinishReason;
+
         FakeModel(String summary, boolean failOnSummary) {
+            this(summary, failOnSummary, null);
+        }
+
+        FakeModel(String summary, boolean failOnSummary, String summaryFinishReason) {
             this.summary = summary;
             this.failOnSummary = failOnSummary;
+            this.summaryFinishReason = summaryFinishReason;
         }
 
         @Override
@@ -53,9 +61,12 @@ class ContextCompactionMiddlewareTest {
                 if (failOnSummary) {
                     return Flux.error(new IllegalStateException("摘要模型不可用"));
                 }
-                return Flux.just(ChatResponse.builder()
-                        .content(List.of(TextBlock.builder().text(summary).build()))
-                        .build());
+                ChatResponse.Builder builder = ChatResponse.builder()
+                        .content(List.of(TextBlock.builder().text(summary).build()));
+                if (summaryFinishReason != null) {
+                    builder.finishReason(summaryFinishReason);
+                }
+                return Flux.just(builder.build());
             }
             calls.add("answer");
             return Flux.just(ChatResponse.builder()
@@ -134,6 +145,23 @@ class ContextCompactionMiddlewareTest {
         assertFalse(record.summary().contains("13800138000"),
                 "落库的摘要里不得出现完整手机号，实际: " + record.summary());
         assertTrue(record.summary().contains("138"), "应是掩码后的号码，实际: " + record.summary());
+    }
+
+    @Test
+    @DisplayName("★ 站32：摘要被长度截断 ⇒ 放弃压缩（半截摘要不能当完整摘要用）")
+    void truncatedSummaryIsRejected() {
+        // 摘要这一轮撞了输出上限（finish_reason=length）⇒ 拿到的只是半截摘要
+        FakeModel model = new FakeModel("摘要：用户咨询订单 SO202611250001 的", false, "length");
+        ChatCompactionStore store = new InMemoryChatCompactionStore();
+        ContextCompactionMiddleware compaction =
+                new ContextCompactionMiddleware(model, store, props(100, 2));
+        ReActAgent agent = agent(model, compaction);
+
+        agent.call("我的订单 SO202611250001 到哪了？" + "x".repeat(300), ctx()).block();
+        agent.call("再问一句", ctx()).block();
+
+        assertEquals(0, store.countBySession("s1"),
+                "摘要被截断时不得留下压缩留痕（半截摘要等于把历史换成残缺版）");
     }
 
     @Test

@@ -58,13 +58,31 @@ public class KnowledgeTools {
      */
     private final int contextTopK;
 
+    /**
+     * ★ 站 32：<b>单条命中块注入上下文的字符上限</b>（≤0 = 不限制）。
+     *
+     * <p>★ 为什么要有这个：检索命中的是<b>整块正文</b>，一条块动辄 800~1500 字
+     * ⇒ topK=3 就是 4000+ 字进上下文 ⇒ 模型要写「综述式长答复」
+     * ⇒ <b>撞输出上限被截断</b>（实测：答复断在半句话，用户以为是系统坏了）。</p>
+     *
+     * <p>★ 截断的取舍：<b>保头截尾</b> —— 每条块的前 800 字通常已经含
+     * 「标题 + 政策首句」（那正是答复要引用的原文），后面的小节细节可以丢；
+     * 而且截断处会显式标注「已截断」，<b>让模型知道还有全文</b>（否则它会以为只有这些）。</p>
+     */
+    private final int injectionMaxChars;
+
     public KnowledgeTools(PolicySearch policySearch) {
         this(policySearch, 3);
     }
 
     public KnowledgeTools(PolicySearch policySearch, int contextTopK) {
+        this(policySearch, contextTopK, 0);
+    }
+
+    public KnowledgeTools(PolicySearch policySearch, int contextTopK, int injectionMaxChars) {
         this.policySearch = policySearch;
         this.contextTopK = contextTopK <= 0 ? 3 : contextTopK;
+        this.injectionMaxChars = injectionMaxChars;
     }
 
 
@@ -152,11 +170,11 @@ public class KnowledgeTools {
      * 相似度是<b>向量路</b>的 cosine（关键词路命中时<b>没有</b>相似度），
      * RRF 融合分是名次型分数、不可跨问句比较 ⇒ <b>不把它当相似度给模型看</b>。</p>
      */
-    private static String formatChunks(List<RagChunk> chunks) {
+    private String formatChunks(List<RagChunk> chunks) {
         StringBuilder sb = new StringBuilder();
         sb.append("检索到 ").append(chunks.size()).append(" 条平台政策：\n");
         for (RagChunk chunk : chunks) {
-            sb.append("- 【").append(chunk.title()).append("】").append(chunk.text());
+            sb.append("- 【").append(chunk.title()).append("】").append(clipForInjection(chunk.text()));
             sb.append("（来源：").append(blankTo(chunk.source(), "平台规则"));
             if (!chunk.category().isBlank()) {
                 sb.append("，分类：").append(chunk.category());
@@ -168,6 +186,19 @@ public class KnowledgeTools {
             sb.append("）\n");
         }
         return sb.toString().trim();
+    }
+
+    /**
+     * ★ 站 32：按注入预算裁剪单条块正文（<b>保头截尾 + 显式标注</b>）。
+     *
+     * <p>为什么标注：模型看到「…（本条已截断，完整内容见来源）」才知道
+     * <b>还有它没看到的内容</b> ⇒ 不会因为「只喂了这些」而下结论。</p>
+     */
+    private String clipForInjection(String text) {
+        if (injectionMaxChars <= 0 || text == null || text.length() <= injectionMaxChars) {
+            return text == null ? "" : text;
+        }
+        return text.substring(0, injectionMaxChars) + "…（本条已截断，完整内容见来源文件）";
     }
 
     private static String blankTo(String value, String fallback) {

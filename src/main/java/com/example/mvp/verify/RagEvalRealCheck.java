@@ -740,7 +740,9 @@ public final class RagEvalRealCheck {
                 Double.parseDouble(values.get("hybrid.vector-weight")),
                 Double.parseDouble(values.get("hybrid.keyword-weight")),
                 Double.parseDouble(values.get("hybrid.keyword-min-score")),
-                Integer.parseInt(values.get("hybrid.keyword-min-grams")));
+                Integer.parseInt(values.get("hybrid.keyword-min-grams")),
+                // ★ 站 32：注入预算（评测直接查向量表、不经过工具注入 ⇒ 取默认值即可）
+                Integer.parseInt(values.getOrDefault("injection-max-chars", "800")));
     }
 
     /** 从解析出来的 {@code mvp.rag.*} 键值里取出 {@link RerankProperties}（站 23）。 */
@@ -794,7 +796,8 @@ public final class RagEvalRealCheck {
                 vectorWeight == null ? properties.vectorWeight() : Double.parseDouble(vectorWeight),
                 keywordWeight == null ? properties.keywordWeight() : Double.parseDouble(keywordWeight),
                 keywordMinScore == null ? properties.keywordMinScore() : Double.parseDouble(keywordMinScore),
-                keywordMinGrams == null ? properties.keywordMinGrams() : Integer.parseInt(keywordMinGrams));
+                keywordMinGrams == null ? properties.keywordMinGrams() : Integer.parseInt(keywordMinGrams),
+                properties.injectionMaxChars());
     }
 
     /**
