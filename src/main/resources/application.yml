@@ -202,7 +202,7 @@ mvp:
   # ⚠️ 默认【关闭】：抽取要调一次模型做裁决（花钱 + 十几秒延迟）。
   #    打开方式：MVP_LONG_TERM_MEMORY_ENABLED=true
   long-term-memory:
-    enabled: ${MVP_LONG_TERM_MEMORY_ENABLED:false}
+    enabled: ${MVP_LONG_TERM_MEMORY_ENABLED:true}
     # 抽取门槛：该用户待整理的发言够这么多条才值得叫一次模型
     extract-min-turns: ${MVP_LONG_TERM_MEMORY_EXTRACT_MIN_TURNS:3}
     # 记忆块字符上限（按渲染后算：注入上下文时真正占的地方）
