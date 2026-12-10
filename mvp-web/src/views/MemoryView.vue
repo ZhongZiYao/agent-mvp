@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-import { deleteMemory, listMemories } from '@/api/memory'
+import { clearAllMemories, deleteMemory, getMemoryConsent, listMemories, setMemoryConsent } from '@/api/memory'
 import type { MemoryItem } from '@/api/memory'
 
 /**
@@ -26,17 +26,56 @@ const loading = ref(false)
 const error = ref('')
 /** 正在删除的那条（用于禁用它的按钮）。 */
 const deletingId = ref('')
+/** ★ 站 32 阶段四：记忆开关（关 = 停止写入与注入，但保留数据）。 */
+const consentEnabled = ref(true)
+/** 正在执行开关/清空动作。 */
+const busy = ref(false)
 
 async function load(): Promise<void> {
   loading.value = true
   error.value = ''
   try {
     items.value = await listMemories()
+    const consent = await getMemoryConsent()
+    consentEnabled.value = consent.enabled
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e)
     items.value = []
   } finally {
     loading.value = false
+  }
+}
+
+/** 开关记忆（暂停 / 恢复）。 */
+async function toggleConsent(): Promise<void> {
+  busy.value = true
+  error.value = ''
+  try {
+    const next = !consentEnabled.value
+    const consent = await setMemoryConsent(next)
+    consentEnabled.value = consent.enabled
+    await load()
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : String(e)
+  } finally {
+    busy.value = false
+  }
+}
+
+/** 清空全部记忆（不可撤销 ⇒ 二次确认）。 */
+async function clearAll(): Promise<void> {
+  if (!window.confirm('确定要清空系统记住的关于你的全部信息吗？此操作不可撤销。')) {
+    return
+  }
+  busy.value = true
+  error.value = ''
+  try {
+    await clearAllMemories()
+    await load()
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : String(e)
+  } finally {
+    busy.value = false
   }
 }
 
@@ -74,6 +113,21 @@ onMounted(() => {
       这些是从你之前的对话里记下来的偏好与约束，<b>会影响之后的每一次对话</b>。
       不想要了就删掉它。
     </p>
+
+    <div class="memory-actions">
+      <button class="btn btn-ghost" type="button" :disabled="busy" @click="toggleConsent">
+        {{ consentEnabled ? '暂停记忆（保留数据）' : '开启记忆' }}
+      </button>
+      <button
+        class="btn btn-ghost memory-danger"
+        type="button"
+        :disabled="busy || items.length === 0"
+        @click="clearAll"
+      >
+        清空全部
+      </button>
+      <span v-if="!consentEnabled" class="memory-off-note">已暂停：系统不再记录也不再使用。</span>
+    </div>
 
     <p v-if="error" class="memory-error">{{ error }}</p>
     <p v-else-if="loading" class="memory-loading">加载中…</p>
@@ -151,6 +205,20 @@ onMounted(() => {
   font-size: 13px;
   line-height: 1.7;
   color: var(--text-muted, #6b7280);
+}
+.memory-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.memory-danger {
+  color: #b91c1c;
+}
+.memory-off-note {
+  font-size: 11px;
+  color: #b45309;
 }
 .memory-list {
   margin: 0;

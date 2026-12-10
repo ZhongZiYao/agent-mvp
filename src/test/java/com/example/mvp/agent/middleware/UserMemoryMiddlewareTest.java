@@ -27,11 +27,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class UserMemoryMiddlewareTest {
 
     private static LongTermMemoryProperties props(boolean enabled, int maxChars) {
-        return new LongTermMemoryProperties(enabled, 3, maxChars, 50, 20, 3, 2, 0.2);
+        return new LongTermMemoryProperties(enabled, 3, maxChars, 50, 20, 3, 2, 0.2, 90, true);
     }
 
     private static LongTermMemoryProperties props(boolean enabled, int maxChars, int recallTopK) {
-        return new LongTermMemoryProperties(enabled, 3, maxChars, 50, 20, recallTopK, 2, 0.2);
+        return new LongTermMemoryProperties(enabled, 3, maxChars, 50, 20, recallTopK, 2, 0.2, 90, true);
     }
 
     private static Msg system(String text) {
@@ -162,7 +162,7 @@ class UserMemoryMiddlewareTest {
         UserMemoryMiddleware middleware = middleware(repository, props(true, 1500));
 
         LongTermMemoryItem.Snapshot recalled =
-                middleware.recallFrom(repository.listActiveItems("u1"), "我要开发票，抬头用什么？");
+                middleware.recallFrom(repository.listActiveItems("u1"), "我要开发票，抬头用什么？", true);
 
         // ★ 结果是【发票那条（相关性召回）+ 收货地址那条（身份类无条件注入）】
         //   「以后我的收货地址…」命中身份标记词「我的收货地址」⇒ 规则判成 IDENTITY。
@@ -179,7 +179,7 @@ class UserMemoryMiddlewareTest {
         UserMemoryMiddleware middleware = middleware(repository, props(true, 1500));
 
         LongTermMemoryItem.Snapshot recalled =
-                middleware.recallFrom(repository.listActiveItems("u1"), "今天天气怎么样？");
+                middleware.recallFrom(repository.listActiveItems("u1"), "今天天气怎么样？", true);
 
         assertTrue(recalled.items().isEmpty());
     }
@@ -193,7 +193,7 @@ class UserMemoryMiddlewareTest {
         UserMemoryMiddleware middleware = middleware(repository, props(true, 1500, 0));
 
         LongTermMemoryItem.Snapshot recalled =
-                middleware.recallFrom(repository.listActiveItems("u1"), "今天天气怎么样？");
+                middleware.recallFrom(repository.listActiveItems("u1"), "今天天气怎么样？", true);
 
         assertEquals(2, recalled.items().size(), "Top-K=0 ⇒ 全量注入");
     }
@@ -226,7 +226,7 @@ class UserMemoryMiddlewareTest {
 
         // ★ 一个跟身份无关的问题 ⇒ 偏好那条召不回来，但身份那条必须在
         LongTermMemoryItem.Snapshot recalled =
-                middleware.recallFrom(repository.listActiveItems("u1"), "今天天气怎么样？");
+                middleware.recallFrom(repository.listActiveItems("u1"), "今天天气怎么样？", true);
 
         assertEquals(1, recalled.items().size(), "只该注入身份那条，实际: " + recalled.contents());
         assertTrue(recalled.contents().get(0).contains("张三"));

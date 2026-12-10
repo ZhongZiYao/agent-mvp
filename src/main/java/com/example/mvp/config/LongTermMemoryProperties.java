@@ -30,7 +30,9 @@ public record LongTermMemoryProperties(
         Integer backgroundLimit,
         Integer recallTopK,
         Integer recallMinGrams,
-        Double recallRareRatio) {
+        Double recallRareRatio,
+        Integer retentionDays,
+        Boolean cleanupEnabled) {
 
 
     private static final int DEFAULT_EXTRACT_MIN_TURNS = 3;
@@ -40,6 +42,8 @@ public record LongTermMemoryProperties(
     private static final int DEFAULT_RECALL_TOP_K = 3;
     private static final int DEFAULT_RECALL_MIN_GRAMS = 2;
     private static final double DEFAULT_RECALL_RARE_RATIO = 0.2D;
+    /** ★ 站 32 阶段四：保留期（天）。默认 90 天 —— 记忆是个人信息，不能无限期留存。 */
+    private static final int DEFAULT_RETENTION_DAYS = 90;
 
     /** 总开关（默认关）。 */
     public boolean resolvedEnabled() {
@@ -92,5 +96,20 @@ public record LongTermMemoryProperties(
     public double resolvedRecallRareRatio() {
         return recallRareRatio == null || recallRareRatio <= 0
                 ? DEFAULT_RECALL_RARE_RATIO : recallRareRatio;
+    }
+
+    /**
+     * ★ 站 32 阶段四：<b>保留期（天）</b>。
+     *
+     * <p>记忆是从用户自己的话里抽出来的个人信息 ⇒ 不能无限期留存。
+     * customer_work 用 180 天；本项目取 90 天（demo 数据量小，留更短）。</p>
+     */
+    public int resolvedRetentionDays() {
+        return retentionDays == null ? DEFAULT_RETENTION_DAYS : retentionDays;
+    }
+
+    /** ★ 站 32 阶段四：是否开启定时清理。 */
+    public boolean resolvedCleanupEnabled() {
+        return cleanupEnabled == null || cleanupEnabled;
     }
 }

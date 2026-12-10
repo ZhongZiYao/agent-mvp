@@ -3,6 +3,7 @@ package com.example.mvp.agent.middleware;
 import com.example.mvp.agent.context.AgentContextChars;
 import com.example.mvp.config.LongTermMemoryProperties;
 import com.example.mvp.memory.LongTermMemoryBlock;
+import com.example.mvp.memory.LongTermMemoryConsent;
 import com.example.mvp.memory.LongTermMemoryItem;
 import com.example.mvp.memory.LongTermMemoryRecall;
 import com.example.mvp.memory.LongTermMemoryRepository;
@@ -127,9 +128,16 @@ public class UserMemoryMiddleware implements MiddlewareBase {
             return LongTermMemoryItem.Snapshot.empty();
         }
         try {
+            // ★ 站 32 阶段四：用户关了记忆开关 ⇒ 本轮不注入（撤回即停止处理）
+            LongTermMemoryConsent consent = CurrentUserContext.callWith(userId,
+                    () -> repository.loadConsent(userId));
+            if (consent != null && !consent.enabled()) {
+                return LongTermMemoryItem.Snapshot.empty();
+            }
             LongTermMemoryItem.Snapshot snapshot = CurrentUserContext.callWith(userId, () -> {
                 List<LongTermMemoryItem> active = repository.listActiveItems(userId);
-                LongTermMemoryItem.Snapshot recalled = recallFrom(active, question);
+                LongTermMemoryItem.Snapshot recalled = recallFrom(active, question,
+                        consent == null || consent.enabled());
                 long identityCount = recalled.items().stream()
                         .filter(i -> i.category() == LongTermMemoryItem.Category.IDENTITY).count();
                 log.info("[memory] 记忆召回：有效 {} 条（身份 {} 条），问题「{}」⇒ 注入 {} 条：{}",
@@ -153,7 +161,12 @@ public class UserMemoryMiddleware implements MiddlewareBase {
      *
      * <p>★ {@code topK = 0} ⇒ 不召回，全量注入。</p>
      */
-    LongTermMemoryItem.Snapshot recallFrom(List<LongTermMemoryItem> active, String question) {
+    public LongTermMemoryItem.Snapshot recallFrom(List<LongTermMemoryItem> active, String question,
+                                                   boolean consentEnabled) {
+        // ★ 开关关 ⇒ 一条都不注入（撤回即停止处理）
+        if (!consentEnabled) {
+            return LongTermMemoryItem.Snapshot.empty();
+        }
         if (properties.resolvedRecallTopK() <= 0) {
             return new LongTermMemoryItem.Snapshot(active);
         }

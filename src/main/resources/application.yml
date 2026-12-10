@@ -219,6 +219,10 @@ mvp:
     recall-min-grams: ${MVP_LONG_TERM_MEMORY_RECALL_MIN_GRAMS:2}
     # 稀有词判定：命中【单个】gram 时，它出现在不超过这个比例的记忆里 ⇒ 算专有词 ⇒ 放行
     recall-rare-ratio: ${MVP_LONG_TERM_MEMORY_RECALL_RARE_RATIO:0.2}
+    # ★ 保留期（天）：记忆是个人信息，不能无限期留存（customer_work 用 180 天）
+    retention-days: ${MVP_LONG_TERM_MEMORY_RETENTION_DAYS:90}
+    # 定时清理开关（清理间隔由 cleanup-interval-ms 控制）
+    cleanup-enabled: ${MVP_LONG_TERM_MEMORY_CLEANUP_ENABLED:true}
 
   # ── 站 5：会话状态存储选型 ────────────────────────────────
   # 框架给了接口 + 四个现成实现（InMemory / JsonFile / Redis / MySQL），

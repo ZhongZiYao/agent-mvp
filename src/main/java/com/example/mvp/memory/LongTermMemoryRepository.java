@@ -54,6 +54,32 @@ public interface LongTermMemoryRepository {
     boolean invalidate(String userId, String id);
 
     /**
+     * ★ 站 32 阶段四：读用户的记忆开关。
+     *
+     * @return 开关状态；<b>从未设置过返回 null</b>（调用方按「默认允许」处理）
+     */
+    LongTermMemoryConsent loadConsent(String userId);
+
+    /**
+     * ★ 站 32 阶段四：写用户的记忆开关。
+     */
+    void saveConsent(String userId, boolean enabled);
+
+    /**
+     * ★ 站 32 阶段四：清空某个用户的<b>全部</b>记忆（用户说「把我记的关于我的东西全删了」）。
+     *
+     * @return 清掉多少条
+     */
+    int clearAll(String userId);
+
+    /**
+     * ★ 站 32 阶段四：删除某个用户在给定时间<b>之前</b>写入的记忆（保留期清理）。
+     *
+     * @return 删掉多少条
+     */
+    int deleteExpiredBefore(String userId, java.time.LocalDateTime before);
+
+    /**
      * 提交一批后台学习的结果：<b>CAS 推进游标 + 应用编辑</b>，同一事务。
      *
      * @param userId       用户

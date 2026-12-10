@@ -26,6 +26,9 @@ public class InMemoryLongTermMemoryRepository implements LongTermMemoryRepositor
     /** userId → 游标行是否存在（区分「没有游标」与「游标值为空」）。 */
     private final Map<String, Boolean> cursorRows = new ConcurrentHashMap<>();
 
+    /** userId → 记忆开关。 */
+    private final Map<String, LongTermMemoryConsent> consents = new ConcurrentHashMap<>();
+
     private final AtomicLong idGenerator = new AtomicLong(0);
 
     @Override
@@ -48,6 +51,42 @@ public class InMemoryLongTermMemoryRepository implements LongTermMemoryRepositor
             return null;
         }
         return new LongTermMemoryCursor(userId, cursors.get(userId));
+    }
+
+    @Override
+    public LongTermMemoryConsent loadConsent(String userId) {
+        return consents.get(userId);
+    }
+
+    @Override
+    public void saveConsent(String userId, boolean enabled) {
+        consents.put(userId, new LongTermMemoryConsent(userId, enabled, java.time.LocalDateTime.now()));
+    }
+
+    @Override
+    public int clearAll(String userId) {
+        List<LongTermMemoryItem> items = byUser.get(userId);
+        if (items == null) {
+            return 0;
+        }
+        synchronized (items) {
+            int size = items.size();
+            items.clear();
+            return size;
+        }
+    }
+
+    @Override
+    public int deleteExpiredBefore(String userId, java.time.LocalDateTime before) {
+        List<LongTermMemoryItem> items = byUser.get(userId);
+        if (items == null || before == null) {
+            return 0;
+        }
+        synchronized (items) {
+            int size = items.size();
+            items.removeIf(item -> item.expressedAt() != null && item.expressedAt().isBefore(before));
+            return size - items.size();
+        }
     }
 
     @Override
@@ -75,6 +114,13 @@ public class InMemoryLongTermMemoryRepository implements LongTermMemoryRepositor
         cursors.put(userId, nextCursor);
         // ★ 应用编辑
         List<LongTermMemoryItem> items = byUser.computeIfAbsent(userId, k -> new ArrayList<>());
+        if (edit.clearAll()) {
+            // ★ 用户明确要求清空全部 ⇒ 这一批的其他改动一律作废
+            synchronized (items) {
+                items.clear();
+            }
+            return true;
+        }
         synchronized (items) {
             for (String id : edit.deleteIds()) {
                 items.removeIf(item -> id.equals(item.id()));
