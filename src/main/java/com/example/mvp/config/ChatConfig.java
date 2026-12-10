@@ -19,7 +19,6 @@ import io.agentscope.core.model.Model;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -115,22 +114,35 @@ public class ChatConfig {
     }
 
     /**
-     * ★ 站 11 阶段 B6：上下文压缩中间件。
+     * ★ 站 32 阶段一：<b>上下文预算中间件</b>（裁剪 + 压缩）。
      *
      * <p><b>它是一个 {@code MiddlewareBase} Bean ⇒ 治理装配器会自动把它挂进
      * {@code MvpGovernanceAssembler.applyTo}</b>（那个装配器收集容器里所有
      * {@code MiddlewareBase} Bean）—— 不用改工厂，也就不会漏挂。</p>
      *
-     * <p><b>默认不注册</b>（{@code mvp.memory.compaction.enabled=false}）：
-     * 压缩要调模型（花钱 + 延迟），短对话不需要。</p>
+     * <p><b>★ 站 32 阶段一改了什么</b>：以前这个 Bean 由
+     * {@code mvp.memory.compaction.enabled} 控制注册（默认不注册）。
+     * 现在<b>无条件注册</b>，因为它承担了两件事，而它们的开关不同：</p>
+     * <ul>
+     *   <li><b>裁剪</b>（把老工具结果换成占位）—— 纯本地、不调模型、不花钱
+     *       ⇒ <b>默认开</b>（{@code mvp.memory.trim-enabled=false} 可关）；</li>
+     *   <li><b>压缩</b>（调模型做摘要）—— 花钱 + 阻塞首字
+     *       ⇒ <b>默认关</b>（{@code mvp.memory.compaction-enabled=true} 才开）。</li>
+     * </ul>
+     * <p>两道门都由<b>同一个总预算</b>派生（{@code mvp.memory.context-window-chars}）：
+     * 裁剪门 0.5×、压缩门 0.8×、保留段 0.2×。</p>
      */
     @Bean
-    @ConditionalOnProperty(name = "mvp.memory.compaction.enabled", havingValue = "true")
     public ContextCompactionMiddleware contextCompactionMiddleware(Model model,
                                                                    ChatCompactionStore store,
                                                                    MemoryProperties properties) {
-        log.info("[compaction] 上下文压缩已启用（阈值 {} 字符，保留最近 {} 条）",
-                properties.resolvedCompactionTriggerChars(), properties.resolvedCompactionKeepMessages());
+        log.info("[context-budget] 一轮上下文预算 {} 字符：裁剪门 {} / 压缩门 {} / 保留段 {}；裁剪 {}，压缩 {}",
+                properties.resolvedContextWindowChars(),
+                properties.resolvedTrimTriggerChars(),
+                properties.resolvedCompactionTriggerChars(),
+                properties.resolvedKeepRecentChars(),
+                properties.resolvedTrimEnabled() ? "开" : "关",
+                properties.resolvedCompactionEnabled() ? "开" : "关");
         return new ContextCompactionMiddleware(model, store, properties);
     }
 
