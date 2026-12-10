@@ -130,10 +130,19 @@ public class ContextCompactionMiddleware implements MiddlewareBase {
                             List.of(), options)
                     .collectList()
                     .block();
-            return extractText(responses);
+            String summaryText = extractText(responses);
+            // ★ 摘要没正常结束（被长度截断）⇒ 放弃压缩，保留原上下文
+            if (summaryText == null) {
+                return null;
+            }
+            return summaryText;
         })
                 .subscribeOn(Schedulers.boundedElastic())
                 .map(rawSummary -> {
+                    if (rawSummary == null) {
+                        // ★ 摘要被截断 ⇒ 放弃压缩（不改状态、不留痕、不算这次压缩）
+                        return input;
+                    }
                     // ★ 摘要落库前脱敏（复用出站脱敏的同一个纯函数）
                     String summary = RedactionMiddleware.mask(rawSummary.trim());
                     // ★★ 守卫：压缩后必须【真的变小】。
@@ -223,8 +232,50 @@ public class ContextCompactionMiddleware implements MiddlewareBase {
         return sb.toString();
     }
 
-    /** 模型响应 → 文本。 */
+    /**
+     * 模型响应 → 文本，<b>并检查这一轮是否正常结束</b>（★ 站 32，照 ragent 的做法）。
+     *
+     * <p>★ 为什么必须检查：摘要是<b>用模型生成的一段文字</b>，
+     * 它自己也会撞输出上限（{@code compaction-summary-max-chars}）⇒
+     * <b>半截摘要会被当成完整摘要用</b> ⇒ 上下文被替换成一段残缺的历史 ⇒
+     * 模型之后拿着「残缺的历史」推理，错的还不知道错在哪。</p>
+     *
+     * <p>★ ragent 的同一处防护：{@code AgentConversationSummarizer:181}
+     * —— {@code if (!FINISH_REASON_STOP.equals(finishReason)) { 放弃本次压缩 }}。</p>
+     *
+     * @return 正常结束时的摘要文本；<b>被截断时返回 null</b>（调用方应放弃本次压缩）
+     */
     private static String extractText(List<ChatResponse> responses) {
+        if (responses == null || responses.isEmpty()) {
+            return null;
+        }
+        // ★ 最后一个响应才是这一轮的终态（流式下前面的是增量片段）
+        ChatResponse last = responses.get(responses.size() - 1);
+        String finishReason = last.getFinishReason();
+        if (finishReason != null && !FINISH_REASON_STOP.equalsIgnoreCase(finishReason)) {
+            log.warn("[compaction] 摘要未正常结束（finishReason={}），放弃本次压缩", finishReason);
+            return null;
+        }
+        StringBuilder sb = new StringBuilder();
+        for (ChatResponse response : responses) {
+            List<ContentBlock> blocks = response.getContent();
+            if (blocks == null) {
+                continue;
+            }
+            for (ContentBlock block : blocks) {
+                if (block instanceof TextBlock text) {
+                    sb.append(text.getText());
+                }
+            }
+        }
+        return sb.toString();
+    }
+
+    /** 框架在「正常结束」时给的 finish_reason。 */
+    private static final String FINISH_REASON_STOP = "stop";
+
+    /** 模型响应 → 文本（旧版实现，保留给不关心结束原因的场景）。 */
+    private static String extractTextUnchecked(List<ChatResponse> responses) {
         if (responses == null || responses.isEmpty()) {
             return "";
         }

@@ -25,7 +25,7 @@ class RetrievalFunnelTest {
     private static RagProperties properties(int topK, int recallBudget) {
         return new RagProperties(true, null, null, 1024, "cs_knowledge_vector",
                 topK, recallBudget, 0.65, 0.05, 300, 50,
-                true, "bigram", 20, 3.0, 1.0, 1.6, 2);
+                true, "bigram", 20, 3.0, 1.0, 1.6, 2, null);
     }
 
     @Test
@@ -73,7 +73,7 @@ class RetrievalFunnelTest {
     void defaultFunnel() {
         RagProperties properties = new RagProperties(null, null, null, null, null,
                 null, null, null, null, null, null,
-                null, null, null, null, null, null, null);
+                null, null, null, null, null, null, null, null);
 
         assertTrue(properties.resolvedRecallBudget() >= properties.resolvedTopK(),
                 "默认漏斗必须合法：召回 ≥ 最终");

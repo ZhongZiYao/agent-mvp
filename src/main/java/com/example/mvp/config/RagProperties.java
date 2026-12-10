@@ -51,13 +51,21 @@ public record RagProperties(
         // ★ 站 25：关键词路的命中下限（语料变大后 IDF 基线变了 ⇒ 必须重量）
         Double keywordMinScore,
         // ★ 站 25：关键词路至少要命中几个不同的 gram（单 gram 可能是跨词边界的巧合）
-        Integer keywordMinGrams) {
+        Integer keywordMinGrams,
+        // ★ 站 32：单条命中块的【注入上限】（字符）。
+        //   检索命中的是【整块正文】，一条块动辄 800~1500 字 ⇒ topK=3 就是 4000+ 字进上下文
+        //   ⇒ 模型要写「综述式长答复」⇒ 撞输出上限被截断（实测：答复断在半句话）。
+        //   ⇒ 这里给单条块封顶（默认 800，够覆盖「标题 + 政策首句」这段最有用的部分），
+        //   截断处标注「已截断」，让模型知道还有全文。
+        Integer injectionMaxChars) {
 
     private static final boolean DEFAULT_ENABLED = true;
     private static final String DEFAULT_BASE_URL = "http://127.0.0.1:11434";
     private static final String DEFAULT_MODEL = "bge-m3:latest";
     private static final int DEFAULT_DIMENSIONS = 1024;
     private static final String DEFAULT_TABLE = "cs_knowledge_vector";
+    /** ★ 站 32：单条命中块注入上下文的字符上限（默认）。 */
+    private static final int DEFAULT_INJECTION_MAX_CHARS = 800;
     /**
      * 最终进 LLM 的条数（漏斗第三段，ragent 叫 {@code contextTopK}）。
      *
@@ -235,6 +243,16 @@ public record RagProperties(
 
     public int resolvedKeywordMinGrams() {
         return keywordMinGrams == null || keywordMinGrams <= 0 ? DEFAULT_KEYWORD_MIN_GRAMS : keywordMinGrams;
+    }
+
+    /**
+     * 单条命中块注入上下文的字符上限（★ 站 32）。
+     *
+     * <p>≤0 表示不限制（保留旧行为）。</p>
+     */
+    public int resolvedInjectionMaxChars() {
+        return injectionMaxChars == null || injectionMaxChars <= 0
+                ? DEFAULT_INJECTION_MAX_CHARS : injectionMaxChars;
     }
 
     public int resolvedChunkSize() {

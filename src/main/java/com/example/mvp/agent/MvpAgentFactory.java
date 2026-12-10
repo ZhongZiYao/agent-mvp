@@ -223,7 +223,9 @@ public class MvpAgentFactory {
         PolicySearch policySearch = policySearchProvider == null ? null : policySearchProvider.getIfAvailable();
         // ★ 站 27：工具的「最终条数」= 漏斗第三段（默认 3）
         this.knowledgeTools = new KnowledgeTools(policySearch,
-                ragProperties == null ? 3 : ragProperties.resolvedTopK());
+                ragProperties == null ? 3 : ragProperties.resolvedTopK(),
+                // ★ 站 32：注入预算（单条命中块的字符上限）
+                ragProperties == null ? 800 : ragProperties.resolvedInjectionMaxChars());
     }
 
     /**
