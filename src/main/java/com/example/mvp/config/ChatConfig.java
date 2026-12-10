@@ -4,6 +4,7 @@ import com.example.mvp.concurrency.SessionLock;
 import com.example.mvp.concurrency.UserConcurrencyGate;
 import com.example.mvp.agent.middleware.ContextCompactionMiddleware;
 import com.example.mvp.agent.middleware.UserMemoryMiddleware;
+import com.example.mvp.agent.tool.RememberMemoryTool;
 import com.example.mvp.dao.mapper.ChatCompactionMapper;
 import com.example.mvp.dao.mapper.ChatMessageMapper;
 import com.example.mvp.dao.mapper.ChatSessionMapper;
@@ -223,6 +224,19 @@ public class ChatConfig {
                 properties.resolvedEnabled() ? "开" : "关",
                 properties.resolvedExtractMinTurns(), properties.resolvedMaxChars());
         return new LongTermMemoryLearner(repository, messageStore, judge, lock, properties);
+    }
+
+    /**
+     * ★ 站 32 阶段五：<b>「记住这件事」工具</b>（写侧的当场路径）。
+     *
+     * <p>★ 它<b>始终注册</b>（不是条件注册）：模型看不到这个工具时，
+     * 它对用户说的「我记住了」就是一句空话；
+     * 看得见但被拒绝时，它会如实说「当前无法保存」⇒ <b>诚实优先</b>。</p>
+     */
+    @Bean
+    public RememberMemoryTool rememberMemoryTool(LongTermMemoryRepository repository,
+                                                 LongTermMemoryProperties properties) {
+        return new RememberMemoryTool(repository, properties);
     }
 
     /**

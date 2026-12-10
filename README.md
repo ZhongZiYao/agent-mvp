@@ -7,7 +7,7 @@
 **技术栈**：AgentScope Java 2.0.5 · Spring Boot 4.1.3 · Java 21 · Spring MVC（站 7 从 WebFlux 换掉）
 **前端**：Vue 3.5 + TypeScript 6 + Vite 8 + Pinia 2 + Element Plus（站 9）
 **持久化**：PostgreSQL 17 + pgvector（业务库与向量库同库）· Redis（框架扩展件，自带版本 CAS）· Docker 多阶段构建 · GitHub Actions
-**测试**：后端 478 条 + 前端 56 条全绿，全部用假模型，不联网、不烧 token
+**测试**：后端 486 条 + 前端 56 条全绿，全部用假模型，不联网、不烧 token
 
 ---
 
@@ -68,6 +68,11 @@ order 数值只决定执行顺序（框架按 `order()` 降序重排），定义
 **三方对比**（ragent / customer_work / agent-mvp）：`docs/notes/long-term-memory-3way-comparison.md`
 —— agent-mvp 抄对了「记忆怎么记、怎么用」，但**没抄「记忆怎么合规」**
 （customer_work 有同意/保留期/导出/撤回四件套，缺一件就是上线前的合规硬伤）。
+
+**「记住这件事」工具**（阶段五）：`remember_memory` —— 模型在对话里判断「用户明确要求记住」时
+**当场**调它写入（0 延迟），而不是干等后台抽取 10~40 秒。
+★ 对齐 ragent 的 `flush_memory` 与 customer_work 的框架 `recordToMemory` ⇒ 三家都有「模型当场写」这条路。
+★ 工具**始终注册**：模型看不见它时它只会说空话；看得见但被拒绝时它会**如实说「当前无法保存」**。
 
 **端到端演示**：`scripts/demo_long_term_memory.py`（一条命令跑完「记录 → 跨会话召回 → 关开关 → 清空」四个环节，
 输出即证据）+ 3 分钟讲稿 `docs/notes/long-term-memory-demo-script.md`（含口播稿与故障预案）。
@@ -322,7 +327,7 @@ agent-mvp/
 │   ├── ChatStreamController           站 6：SSE 出口
 │   └── model/                         SwappableModel（模型热替换）
 ├── src/main/resources/application.yml
-├── src/test/java/com/example/mvp/    79 个测试类 / 478 条
+├── src/test/java/com/example/mvp/    80 个测试类 / 486 条
 ├── src/test/http/mvp-api.http
 ├── mvp-web/                         前端（流式对话 / 32 条测试）
 │   └── narrow-check.html            窄屏布局核对工具（仅 dev server 可见，不进生产构建）

@@ -95,6 +95,42 @@ public class InMemoryLongTermMemoryRepository implements LongTermMemoryRepositor
     }
 
     @Override
+    public int commitNow(String userId, LongTermMemoryEdit edit) {
+        List<LongTermMemoryItem> items = byUser.computeIfAbsent(userId, k -> new ArrayList<>());
+        int touched = 0;
+        synchronized (items) {
+            if (edit.clearAll()) {
+                touched = items.size();
+                items.clear();
+                return touched;
+            }
+            for (String id : edit.deleteIds()) {
+                if (items.removeIf(item -> id.equals(item.id()))) {
+                    touched++;
+                }
+            }
+            for (LongTermMemoryEdit.Update update : edit.updates()) {
+                for (int i = 0; i < items.size(); i++) {
+                    if (update.id().equals(items.get(i).id())) {
+                        items.set(i, new LongTermMemoryItem(update.id(), update.content(),
+                                update.category(), LongTermMemoryItem.SOURCE_BACKGROUND,
+                                update.sourceMessageId(), update.expressedAt()));
+                        touched++;
+                        break;
+                    }
+                }
+            }
+            for (LongTermMemoryEdit.Addition addition : edit.additions()) {
+                items.add(new LongTermMemoryItem(String.valueOf(idGenerator.incrementAndGet()),
+                        addition.content(), addition.category(), LongTermMemoryItem.SOURCE_BACKGROUND,
+                        addition.sourceMessageId(), addition.expressedAt()));
+                touched++;
+            }
+        }
+        return touched;
+    }
+
+    @Override
     public boolean commitBackground(String userId, String expectedCursor, String nextCursor,
                                     LongTermMemoryEdit edit) {
         // ★ CAS：游标必须还是我读到的那个值。
