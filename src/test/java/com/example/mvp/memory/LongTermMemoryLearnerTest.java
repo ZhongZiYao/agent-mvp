@@ -55,7 +55,7 @@ class LongTermMemoryLearnerTest {
     }
 
     private static LongTermMemoryProperties props(boolean enabled, int minTurns, int maxChars) {
-        return new LongTermMemoryProperties(enabled, minTurns, maxChars, 50, 20);
+        return new LongTermMemoryProperties(enabled, minTurns, maxChars, 50, 20, 3, 2, 0.2);
     }
 
     /** 造一个「已说了 n 条用户消息」的场景。 */

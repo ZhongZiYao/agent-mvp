@@ -7,7 +7,7 @@
 **技术栈**：AgentScope Java 2.0.5 · Spring Boot 4.1.3 · Java 21 · Spring MVC（站 7 从 WebFlux 换掉）
 **前端**：Vue 3.5 + TypeScript 6 + Vite 8 + Pinia 2 + Element Plus（站 9）
 **持久化**：PostgreSQL 17 + pgvector（业务库与向量库同库）· Redis（框架扩展件，自带版本 CAS）· Docker 多阶段构建 · GitHub Actions
-**测试**：后端 441 条 + 前端 56 条全绿，全部用假模型，不联网、不烧 token
+**测试**：后端 456 条 + 前端 56 条全绿，全部用假模型，不联网、不烧 token
 
 ---
 
@@ -59,6 +59,11 @@ order 数值只决定执行顺序（框架按 `order()` 降序重排），定义
 **人设之后、第一条用户消息之前**，一次对话只读一次库（快照缓存进 `RuntimeContext`）；
 `GET/DELETE /api/memories` + H5「我的长期记忆」面板 ⇒ **用户可见可删**
 （记忆是从用户自己的话里抽的，用户看不到也删不掉就是「系统偷偷记着用户说过的话」）。
+
+**相关性召回**（阶段三补）：按当前问题挑该注入哪几条记忆 ⇒ 打分复用检索侧的 IDF 加权
+（同一个 `BigramMatcher.bigrams` 切分）；判定是「命中 ≥2 个 gram，**或**单个 gram 但它是稀有词」
+—— ★ 第一版「命中 1 个就算」被真机日志抓到两个误召回（问「寄中通」召回「寄顺丰」、
+问「发票抬头」召回「收货地址」，共同 gram 是「邮政」「杭州」）⇒ 会把**互相矛盾**的记忆喂给模型。
 
 ★ 真机（本地 qwen3:8b）：4 句带偏好的对话 ⇒ 4 条记忆入库；第二次学习「本批=3 条、变更=0 条」
 ⇒ 增量与判重都生效。详见 `docs/notes/station32-long-term-memory-write.md`。
@@ -300,7 +305,7 @@ agent-mvp/
 │   ├── ChatStreamController           站 6：SSE 出口
 │   └── model/                         SwappableModel（模型热替换）
 ├── src/main/resources/application.yml
-├── src/test/java/com/example/mvp/    75 个测试类 / 441 条
+├── src/test/java/com/example/mvp/    76 个测试类 / 456 条
 ├── src/test/http/mvp-api.http
 ├── mvp-web/                         前端（流式对话 / 32 条测试）
 │   └── narrow-check.html            窄屏布局核对工具（仅 dev server 可见，不进生产构建）

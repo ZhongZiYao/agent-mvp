@@ -27,7 +27,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class UserMemoryMiddlewareTest {
 
     private static LongTermMemoryProperties props(boolean enabled, int maxChars) {
-        return new LongTermMemoryProperties(enabled, 3, maxChars, 50, 20);
+        return new LongTermMemoryProperties(enabled, 3, maxChars, 50, 20, 3, 2, 0.2);
+    }
+
+    private static LongTermMemoryProperties props(boolean enabled, int maxChars, int recallTopK) {
+        return new LongTermMemoryProperties(enabled, 3, maxChars, 50, 20, recallTopK, 2, 0.2);
     }
 
     private static Msg system(String text) {
@@ -146,6 +150,66 @@ class UserMemoryMiddlewareTest {
 
         assertFalse(out.messages().stream().anyMatch(UserMemoryMiddleware::isMemoryBlock),
                 "开关关着不该注入");
+    }
+
+    @Test
+    @DisplayName("★ 按当前问题筛选：问发票只注入发票那条（不相关的记忆一条都不给模型）")
+    void recallsByCurrentQuestion() {
+        InMemoryLongTermMemoryRepository repository = new InMemoryLongTermMemoryRepository();
+        repository.put("u1", "我买东西一直要电子发票，发票抬头是杭州某某科技有限公司。");
+        repository.put("u1", "以后我的收货地址默认填杭州市西湖区文三路。");
+        repository.put("u1", "我不喜欢电话催收，只接受短信通知。");
+        UserMemoryMiddleware middleware = middleware(repository, props(true, 1500));
+
+        LongTermMemoryItem.Snapshot recalled =
+                middleware.recallFrom(repository.listActiveItems("u1"), "我要开发票，抬头用什么？");
+
+        assertEquals(1, recalled.items().size(), "只该召回发票那条，实际: " + recalled.contents());
+        assertTrue(recalled.contents().get(0).contains("电子发票"));
+    }
+
+    @Test
+    @DisplayName("★ 召回不到 ⇒ 一条都不注入（模型这一轮看不到任何记忆）")
+    void injectsNothingWhenNothingIsRelevant() {
+        InMemoryLongTermMemoryRepository repository = new InMemoryLongTermMemoryRepository();
+        repository.put("u1", "我买东西一直要电子发票。");
+        UserMemoryMiddleware middleware = middleware(repository, props(true, 1500));
+
+        LongTermMemoryItem.Snapshot recalled =
+                middleware.recallFrom(repository.listActiveItems("u1"), "今天天气怎么样？");
+
+        assertTrue(recalled.items().isEmpty());
+    }
+
+    @Test
+    @DisplayName("★ Top-K=0 ⇒ 退回全量注入（关掉召回的老行为）")
+    void topKZeroFallsBackToAll() {
+        InMemoryLongTermMemoryRepository repository = new InMemoryLongTermMemoryRepository();
+        repository.put("u1", "我买东西一直要电子发票。");
+        repository.put("u1", "以后我的收货地址默认填杭州市西湖区文三路。");
+        UserMemoryMiddleware middleware = middleware(repository, props(true, 1500, 0));
+
+        LongTermMemoryItem.Snapshot recalled =
+                middleware.recallFrom(repository.listActiveItems("u1"), "今天天气怎么样？");
+
+        assertEquals(2, recalled.items().size(), "Top-K=0 ⇒ 全量注入");
+    }
+
+    @Test
+    @DisplayName("★ 当前问题 = 最后一条【非记忆块】的用户消息（工具循环中间也不取错）")
+    void currentQuestionSkipsMemoryBlock() {
+        Msg question = user("我要开发票");
+        Msg memory = Msg.builder().name(LongTermMemoryBlock.NAME).role(MsgRole.USER)
+                .textContent("<user_memory>…</user_memory>").build();
+        assertEquals("我要开发票",
+                UserMemoryMiddleware.currentQuestion(new ReasoningInput(
+                        List.of(system("你是客服"), question, memory), List.of(), null)));
+
+        // 工具循环中间：最后一条是工具结果，但问题仍是最后一条用户消息
+        Msg toolMsg = Msg.builder().role(MsgRole.TOOL).textContent("工具结果").build();
+        assertEquals("我要开发票",
+                UserMemoryMiddleware.currentQuestion(new ReasoningInput(
+                        List.of(system("你是客服"), question, toolMsg), List.of(), null)));
     }
 
     @Test
