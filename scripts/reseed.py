@@ -35,7 +35,15 @@ CORPUS = PROJECT / "src" / "main" / "resources" / "corpus" / "policies"
 EVAL_LOG_DIR = PROJECT / "docs" / "interview" / "station31-evals"
 
 
-def seed_argfile(profile: str, budget: str, dry_run: bool) -> pathlib.Path:
+def yml_max_chars() -> int:
+    """从 application.yml 读 mvp.rag.chunk.max-chars —— 与生产同源，避免语料与配置漂移。"""
+    import re
+    yml = (PROJECT / "src" / "main" / "resources" / "application.yml").read_text(encoding="utf-8")
+    m = re.search(r"max-chars:\s*\$\{MVP_RAG_MAX_CHARS:(\d+)\}", yml)
+    return int(m.group(1)) if m else 1024
+
+
+def seed_argfile(profile: str, budget: str, dry_run: bool, max_chars: int) -> pathlib.Path:
     cp = (PROJECT / "target" / "cp-run.txt").read_text(encoding="utf-8").strip().replace("\\", "/")
     classes = "target/classes;" if (PROJECT / "target" / "classes").is_dir() else ""
     # ★ 语料目录用【相对路径 + 正斜杠】：argfile 里反斜杠是转义符，
@@ -43,7 +51,8 @@ def seed_argfile(profile: str, budget: str, dry_run: bool) -> pathlib.Path:
     corpus_arg = "src/main/resources/corpus/policies"
     lines = ["-cp", '"%s%s"' % (classes, cp),
              "-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8",
-             "scripts/SeedCorpus.java", corpus_arg, "--profile", profile, "--budget", budget]
+             "scripts/SeedCorpus.java", corpus_arg, "--profile", profile, "--budget", budget,
+             "--max-chars", str(max_chars)]
     if dry_run:
         lines.append("--dry-run")
     out = PROJECT / "target" / "seed-args.txt"
@@ -60,19 +69,22 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--profile", default="full", choices=["full", "base", "plain"])
     parser.add_argument("--budget", default="1024", choices=["1024", "whole"])
+    parser.add_argument("--max-chars", type=int, default=None,
+                        help="块的目标大小（默认读 application.yml 的 mvp.rag.chunk.max-chars）")
     parser.add_argument("--tag", default="run", help="存档日志名（docs/notes/station31-evals/<tag>.log）")
     parser.add_argument("--dry-run", action="store_true", help="只切块统计，不写库、不重启、不评测")
     parser.add_argument("--no-eval", action="store_true", help="只重灌，不跑评测")
     args = parser.parse_args()
 
-    argfile = seed_argfile(args.profile, args.budget, args.dry_run)
+    max_chars = args.max_chars or yml_max_chars()
+    argfile = seed_argfile(args.profile, args.budget, args.dry_run, max_chars)
     code = run([str(JAVA), "@" + str(argfile)])
     if code != 0:
         return code
     if args.dry_run:
         return 0
 
-    print("▶ 重启应用（重建向量索引）", flush=True)
+    print("▶ 重启应用（重建向量索引）｜maxChars=%d" % max_chars, flush=True)
     code = run([sys.executable, str(HERE / "restart_app.py"), "--wait", "180"])
     if code != 0:
         return code
