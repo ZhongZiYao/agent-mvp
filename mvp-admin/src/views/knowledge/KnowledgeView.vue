@@ -300,35 +300,29 @@ const previewNote = ref('')
 // ────────────────────────────── 展示辅助 ──────────────────────────────
 
 /**
- * mime → 短类型（★ 站 31）。
+ * 短类型（★ 站 31）——**优先取文件扩展名**，取不到才回退到 mime。
  *
- * <p>完整 mime 太长（「application/vnd.openxmlformats-officedocument.presentationml.presentation」
- * 86 个字符）⇒ 在表格里必然被截断。短类型用扩展名，读起来也更像「这是个什么文件」。</p>
+ * <h3>★ 为什么不用 mime 推导</h3>
+ * <p>第一版是「从 mime 尾巴推」⇒ <b>被 OpenXML 那套命名打穿了</b>：
+ * {@code application/vnd.openxmlformats-officedocument.wordprocessingml.document}
+ * 的尾巴是 {@code document}（不是 {@code wordprocessingml}）⇒ 没映射到 {@code docx}
+ * ⇒ 表格里显示成「document」，还因为 86px 装不下而<b>折成两行</b>。</p>
+ * <p>⇒ 改成直接看<b>文件名扩展名</b>：{@code docx / pdf / pptx / md / txt …}
+ * 既短又准（扩展名本来就是给人看的那个名字），扩展名都没有时才回退 mime。</p>
  */
-function shortType(mime: string | null | undefined): string {
+function shortType(docName: string | null | undefined, mime: string | null | undefined): string {
+  const name = (docName ?? '').trim()
+  const dot = name.lastIndexOf('.')
+  if (dot > 0 && dot < name.length - 1) {
+    const ext = name.slice(dot + 1).toLowerCase()
+    if (ext.length <= 5) {
+      return ext
+    }
+  }
   if (!mime) return '—'
   if (mime.startsWith('text/')) return mime.slice(5) || 'text'
   const slash = mime.indexOf('/')
-  if (slash < 0) return mime
-  const sub = mime.slice(slash + 1)
-  // vnd.* 这类「厂商类型」用扩展名更好认：…presentationml.presentation → pptx
-  const tail = sub.split('.').pop() ?? sub
-  const known: Record<string, string> = {
-    presentationml: 'pptx',
-    wordprocessingml: 'docx',
-    'spreadsheetml': 'xlsx',
-    presentation: 'ppt',
-    wordprocessing: 'doc',
-    spreadsheet: 'xls',
-    vnd: sub.includes('opendocument') ? 'odt' : sub,
-    plain: 'txt',
-    pdf: 'pdf',
-    json: 'json',
-    xml: 'xml',
-    csv: 'csv',
-    html: 'html',
-  }
-  return known[tail] ?? tail
+  return slash < 0 ? mime : mime.slice(slash + 1)
 }
 
 /** 文件大小 → 人类可读。 */
@@ -491,7 +485,7 @@ onUnmounted(() => {
         <el-table-column label="类型" width="86">
           <template #default="{ row }">
             <el-tooltip :content="row.mimeType || '—'" placement="top" :show-after="300">
-              <span>{{ shortType(row.mimeType) }}</span>
+              <span class="type-cell">{{ shortType(row.docName, row.mimeType) }}</span>
             </el-tooltip>
           </template>
         </el-table-column>
@@ -761,6 +755,11 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   gap: 10px;
+}
+
+/* ── 类型列：短类型不折行 ─────────────────────────────────────────── */
+.type-cell {
+  white-space: nowrap;
 }
 
 /* ── 预览 ───────────────────────────────────────────────────────────── */
