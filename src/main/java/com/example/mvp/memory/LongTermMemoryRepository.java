@@ -1,0 +1,55 @@
+package com.example.mvp.memory;
+
+import java.util.List;
+
+/**
+ * ★ 站 32 阶段二：<b>长期记忆存储 SPI</b>。
+ *
+ * <p>形状对齐 ragent 的 {@code AgentMemoryRepository}，
+ * 但<b>职责收窄了</b>：只管「记忆表 + 游标」，
+ * <b>不负责读消息素材</b>（素材走 {@code ChatMessageStore}）
+ * ⇒ 两个存储各管各的，不混。</p>
+ *
+ * <h3>★ 游标是干什么的</h3>
+ * <p>后台学习是<b>增量</b>的：每次只学「上次学完之后的发言」。
+ * 游标就是那条界线（最后一个已学消息的 id）。
+ * 没有游标 ⇒ 不知道从哪开始学 ⇒ <b>宁可这次不学</b>，
+ * 也不拿「当前最新一条」去补界线（那样会漏掉中间的历史）。</p>
+ *
+ * <h3>★ 为什么提交要带 CAS</h3>
+ * <p>{@link #commitBackground} 用「期望的旧游标」去推进游标：
+ * 影响行数不是 1 ⇒ 说明<b>别人已经推进过了</b> ⇒ 本批放弃。
+ * ⇒ <b>多实例部署时，锁只是优化，CAS 才是正确性保证。</b></p>
+ */
+public interface LongTermMemoryRepository {
+
+    /**
+     * 当前有效记忆（{@code invalid_at IS NULL}），按写入顺序。
+     */
+    List<LongTermMemoryItem> listActiveItems(String userId);
+
+    /**
+     * 读游标行。
+     *
+     * @return 游标行；<b>没有游标行时返回 null</b>（调用方应放弃本轮学习）；
+     *         行存在但 {@code lastMessageId} 为 null = 「还没推进过」（第一次学习的正常状态）
+     */
+    LongTermMemoryCursor loadCursor(String userId);
+
+    /**
+     * 确保游标行存在（幂等）。
+     */
+    void ensureCursor(String userId);
+
+    /**
+     * 提交一批后台学习的结果：<b>CAS 推进游标 + 应用编辑</b>，同一事务。
+     *
+     * @param userId       用户
+     * @param expectedCursor 期望的旧游标（null = 还没有游标值）
+     * @param nextCursor   新的游标（本批最后一条消息的 id）
+     * @param edit         编辑计划
+     * @return true = 提交成功；false = 游标已被别人推进过（<b>本批放弃</b>）
+     */
+    boolean commitBackground(String userId, String expectedCursor, String nextCursor,
+                             LongTermMemoryEdit edit);
+}

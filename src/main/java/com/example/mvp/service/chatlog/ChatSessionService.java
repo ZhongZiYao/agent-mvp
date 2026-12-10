@@ -5,6 +5,7 @@ import com.example.mvp.config.ChatConfig.ChatProperties;
 import com.example.mvp.concurrency.SessionLock;
 import com.example.mvp.concurrency.UserConcurrencyGate;
 import com.example.mvp.exception.ClientException;
+import com.example.mvp.memory.LongTermMemoryLearner;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -49,6 +50,15 @@ public class ChatSessionService {
     /** 标题最大字数（由装配层注入）。 */
     private final int titleMaxLength;
 
+    /**
+     * ★ 站 32 阶段二：<b>长期记忆学习器</b>（可选依赖 —— 关闭时为 null）。
+     *
+     * <p>⚠️ 为什么用 setter 而不是构造参数：本类的构造器被<b>十几处测试</b>直接调用
+     * （站 7 已经踩过「改一处、动全身」），而长期记忆是<b>增益型</b>的可选能力
+     * —— 没有它时一切照旧。</p>
+     */
+    private LongTermMemoryLearner memoryLearner;
+
     public ChatSessionService(ChatMessageStore store,
                               ChatSessionStore sessionStore,
                               SessionLock sessionLock,
@@ -59,6 +69,12 @@ public class ChatSessionService {
         this.sessionLock = sessionLock;
         this.concurrencyGate = concurrencyGate;
         this.titleMaxLength = properties == null ? 30 : properties.resolvedTitleMaxLength();
+    }
+
+    /** ★ 站 32 阶段二：注入长期记忆学习器（可选）。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setMemoryLearner(LongTermMemoryLearner memoryLearner) {
+        this.memoryLearner = memoryLearner;
     }
 
     /**
@@ -137,10 +153,34 @@ public class ChatSessionService {
         }
     }
 
-    /** 记一条用户消息。 */
+    /**
+     * 记一条用户消息。
+     *
+     * <p>★ 站 32 阶段二：<b>长期记忆的触发点就在这里</b>。
+     * 选这里的理由：<b>同步出口与 SSE 出口都走这一个方法</b>
+     * ⇒ 能力天然覆盖两条路（这正是「能力不能只接在一条路上」的解法：
+     * 挂在<b>两条路的汇合点</b>，而不是各挂一次）。</p>
+     *
+     * <p>两个动作：</p>
+     * <ol>
+     *   <li><b>入口建游标</b>（消息落库之前）：游标是「从哪开始学」的界线，
+     *       它必须在这条消息落库前就存在，否则第一次学习会拿不到边界；</li>
+     *   <li><b>异步触发学习</b>：学习要调一次模型（本地也要十几秒）
+     *       ⇒ 绝不能挡住用户 ⇒ 丢到 boundedElastic 上跑。</li>
+     * </ol>
+     */
     public ChatMessage recordUser(String sessionId, String userId, String content) {
+        if (memoryLearner != null) {
+            // ★ 入口建游标：必须在消息落库之前
+            memoryLearner.ensureCursor(userId);
+        }
         ChatMessage stored = store.append(ChatMessage.user(sessionId, userId, content));
         sessionStore.touch(sessionId);
+        if (memoryLearner != null) {
+            // ★ 异步：学习是后台任务，不在用户的响应路径上
+            reactor.core.scheduler.Schedulers.boundedElastic()
+                    .schedule(() -> memoryLearner.learn(userId));
+        }
         return stored;
     }
 

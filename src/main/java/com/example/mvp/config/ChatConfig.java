@@ -6,6 +6,12 @@ import com.example.mvp.agent.middleware.ContextCompactionMiddleware;
 import com.example.mvp.dao.mapper.ChatCompactionMapper;
 import com.example.mvp.dao.mapper.ChatMessageMapper;
 import com.example.mvp.dao.mapper.ChatSessionMapper;
+import com.example.mvp.dao.mapper.LongTermMemoryCursorMapper;
+import com.example.mvp.dao.mapper.LongTermMemoryMapper;
+import com.example.mvp.memory.LongTermMemoryJudge;
+import com.example.mvp.memory.LongTermMemoryLearner;
+import com.example.mvp.memory.LongTermMemoryLock;
+import com.example.mvp.memory.LongTermMemoryRepository;
 import com.example.mvp.service.chatlog.ChatCompactionStore;
 import com.example.mvp.service.chatlog.ChatMessageStore;
 import com.example.mvp.service.chatlog.ChatSessionStore;
@@ -144,6 +150,72 @@ public class ChatConfig {
                 properties.resolvedTrimEnabled() ? "开" : "关",
                 properties.resolvedCompactionEnabled() ? "开" : "关");
         return new ContextCompactionMiddleware(model, store, properties);
+    }
+
+    /**
+     * ★ 站 32 阶段二：<b>长期记忆的存储</b> —— 与消息/会话存储同一套选型口径。
+     *
+     * <p>默认 {@code memory}（进程内，重启不保留）；生产按 {@code mvp.chat-log.store=jdbc} 切到
+     * {@link com.example.mvp.memory.MybatisLongTermMemoryRepository}。</p>
+     */
+    @Bean
+    public LongTermMemoryRepository longTermMemoryRepository(
+            ChatProperties properties,
+            ObjectProvider<LongTermMemoryMapper> memoryMapperProvider,
+            ObjectProvider<LongTermMemoryCursorMapper> cursorMapperProvider,
+            ObjectProvider<org.springframework.transaction.PlatformTransactionManager> txProvider) {
+        String mode = properties.resolvedStore();
+        LongTermMemoryMapper mapper = memoryMapperProvider.getIfAvailable();
+        LongTermMemoryCursorMapper cursorMapper = cursorMapperProvider.getIfAvailable();
+        if ("jdbc".equalsIgnoreCase(mode) && mapper != null && cursorMapper != null) {
+            var txManager = txProvider == null ? null : txProvider.getIfAvailable();
+            var template = txManager == null ? null : new org.springframework.transaction.support.TransactionTemplate(txManager);
+            log.info("[memory] 长期记忆 store=jdbc（表 cs_long_term_memory）");
+            return new com.example.mvp.memory.MybatisLongTermMemoryRepository(mapper, cursorMapper, template);
+        }
+        if ("jdbc".equalsIgnoreCase(mode)) {
+            // ⚠️ 配了 jdbc 但没有数据源 —— 这是【配置错误】，要明确报出来，
+            //    而不是静默退回 memory（那会让「以为落库了其实没落」）。
+            throw new IllegalStateException(
+                    "mvp.chat-log.store=jdbc 需要数据源：请同时设置 mvp.datasource.enabled=true");
+        }
+        log.info("[memory] 长期记忆 store=memory（进程内，重启不保留；生产建议 jdbc）");
+        return new com.example.mvp.memory.InMemoryLongTermMemoryRepository();
+    }
+
+    /**
+     * ★ 站 32 阶段二：<b>长期记忆的锁</b>（用户级，单实例语义）。
+     */
+    @Bean
+    public LongTermMemoryLock longTermMemoryLock() {
+        return new LongTermMemoryLock();
+    }
+
+    /**
+     * ★ 站 32 阶段二：<b>长期记忆裁决器</b>（调模型判「什么值得记」）。
+     */
+    @Bean
+    public LongTermMemoryJudge longTermMemoryJudge(Model model,
+                                                     com.fasterxml.jackson.databind.ObjectMapper objectMapper) {
+        return new LongTermMemoryJudge(model, objectMapper);
+    }
+
+    /**
+     * ★ 站 32 阶段二：<b>长期记忆学习器</b>（后台抽取）。
+     *
+     * <p>⚠️ 它<b>不注册成中间件</b>：写侧不参与推理，
+     * 而是由 {@code ChatSessionService#recordUser} 异步触发（两条出口共用一个触发点）。</p>
+     */
+    @Bean
+    public LongTermMemoryLearner longTermMemoryLearner(LongTermMemoryRepository repository,
+                                                       ChatMessageStore messageStore,
+                                                       LongTermMemoryJudge judge,
+                                                       LongTermMemoryLock lock,
+                                                       LongTermMemoryProperties properties) {
+        log.info("[memory] 长期记忆：{}（抽取门槛 {} 条，记忆块上限 {} 字符）",
+                properties.resolvedEnabled() ? "开" : "关",
+                properties.resolvedExtractMinTurns(), properties.resolvedMaxChars());
+        return new LongTermMemoryLearner(repository, messageStore, judge, lock, properties);
     }
 
     /**

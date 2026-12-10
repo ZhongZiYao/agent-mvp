@@ -7,7 +7,7 @@
 **技术栈**：AgentScope Java 2.0.5 · Spring Boot 4.1.3 · Java 21 · Spring MVC（站 7 从 WebFlux 换掉）
 **前端**：Vue 3.5 + TypeScript 6 + Vite 8 + Pinia 2 + Element Plus（站 9）
 **持久化**：PostgreSQL 17 + pgvector（业务库与向量库同库）· Redis（框架扩展件，自带版本 CAS）· Docker 多阶段构建 · GitHub Actions
-**测试**：后端 404 条 + 前端 32 条全绿，全部用假模型，不联网、不烧 token
+**测试**：后端 434 条 + 前端 32 条全绿，全部用假模型，不联网、不烧 token
 
 ---
 
@@ -39,6 +39,24 @@
 | `FinalAnswerFilterMiddleware` | 框架自带 | 最终答复过滤 |
 
 order 数值只决定执行顺序（框架按 `order()` 降序重排），定义在 `MvpMiddlewareOrders`。
+
+### 长期记忆（站 32 阶段二，写侧；对齐 ragent）
+
+**跨会话记什么、怎么记、什么时候不记**——一条发言进来，后台判一次「有没有值得长期记住的事实」。
+
+| 部件 | 作用 |
+|---|---|
+| `memory/LongTermMemoryJudge` | 裁决器：调模型判「什么值得记」（只输出 action/targetId/content） |
+| `memory/LongTermMemoryLearner` | 学习器：五道写入门禁 + 增量游标 + CAS 提交 |
+| `memory/LongTermMemoryEdit` | 编辑计划：判重 / 防重复指向 / 容量淘汰 |
+| `memory/LongTermMemoryLock` | 用户级锁（**正确性靠游标 CAS，不靠锁**） |
+| `cs_long_term_memory` | 记忆表（**不进** DAO 过滤白名单 ⇒ 用户隔离在 SQL 层自动生效） |
+
+触发点挂在 **`ChatSessionService#recordUser`**——同步出口与 SSE 出口的**汇合处** ⇒ 两条路天然都覆盖。
+默认关（抽取要调一次模型）；开启：`MVP_LONG_TERM_MEMORY_ENABLED=true`。
+
+★ 真机（本地 qwen3:8b）：4 句带偏好的对话 ⇒ 4 条记忆入库；第二次学习「本批=3 条、变更=0 条」
+⇒ 增量与判重都生效。详见 `docs/notes/station32-long-term-memory-write.md`。
 
 ### 上下文预算（站 32 阶段一，对齐 ragent）
 
@@ -263,6 +281,11 @@ agent-mvp/
 │   │   ├── context/                    站 32 阶段一：上下文预算
 │   │   │   ├── AgentContextChars       体量口径（文本/思考/工具调用/工具结果）
 │   │   │   └── AgentContextTrimmer     工具结果裁剪器
+│   │   ├── memory/                     站 32 阶段二：长期记忆（写侧）
+│   │   │   ├── LongTermMemoryJudge     裁决器（调模型判「什么值得记」）
+│   │   │   ├── LongTermMemoryLearner   学习器（五道门禁 + 增量游标 + CAS）
+│   │   │   ├── LongTermMemoryEdit      编辑计划（判重/容量淘汰）
+│   │   │   └── LongTermMemoryLock      用户级锁
 │   │   ├── OutboundFilter             出站过滤
 │   │   ├── RedisRealCheck             站 5 真机验证程序（连真 Redis）
 │   │   └── SimpleAgentFactory         裸版最小 Agent（对照用）
@@ -271,7 +294,7 @@ agent-mvp/
 │   ├── ChatStreamController           站 6：SSE 出口
 │   └── model/                         SwappableModel（模型热替换）
 ├── src/main/resources/application.yml
-├── src/test/java/com/example/mvp/    70 个测试类 / 404 条
+├── src/test/java/com/example/mvp/    74 个测试类 / 434 条
 ├── src/test/http/mvp-api.http
 ├── mvp-web/                         前端（流式对话 / 32 条测试）
 │   └── narrow-check.html            窄屏布局核对工具（仅 dev server 可见，不进生产构建）

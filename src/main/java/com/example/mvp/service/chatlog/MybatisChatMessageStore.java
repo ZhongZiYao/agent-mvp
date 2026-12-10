@@ -112,4 +112,49 @@ public class MybatisChatMessageStore implements ChatMessageStore {
                 row.getUserId(), row.getRole(), row.getContent(),
                 row.getFinishReason(), createdAtMs);
     }
+
+    @Override
+    public List<ChatMessage> findUserMessagesAfter(String userId, Long afterId, int limit) {
+        if (userId == null || userId.isBlank()) {
+            return List.of();
+        }
+        int cap = limit <= 0 ? 50 : Math.min(limit, 200);
+        LambdaQueryWrapper<ChatMessageDO> query = new LambdaQueryWrapper<ChatMessageDO>()
+                .eq(ChatMessageDO::getUserId, userId)
+                .eq(ChatMessageDO::getRole, ChatMessage.ROLE_USER)
+                .orderByAsc(ChatMessageDO::getId)
+                .last("LIMIT " + cap);
+        if (afterId != null) {
+            query.gt(ChatMessageDO::getId, afterId);
+        }
+        List<ChatMessageDO> rows = mapper.selectList(query);
+        List<ChatMessage> out = new ArrayList<>(rows.size());
+        for (ChatMessageDO row : rows) {
+            out.add(toDomain(row));
+        }
+        return List.copyOf(out);
+    }
+
+    @Override
+    public List<ChatMessage> findRecentByUser(String userId, Long beforeId, int limit) {
+        if (userId == null || userId.isBlank()) {
+            return List.of();
+        }
+        int cap = limit <= 0 ? 50 : Math.min(limit, 200);
+        LambdaQueryWrapper<ChatMessageDO> query = new LambdaQueryWrapper<ChatMessageDO>()
+                .eq(ChatMessageDO::getUserId, userId)
+                .in(ChatMessageDO::getRole, ChatMessage.ROLE_USER, ChatMessage.ROLE_ASSISTANT)
+                .orderByDesc(ChatMessageDO::getId)
+                .last("LIMIT " + cap);
+        if (beforeId != null) {
+            query.lt(ChatMessageDO::getId, beforeId);
+        }
+        List<ChatMessageDO> rows = mapper.selectList(query);
+        List<ChatMessage> out = new ArrayList<>(rows.size());
+        for (ChatMessageDO row : rows) {
+            out.add(toDomain(row));
+        }
+        java.util.Collections.reverse(out);
+        return List.copyOf(out);
+    }
 }

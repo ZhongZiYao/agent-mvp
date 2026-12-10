@@ -54,4 +54,29 @@ public interface ChatMessageStore {
      * @return 该会话里存在属于该用户的消息
      */
     boolean existsUserMessage(String sessionId, String userId);
+
+    /**
+     * ★ 站 32 阶段二：<b>某个用户游标之后的发言</b> —— 长期记忆后台学习的素材。
+     *
+     * <p>只取 {@code USER} 角色：长期记忆记的是「用户说过的事实」，
+     * 助手的话是产品的输出，不是用户的事实。</p>
+     *
+     * @param userId  用户
+     * @param afterId 游标：只取 id 严格大于它的（null = 从头取）
+     * @param limit   最多取几条
+     * @return 按 id <b>升序</b>排列
+     */
+    List<ChatMessage> findUserMessagesAfter(String userId, Long afterId, int limit);
+
+    /**
+     * ★ 站 32 阶段二：<b>某个用户最近的往来消息</b>（USER + ASSISTANT）—— 裁决时的背景。
+     *
+     * <p>为什么要有背景：只给「这批新说的话」，模型无从判断
+     * 「他说的是这次的临时要求，还是一贯的偏好」⇒ 需要看到前文。</p>
+     *
+     * @param beforeId 只取 id 严格小于它的（null = 取最新）
+     * @param limit    最多取几条
+     * @return 按 id <b>升序</b>排列
+     */
+    List<ChatMessage> findRecentByUser(String userId, Long beforeId, int limit);
 }
