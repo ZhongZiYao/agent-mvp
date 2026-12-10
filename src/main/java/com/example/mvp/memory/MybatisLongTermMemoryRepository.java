@@ -109,9 +109,12 @@ public class MybatisLongTermMemoryRepository implements LongTermMemoryRepository
         }
     }
 
-    /** 测试/运维用：把某条记忆置为失效。 */
-    public void invalidate(String userId, String id) {
-        memoryMapper.invalidate(userId, Long.parseLong(id));
+    @Override
+    public boolean invalidate(String userId, String id) {
+        if (userId == null || id == null) {
+            return false;
+        }
+        return memoryMapper.invalidate(userId, Long.parseLong(id)) == 1;
     }
 
     /** 当前有效记忆（测试用）。 */

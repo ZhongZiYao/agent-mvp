@@ -7,7 +7,7 @@
 **技术栈**：AgentScope Java 2.0.5 · Spring Boot 4.1.3 · Java 21 · Spring MVC（站 7 从 WebFlux 换掉）
 **前端**：Vue 3.5 + TypeScript 6 + Vite 8 + Pinia 2 + Element Plus（站 9）
 **持久化**：PostgreSQL 17 + pgvector（业务库与向量库同库）· Redis（框架扩展件，自带版本 CAS）· Docker 多阶段构建 · GitHub Actions
-**测试**：后端 434 条 + 前端 32 条全绿，全部用假模型，不联网、不烧 token
+**测试**：后端 441 条 + 前端 56 条全绿，全部用假模型，不联网、不烧 token
 
 ---
 
@@ -54,6 +54,11 @@ order 数值只决定执行顺序（框架按 `order()` 降序重排），定义
 
 触发点挂在 **`ChatSessionService#recordUser`**——同步出口与 SSE 出口的**汇合处** ⇒ 两条路天然都覆盖。
 默认关（抽取要调一次模型）；开启：`MVP_LONG_TERM_MEMORY_ENABLED=true`。
+
+**读侧（阶段三）**：`agent/middleware/UserMemoryMiddleware`（order 111）把记忆块插在
+**人设之后、第一条用户消息之前**，一次对话只读一次库（快照缓存进 `RuntimeContext`）；
+`GET/DELETE /api/memories` + H5「我的长期记忆」面板 ⇒ **用户可见可删**
+（记忆是从用户自己的话里抽的，用户看不到也删不掉就是「系统偷偷记着用户说过的话」）。
 
 ★ 真机（本地 qwen3:8b）：4 句带偏好的对话 ⇒ 4 条记忆入库；第二次学习「本批=3 条、变更=0 条」
 ⇒ 增量与判重都生效。详见 `docs/notes/station32-long-term-memory-write.md`。
@@ -286,6 +291,7 @@ agent-mvp/
 │   │   │   ├── LongTermMemoryLearner   学习器（五道门禁 + 增量游标 + CAS）
 │   │   │   ├── LongTermMemoryEdit      编辑计划（判重/容量淘汰）
 │   │   │   └── LongTermMemoryLock      用户级锁
+│   │   ├── UserMemoryMiddleware        站 32 阶段三：长期记忆注入（读侧，111）
 │   │   ├── OutboundFilter             出站过滤
 │   │   ├── RedisRealCheck             站 5 真机验证程序（连真 Redis）
 │   │   └── SimpleAgentFactory         裸版最小 Agent（对照用）
@@ -294,7 +300,7 @@ agent-mvp/
 │   ├── ChatStreamController           站 6：SSE 出口
 │   └── model/                         SwappableModel（模型热替换）
 ├── src/main/resources/application.yml
-├── src/test/java/com/example/mvp/    74 个测试类 / 434 条
+├── src/test/java/com/example/mvp/    75 个测试类 / 441 条
 ├── src/test/http/mvp-api.http
 ├── mvp-web/                         前端（流式对话 / 32 条测试）
 │   └── narrow-check.html            窄屏布局核对工具（仅 dev server 可见，不进生产构建）
