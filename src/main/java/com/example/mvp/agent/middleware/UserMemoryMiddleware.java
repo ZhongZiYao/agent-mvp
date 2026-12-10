@@ -4,6 +4,7 @@ import com.example.mvp.agent.context.AgentContextChars;
 import com.example.mvp.config.LongTermMemoryProperties;
 import com.example.mvp.memory.LongTermMemoryBlock;
 import com.example.mvp.memory.LongTermMemoryItem;
+import com.example.mvp.memory.LongTermMemoryRecall;
 import com.example.mvp.memory.LongTermMemoryRepository;
 import com.example.mvp.security.CurrentUserContext;
 import io.agentscope.core.agent.Agent;
@@ -63,11 +64,17 @@ public class UserMemoryMiddleware implements MiddlewareBase {
      */
     public static final int ORDER = 111;
 
-    /** 快照在 RuntimeContext 里的键（一次调用内只读一次库）。 */
-    public static final String SNAPSHOT_KEY = "__user_memory_snapshot__";
+    /**
+     * 快照在 RuntimeContext 里的键（一次调用内只读一次库）。
+     *
+     * <p>★ 阶段三起，快照里存的是<b>召回结果</b>（该注入的那几条），不是全量记忆
+     * ⇒ 缓存键也跟着改了名（旧的键名会让人误以为里面是全量）。</p>
+     */
+    public static final String SNAPSHOT_KEY = "__user_memory_recall__";
 
     private final LongTermMemoryRepository repository;
     private final LongTermMemoryProperties properties;
+    private final LongTermMemoryRecall recaller = new LongTermMemoryRecall();
 
     public UserMemoryMiddleware(LongTermMemoryRepository repository, LongTermMemoryProperties properties) {
         this.repository = repository;
@@ -95,29 +102,38 @@ public class UserMemoryMiddleware implements MiddlewareBase {
         if (cached != null) {
             return next.apply(inject(input, cached));
         }
+        // ★ 当前问题 = 最后一条【非记忆块】的用户消息
+        //   （记忆块自己也是 USER 角色，不能把它当成问题）
+        final String question = currentQuestion(input);
         // ★ 首轮才读库（阻塞 JDBC）⇒ 挪出推理线程
-        return Mono.fromCallable(() -> load(context))
+        return Mono.fromCallable(() -> recall(context, question))
                 .subscribeOn(Schedulers.boundedElastic())
                 .flatMapMany(snapshot -> next.apply(inject(input, snapshot)));
     }
 
     /**
-     * 读这个用户的记忆快照。
+     * 读这个用户的记忆，并<b>按当前问题召回</b>出该注入的那几条。
      *
      * <p>★ 读库必须带身份：记忆表不在 DAO 过滤白名单里 ⇒ 拦截器会用
      * {@code CurrentUserContext.require()} 补条件 ⇒ 没有身份直接抛异常。
      * 而中间件跑在<b>推理线程</b>上（不是 HTTP 请求线程）⇒ ThreadLocal 身份不在。
      * ⇒ 显式带上。</p>
+     *
+     * <p>★ {@code topK = 0} ⇒ 不召回，全量注入（回到阶段三初版的行为）。</p>
      */
-    private LongTermMemoryItem.Snapshot load(RuntimeContext context) {
+    private LongTermMemoryItem.Snapshot recall(RuntimeContext context, String question) {
         String userId = context == null ? null : context.getUserId();
         if (userId == null || userId.isBlank()) {
             return LongTermMemoryItem.Snapshot.empty();
         }
         try {
             LongTermMemoryItem.Snapshot snapshot = CurrentUserContext.callWith(userId, () -> {
-                List<LongTermMemoryItem> items = repository.listActiveItems(userId);
-                return new LongTermMemoryItem.Snapshot(items);
+                List<LongTermMemoryItem> active = repository.listActiveItems(userId);
+                LongTermMemoryItem.Snapshot recalled = recallFrom(active, question);
+                log.info("[memory] 记忆召回：有效 {} 条，问题「{}」⇒ 命中并注入 {} 条：{}",
+                        active.size(), abbreviate(question), recalled.items().size(),
+                        recalled.contents());
+                return recalled;
             });
             if (context != null) {
                 context.put(SNAPSHOT_KEY, snapshot);
@@ -128,6 +144,46 @@ public class UserMemoryMiddleware implements MiddlewareBase {
             log.warn("[memory] 长期记忆读取失败，本轮不带记忆块，userId={}", userId, e);
             return LongTermMemoryItem.Snapshot.empty();
         }
+    }
+
+    /**
+     * 按当前问题从有效记忆里召回该注入的那几条（<b>纯函数</b>，便于单测）。
+     *
+     * <p>★ {@code topK = 0} ⇒ 不召回，全量注入。</p>
+     */
+    LongTermMemoryItem.Snapshot recallFrom(List<LongTermMemoryItem> active, String question) {
+        if (properties.resolvedRecallTopK() <= 0) {
+            return new LongTermMemoryItem.Snapshot(active);
+        }
+        List<LongTermMemoryItem> recalled = recaller.recall(active, question,
+                properties.resolvedRecallTopK(), properties.resolvedRecallMinGrams(),
+                properties.resolvedRecallRareRatio());
+        return new LongTermMemoryItem.Snapshot(recalled);
+    }
+
+    /**
+     * 当前问题 = 最后一条<b>非记忆块</b>的用户消息。
+     *
+     * <p>★ 为什么不能取「最后一条消息」：工具循环中间的那次推理，
+     * 最后一条是工具结果；而<b>本轮的问题</b>始终是最后一条用户消息。</p>
+     */
+    static String currentQuestion(ReasoningInput input) {
+        List<Msg> messages = input.messages();
+        for (int i = messages.size() - 1; i >= 0; i--) {
+            Msg msg = messages.get(i);
+            if (msg.getRole() == MsgRole.USER && !isMemoryBlock(msg)) {
+                return msg.getTextContent();
+            }
+        }
+        return null;
+    }
+
+    /** 日志里的问题要短。 */
+    private static String abbreviate(String text) {
+        if (text == null) {
+            return "";
+        }
+        return text.length() <= 30 ? text : text.substring(0, 30) + "…";
     }
 
     /**

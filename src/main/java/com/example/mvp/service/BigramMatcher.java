@@ -207,8 +207,13 @@ public final class BigramMatcher {
                 + (po.getContent() == null ? "" : po.getContent());
     }
 
-    /** 问句的不重复 2-gram（中文没有词边界 ⇒ 用字面 bigram）。 */
-    static Set<String> bigrams(String text) {
+    /**
+     * 问句的不重复 2-gram（中文没有词边界 ⇒ 用字面 bigram）。
+     *
+     * <p>★ <b>站 32 阶段三起改为 public</b>：长期记忆的相关性召回也用它切 gram
+     * ⇒ <b>字面切分只有一处实现</b>，不另写一套（否则两边对「什么算一个词」的判断会漂移）。</p>
+     */
+    public static Set<String> bigrams(String text) {
         String normalized = text.replaceAll("[\\s，。？！、,.?!]", "");
         Set<String> grams = new LinkedHashSet<>();
         for (int i = 0; i + 2 <= normalized.length(); i++) {

@@ -211,6 +211,14 @@ mvp:
     max-items: ${MVP_LONG_TERM_MEMORY_MAX_ITEMS:50}
     # 裁决时带多少条背景消息（帮模型判断「这是一贯偏好还是临时要求」）
     background-limit: ${MVP_LONG_TERM_MEMORY_BACKGROUND_LIMIT:20}
+    # ★ 相关性召回：按当前问题挑出该注入哪几条记忆（最多几条）
+    #   0 = 不召回，全量注入（回到「每次都倒给模型」的老行为）
+    recall-top-k: ${MVP_LONG_TERM_MEMORY_RECALL_TOP_K:3}
+    # 召回至少命中几个 2-gram 才算相关
+    #   ★ 默认 2：单个共享词（「邮政」「杭州」）不够格 —— 实测它们会造成误召回
+    recall-min-grams: ${MVP_LONG_TERM_MEMORY_RECALL_MIN_GRAMS:2}
+    # 稀有词判定：命中【单个】gram 时，它出现在不超过这个比例的记忆里 ⇒ 算专有词 ⇒ 放行
+    recall-rare-ratio: ${MVP_LONG_TERM_MEMORY_RECALL_RARE_RATIO:0.2}
 
   # ── 站 5：会话状态存储选型 ────────────────────────────────
   # 框架给了接口 + 四个现成实现（InMemory / JsonFile / Redis / MySQL），

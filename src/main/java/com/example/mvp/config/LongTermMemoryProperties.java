@@ -14,19 +14,32 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * @param maxChars        记忆块字符上限（<b>按渲染后算</b>，默认 1500）
  * @param maxItems        记忆条数上限（默认 50）
  * @param backgroundLimit 裁决时带多少条背景消息（默认 20）
+ * @param recallTopK      相关性召回最多注入几条（默认 3）
+ * @param recallMinGrams  召回至少命中几个 gram 才算相关（默认 2）
+ * @param recallRareRatio 稀有词判定比例（df/N ≤ 它 ⇒ 单 gram 命中也算相关，默认 0.2）
  */
 @ConfigurationProperties(prefix = "mvp.long-term-memory")
+// ★ 本 record 【只能有一个构造器】（record 的规范构造器）。
+//   阶段一实测：加第二个「便利构造器」⇒ Spring 绑定器不再走规范构造器
+//   ⇒ 启动直接炸 "No default constructor found"（而单测全绿，因为单测不走绑定路径）。
 public record LongTermMemoryProperties(
         Boolean enabled,
         Integer extractMinTurns,
         Integer maxChars,
         Integer maxItems,
-        Integer backgroundLimit) {
+        Integer backgroundLimit,
+        Integer recallTopK,
+        Integer recallMinGrams,
+        Double recallRareRatio) {
+
 
     private static final int DEFAULT_EXTRACT_MIN_TURNS = 3;
     private static final int DEFAULT_MAX_CHARS = 1500;
     private static final int DEFAULT_MAX_ITEMS = 50;
     private static final int DEFAULT_BACKGROUND_LIMIT = 20;
+    private static final int DEFAULT_RECALL_TOP_K = 3;
+    private static final int DEFAULT_RECALL_MIN_GRAMS = 2;
+    private static final double DEFAULT_RECALL_RARE_RATIO = 0.2D;
 
     /** 总开关（默认关）。 */
     public boolean resolvedEnabled() {
@@ -53,5 +66,31 @@ public record LongTermMemoryProperties(
     public int resolvedBackgroundLimit() {
         return backgroundLimit == null || backgroundLimit <= 0
                 ? DEFAULT_BACKGROUND_LIMIT : backgroundLimit;
+    }
+
+    /**
+     * ★ 站 32 阶段三：相关性召回最多注入几条。
+     *
+     * <p>⚠️ <b>0 表示「不召回，全量注入」</b>（回到阶段三初版的行为）。</p>
+     */
+    public int resolvedRecallTopK() {
+        return recallTopK == null ? DEFAULT_RECALL_TOP_K : Math.max(0, recallTopK);
+    }
+
+    /** ★ 站 32 阶段三：召回至少命中几个 gram 才算相关。 */
+    public int resolvedRecallMinGrams() {
+        return recallMinGrams == null || recallMinGrams <= 0
+                ? DEFAULT_RECALL_MIN_GRAMS : recallMinGrams;
+    }
+
+    /**
+     * ★ 站 32 阶段三：稀有词判定比例。
+     *
+     * <p>命中<b>单个</b> gram 时，若它出现在不超过这个比例的记忆里 ⇒ 算专有词 ⇒ 放行。
+     * 例：「发票」只出现在 1 条记忆里 ⇒ 放行；「邮政」出现在 2/6 条里 ⇒ 挡掉。</p>
+     */
+    public double resolvedRecallRareRatio() {
+        return recallRareRatio == null || recallRareRatio <= 0
+                ? DEFAULT_RECALL_RARE_RATIO : recallRareRatio;
     }
 }
