@@ -330,5 +330,6 @@ python scripts/verify_memory_dedup.py
 | `src/main/java/com/example/mvp/service/chatlog/ChatSessionService.java` | 触发点挪到轮次结束 |
 | `src/main/java/com/example/mvp/memory/InMemoryLongTermMemoryRepository.java` | 工具路径标 `FLUSH` ＋ 测试辅助 |
 | `src/main/java/com/example/mvp/memory/MybatisLongTermMemoryRepository.java` | 同上（生产路径） |
+| `mvp-web/src/views/MemoryView.vue` | 面板上把来源类型翻成中文（「当场记住」/「后台抽取」） |
 | `src/test/java/com/example/mvp/memory/LongTermMemoryDedupByMessageTest.java` | 新增：7 条回归 |
 | `scripts/verify_memory_dedup.py` | 新增：真机验证脚本 |
