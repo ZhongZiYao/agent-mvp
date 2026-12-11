@@ -76,6 +76,12 @@ class LongTermMemoryToolBackgroundTest {
                 null, LocalDateTime.now());
     }
 
+    /** 带来源消息号的决策（对齐 ragent：模型自己指认事实出自哪条发言）。 */
+    private static LongTermMemoryDecision addFrom(String content, String sourceMessageId) {
+        return new LongTermMemoryDecision(LongTermMemoryDecision.Action.ADD, null, content,
+                sourceMessageId, LocalDateTime.now());
+    }
+
     private static LongTermMemoryProperties props(boolean enabled, int minTurns, int maxChars) {
         return new LongTermMemoryProperties(enabled, minTurns, maxChars, 50, 20, 90, true);
     }
@@ -216,6 +222,33 @@ class LongTermMemoryToolBackgroundTest {
         assertEquals(List.of("只接受电子发票", "收货地址在杭州市西湖区文三路"),
                 repository.contentsByUser().get("u1"),
                 "一条发言里的两件事应当分别记下来");
+    }
+
+    @Test
+    @DisplayName("★ 后台写进去的记忆，来源指向【真正出自的那句话】")
+    void backgroundMemoryCarriesTheRightSource() {
+        InMemoryLongTermMemoryRepository repository = new InMemoryLongTermMemoryRepository();
+        ChatMessageStore store = new InMemoryChatMessageStore();
+        List<ChatMessage> messages = speak(store, "u1", "第一条", "第二条里有件事", "第三条");
+
+        // 裁决器从它看到的那批发言里读事实，并指认「这条事实出自哪一句」
+        StubJudge judge = new StubJudge(batch -> {
+            for (ChatMessage msg : batch) {
+                if (msg.content().contains("第二条")) {
+                    return List.of(addFrom("第二条里那件事", msg.messageId()));
+                }
+            }
+            return List.of();
+        });
+        LongTermMemoryLearner learner = learner(repository, store, judge, props(true, 3, 1500));
+        learner.ensureCursor("u1");
+
+        learner.learn("u1");
+
+        List<LongTermMemoryItem> items = repository.listActiveItems("u1");
+        assertEquals(1, items.size(), "应当只写进一条，实际: " + items.size());
+        assertEquals(messages.get(1).messageId(), items.get(0).sourceMessageId(),
+                "★ 来源必须指向【真正出自的那句话】，不是「本批最后一条」");
     }
 
     @Test
