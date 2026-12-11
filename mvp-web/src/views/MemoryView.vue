@@ -31,6 +31,18 @@ const consentEnabled = ref(true)
 /** 正在执行开关/清空动作。 */
 const busy = ref(false)
 
+/**
+ * ★ 站 32 阶段九：来源类型的中文说法。
+ *
+ * FLUSH = 模型当场调工具写进来的（你说「记住…」那一轮就写好了）；
+ * BACKGROUND = 对话结束后后台抽取的。
+ */
+function sourceLabel(sourceType: string): string {
+  if (sourceType === 'FLUSH') return '当场记住'
+  if (sourceType === 'BACKGROUND') return '后台抽取'
+  return sourceType
+}
+
 async function load(): Promise<void> {
   loading.value = true
   error.value = ''
@@ -142,7 +154,7 @@ onMounted(() => {
           <p class="memory-content">{{ item.content }}</p>
           <p class="memory-meta">
             <span v-if="item.expressedAt">记于 {{ item.expressedAt }}</span>
-            <span v-else>来源：{{ item.sourceType }}</span>
+            <span v-else>来源：{{ sourceLabel(item.sourceType) }}</span>
           </p>
         </div>
         <button
