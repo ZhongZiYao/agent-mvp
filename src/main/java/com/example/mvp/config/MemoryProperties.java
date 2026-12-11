@@ -70,8 +70,16 @@ public record MemoryProperties(
     private static final int DEFAULT_SUMMARY_MAX_CHARS = 800;
     private static final int DEFAULT_MAX_MESSAGE_CHARS = 2_000;
 
-    /** ★ 站 32：整轮上下文的总预算（字符）。 */
-    private static final int DEFAULT_CONTEXT_WINDOW_CHARS = 8_000;
+    /**
+     * ★ 站 32：一轮上下文的总预算（字符）。
+     *
+     * <p>⚠️ 站 32 阶段七：8000 → <b>100000</b>。
+     * 依据：主对话模型是 MiniMax-M3.1（上下文 1M）⇒ 10 万字符（约 3~6 万 token）
+     * 只占窗口的一小部分 ⇒ <b>让对话历史自然增长，不要过早动手裁剪/压缩</b>。
+     * <br>⚠️ 但它仍然是<b>工程预算</b>，不是模型窗口：人设、工具 schema、输出预留
+     * 不走这份账（与 ragent 同一口径）⇒ 填值时心里要有这个余量。</p>
+     */
+    private static final int DEFAULT_CONTEXT_WINDOW_CHARS = 100_000;
 
     /** 裁剪门：过半即动手（只换老工具结果正文）。 */
     private static final double DEFAULT_TRIM_TRIGGER_RATIO = 0.5D;

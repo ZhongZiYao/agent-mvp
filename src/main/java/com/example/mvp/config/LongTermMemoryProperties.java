@@ -39,7 +39,17 @@ public record LongTermMemoryProperties(
     private static final int DEFAULT_MAX_CHARS = 1500;
     private static final int DEFAULT_MAX_ITEMS = 50;
     private static final int DEFAULT_BACKGROUND_LIMIT = 20;
-    private static final int DEFAULT_RECALL_TOP_K = 3;
+    /**
+     * ★ 站 32 阶段七：默认 <b>0 = 不召回，全量注入</b>（ragent 的口径）。
+     *
+     * <p>为什么默认退回全量：<b>长期记忆的量本来就不大</b>（实测这个 demo 只有几条），
+     * 而相关召回有两个代价 —— ① 会漏（问不相关的就带不上）；② 多一层打分逻辑。
+     * <br>⇒ 行业数据也支持这个取舍：Mem0 的「召回省 51~72% token」是在<b>500 条</b>量级上测的；
+     * 几条记忆全量注入的成本可以忽略。
+     * <br>⇒ <b>召回代码保留</b>（{@code recall-top-k > 0} 即启用）⇒ 量大时再开，
+     * 「量小用全量、量大用召回」这个取舍本身就是对外能讲的一笔。</p>
+     */
+    private static final int DEFAULT_RECALL_TOP_K = 0;
     private static final int DEFAULT_RECALL_MIN_GRAMS = 2;
     private static final double DEFAULT_RECALL_RARE_RATIO = 0.2D;
     /** ★ 站 32 阶段四：保留期（天）。默认 90 天 —— 记忆是个人信息，不能无限期留存。 */
