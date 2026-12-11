@@ -146,8 +146,9 @@ public class MybatisLongTermMemoryRepository implements LongTermMemoryRepository
             touched++;
         }
         for (LongTermMemoryEdit.Update update : edit.updates()) {
+            // ★ 站 32 阶段九：这条路径只有工具在用 ⇒ 来源类型标 FLUSH（模型主动落盘）
             requireHit(memoryMapper.updateContent(userId, Long.parseLong(update.id()), update.content(),
-                            LongTermMemoryItem.SOURCE_BACKGROUND, update.sourceMessageId(), update.expressedAt()),
+                            LongTermMemoryItem.SOURCE_FLUSH, update.sourceMessageId(), update.expressedAt()),
                     "修改 " + update.id());
             touched++;
         }
@@ -155,7 +156,7 @@ public class MybatisLongTermMemoryRepository implements LongTermMemoryRepository
             LongTermMemoryDO row = new LongTermMemoryDO();
             row.setUserId(userId);
             row.setContent(addition.content());
-            row.setSourceType(LongTermMemoryItem.SOURCE_BACKGROUND);
+            row.setSourceType(LongTermMemoryItem.SOURCE_FLUSH);
             row.setSourceMessageId(addition.sourceMessageId());
             row.setExpressedAt(addition.expressedAt());
             requireHit(memoryMapper.insert(row), "新增");

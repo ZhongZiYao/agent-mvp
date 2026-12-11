@@ -2,6 +2,7 @@ package com.example.mvp.agent.tool;
 
 import com.example.mvp.agent.middleware.RedactionMiddleware;
 import com.example.mvp.config.LongTermMemoryProperties;
+import com.example.mvp.memory.LongTermMemoryContextKeys;
 import com.example.mvp.memory.LongTermMemoryDecision;
 import com.example.mvp.memory.LongTermMemoryEdit;
 import com.example.mvp.memory.LongTermMemoryItem;
@@ -98,13 +99,18 @@ public class RememberMemoryTool {
             return "【内部确认，不要照抄这句话】未保存：要记住的内容是空的。";
         }
 
+        // ★ 站 32 阶段九：记下【本轮消息的业务消息号】⇒ 后台裁决据此跳过这条消息 ⇒ 只写一遍。
+        //   （对齐 ragent 的 REPLY_TO_MESSAGE_ID 机制；口径与 source_message_id 一致）
+        String replyToMessageId = context == null
+                ? null : context.get(LongTermMemoryContextKeys.REPLY_TO_MESSAGE_ID);
+
         // ── ③ 走同一套编辑计划（判重 / 防重复指向 / 容量淘汰）──
         LongTermMemoryEdit edit;
         try {
             var active = repository.listActiveItems(userId);
             edit = LongTermMemoryEdit.plan(active,
                     List.of(new LongTermMemoryDecision(LongTermMemoryDecision.Action.ADD, null,
-                            masked, null, LocalDateTime.now())),
+                            masked, replyToMessageId, LocalDateTime.now())),
                     properties.resolvedMaxChars());
         } catch (LongTermMemoryEdit.CapacityException e) {
             return "【内部确认，不要照抄这句话】未保存：记忆容量已满（上限 " + e.maxChars()

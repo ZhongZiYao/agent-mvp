@@ -126,8 +126,9 @@ public class InMemoryLongTermMemoryRepository implements LongTermMemoryRepositor
             for (LongTermMemoryEdit.Update update : edit.updates()) {
                 for (int i = 0; i < items.size(); i++) {
                     if (update.id().equals(items.get(i).id())) {
+                        // ★ 站 32 阶段九：这条路径只有工具在用 ⇒ 来源类型标 FLUSH（模型主动落盘）
                         items.set(i, new LongTermMemoryItem(update.id(), update.content(),
-                                LongTermMemoryItem.SOURCE_BACKGROUND,
+                                LongTermMemoryItem.SOURCE_FLUSH,
                                 update.sourceMessageId(), update.expressedAt()));
                         touched++;
                         break;
@@ -136,7 +137,7 @@ public class InMemoryLongTermMemoryRepository implements LongTermMemoryRepositor
             }
             for (LongTermMemoryEdit.Addition addition : edit.additions()) {
                 items.add(new LongTermMemoryItem(String.valueOf(idGenerator.incrementAndGet()),
-                        addition.content(), LongTermMemoryItem.SOURCE_BACKGROUND,
+                        addition.content(), LongTermMemoryItem.SOURCE_FLUSH,
                         addition.sourceMessageId(), addition.expressedAt()));
                 touched++;
             }
@@ -211,6 +212,20 @@ public class InMemoryLongTermMemoryRepository implements LongTermMemoryRepositor
         synchronized (items) {
             items.add(new LongTermMemoryItem(String.valueOf(idGenerator.incrementAndGet()), content,
                     LongTermMemoryItem.SOURCE_BACKGROUND, null, null));
+        }
+    }
+
+    /**
+     * 测试用：塞一条<b>带来源消息号</b>的记忆。
+     *
+     * <p>★ 站 32 阶段九：这是「工具已经处理过某条消息」的<b>数据形状</b> ——
+     * 后台裁决靠 {@code source_message_id} 判断「这条消息不用再抽了」。</p>
+     */
+    public void putWithSource(String userId, String content, String sourceMessageId) {
+        List<LongTermMemoryItem> items = byUser.computeIfAbsent(userId, k -> new ArrayList<>());
+        synchronized (items) {
+            items.add(new LongTermMemoryItem(String.valueOf(idGenerator.incrementAndGet()), content,
+                    LongTermMemoryItem.SOURCE_FLUSH, sourceMessageId, java.time.LocalDateTime.now()));
         }
     }
 

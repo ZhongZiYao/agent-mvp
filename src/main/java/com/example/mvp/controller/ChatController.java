@@ -5,8 +5,11 @@ import com.example.mvp.common.Result;
 import com.example.mvp.security.AuthInterceptor;
 import com.example.mvp.service.audit.AuditSink;
 import com.example.mvp.security.CurrentUserContext;
+import com.example.mvp.memory.LongTermMemoryContextKeys;
+import com.example.mvp.service.chatlog.ChatMessage;
 import com.example.mvp.service.chatlog.ChatSessionService;
 import io.agentscope.core.ReActAgent;
+import io.agentscope.core.agent.RuntimeContext;
 import io.agentscope.core.message.Msg;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
@@ -90,12 +93,21 @@ public class ChatController {
             // ★ 阶段 B：会话行在首条消息时创建（幂等；不预创建空会话）。
             //   必须在会话锁内 —— 两个并发首条消息都会发现「会话不存在」。
             chatSessionService.ensureSession(sessionId, userId, request.message());
-            chatSessionService.recordUser(sessionId, userId, request.message());
+            // ★ 站 32 阶段九：记下【本轮用户消息 id】——
+            //   长期记忆有两条写入路径（工具当场写 / 后台裁决写），它们都会处理这条消息
+            //   ⇒ 必须让两边都认得「这条消息是我」⇒ 靠这个 id（对齐 ragent 的 REPLY_TO_MESSAGE_ID）。
+            ChatMessage userMessage = chatSessionService.recordUser(sessionId, userId, request.message());
 
             ReActAgent agent = agentFactory.create(userId, sessionId);
+            RuntimeContext runtimeContext = agentFactory.contextFor(userId, sessionId);
+            if (userMessage != null && userMessage.messageId() != null) {
+                // ★ 用【业务消息号】而不是自增主键：source_message_id 这一列
+                //   里后台裁决写的就是业务消息号 ⇒ 两边必须同一口径。
+                runtimeContext.put(LongTermMemoryContextKeys.REPLY_TO_MESSAGE_ID, userMessage.messageId());
+            }
 
             // ⚠️ 顺序很重要：先 subscribeOn（挪出 Tomcat 线程），再 block（在这个线程上等）。
-            Msg reply = agent.call(request.message(), agentFactory.contextFor(userId, sessionId))
+            Msg reply = agent.call(request.message(), runtimeContext)
                     .subscribeOn(Schedulers.boundedElastic())
                     // ★★ 站 16：身份【显式】写进 Reactor Context（与 SSE 出口同一套口径）。
                     //   同步出口虽然一直正常，但「正常」依赖的是自动捕获的时序运气；

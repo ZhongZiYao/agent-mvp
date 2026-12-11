@@ -52,7 +52,9 @@ order 数值只决定执行顺序（框架按 `order()` 降序重排），定义
 | `memory/LongTermMemoryLock` | 用户级锁（**正确性靠游标 CAS，不靠锁**） |
 | `cs_long_term_memory` | 记忆表（**不进** DAO 过滤白名单 ⇒ 用户隔离在 SQL 层自动生效） |
 
-触发点挂在 **`ChatSessionService#recordUser`**——同步出口与 SSE 出口的**汇合处** ⇒ 两条路天然都覆盖。
+★ 站 32 阶段九：**游标**挂在 `ChatSessionService#recordUser`（入口，消息落库之前），
+**后台学习**挂在 `ChatSessionService#recordAssistant`（**轮次结束**）——
+同步出口与 SSE 出口的**汇合处** ⇒ 两条路天然都覆盖。
 默认关（抽取要调一次模型）；开启：`MVP_LONG_TERM_MEMORY_ENABLED=true`。
 
 **读侧（阶段三）**：`agent/middleware/UserMemoryMiddleware`（order 111）把记忆块插在
@@ -91,6 +93,14 @@ order 数值只决定执行顺序（框架按 `order()` 降序重排），定义
 注入口径 = **全量注入**（ragent 口径：长期记忆的量不大，全量带进去**不会漏**）。
 ★ 站 32 阶段八已**删掉分类与召回**（`category` 标签、身份类无条件注入、IDF 召回）——
   量大时再按 Mem0/Zep 的「Search → Rerank → Construct」扩展。
+
+**同一件事只入库一次**（阶段九，对齐 ragent 的 `REPLY_TO_MESSAGE_ID`）：
+记忆有**两条写入路径**（工具当场写 / 后台裁决写），都会处理同一条消息 ⇒ 重复写。
+⇒ 工具把**本轮消息的业务消息号**记进 `source_message_id`，
+  后台裁决**跳过**已有记忆指向的消息 ⇒ 同一条消息只被处理一次（**确定性**）。
+★ 关键配套：后台学习的触发点必须落在**轮次结束**（否则它在本轮工具写入之前就开跑 ⇒ 照样重复）。
+【实测】3 条消息 ⇒ 3 条记忆，零重复（改触发点前是 4 条，其中 2 条是同一件事）。
+详见 `docs/notes/station32-long-term-memory-dedup.md`。
 
 **默认开启**：`mvp.long-term-memory.enabled` 默认 **true**（要关：`MVP_LONG_TERM_MEMORY_ENABLED=false`）——
 抽取在后台异步跑、有 3 条发言的门槛 ⇒ 不挡用户、也不会每次都调模型。
@@ -339,7 +349,7 @@ agent-mvp/
 │   ├── ChatStreamController           站 6：SSE 出口
 │   └── model/                         SwappableModel（模型热替换）
 ├── src/main/resources/application.yml
-├── src/test/java/com/example/mvp/    79 个测试类 / 462 条
+├── src/test/java/com/example/mvp/    80 个测试类 / 469 条
 ├── src/test/http/mvp-api.http
 ├── mvp-web/                         前端（流式对话 / 32 条测试）
 │   └── narrow-check.html            窄屏布局核对工具（仅 dev server 可见，不进生产构建）
