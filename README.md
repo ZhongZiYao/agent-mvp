@@ -7,7 +7,7 @@
 **技术栈**：AgentScope Java 2.0.5 · Spring Boot 4.1.3 · Java 21 · Spring MVC（站 7 从 WebFlux 换掉）
 **前端**：Vue 3.5 + TypeScript 6 + Vite 8 + Pinia 2 + Element Plus（站 9）
 **持久化**：PostgreSQL 17 + pgvector（业务库与向量库同库）· Redis（框架扩展件，自带版本 CAS）· Docker 多阶段构建 · GitHub Actions
-**测试**：后端 490 条 + 前端 56 条全绿，全部用假模型，不联网、不烧 token
+**测试**：后端 462 条 + 前端 56 条全绿，全部用假模型，不联网、不烧 token
 
 ---
 
@@ -88,8 +88,9 @@ order 数值只决定执行顺序（框架按 `order()` 降序重排），定义
 ⇒ 用户能把指令永久写进记忆，而记忆每次都被注入 ⇒ 永续越权通道。
 
 **默认口径**：预算 `context-window-chars` 默认 **100000**（MiniMax 1M 窗口下宽裕）；
-注入口径 `recall-top-k` 默认 **0 = 全量注入**（ragent 口径，记忆量不大时更简单、也不会漏），
-召回与分类的代码保留为开关（`recall-top-k > 0` 启用）⇒ 「量小用全量、量大用召回」。
+注入口径 = **全量注入**（ragent 口径：长期记忆的量不大，全量带进去**不会漏**）。
+★ 站 32 阶段八已**删掉分类与召回**（`category` 标签、身份类无条件注入、IDF 召回）——
+  量大时再按 Mem0/Zep 的「Search → Rerank → Construct」扩展。
 
 **默认开启**：`mvp.long-term-memory.enabled` 默认 **true**（要关：`MVP_LONG_TERM_MEMORY_ENABLED=false`）——
 抽取在后台异步跑、有 3 条发言的门槛 ⇒ 不挡用户、也不会每次都调模型。
@@ -338,7 +339,7 @@ agent-mvp/
 │   ├── ChatStreamController           站 6：SSE 出口
 │   └── model/                         SwappableModel（模型热替换）
 ├── src/main/resources/application.yml
-├── src/test/java/com/example/mvp/    81 个测试类 / 490 条
+├── src/test/java/com/example/mvp/    77 个测试类 / 462 条
 ├── src/test/http/mvp-api.http
 ├── mvp-web/                         前端（流式对话 / 32 条测试）
 │   └── narrow-check.html            窄屏布局核对工具（仅 dev server 可见，不进生产构建）
