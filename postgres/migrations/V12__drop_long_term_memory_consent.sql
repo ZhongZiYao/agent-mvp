@@ -1,0 +1,21 @@
+-- ★ 站 32 阶段十：删掉【用户级记忆开关】
+--
+-- 起因（用户原话）：
+--   「前端 web 有开启关闭记忆功能，现在我想删去这个开启和关闭的功能，
+--     默认开启个性化/长期记忆，用户级别的开关删掉，前端就直接展示已有的长期记忆即可」
+--
+-- 删掉三样东西：
+--   ① 表 cs_long_term_memory_consent —— 用户自己的「记忆开关」没有了
+--   ② 接口 GET/PUT /api/memories/consent —— 前端不再需要开关
+--   ③ 写侧/读侧/注入侧的开关判断 —— 长期记忆【默认永远开着】
+--
+-- ⚠️ 仍然保留的「用户可控」：
+--   · GET  /api/memories      —— 看自己的记忆
+--   · DELETE /api/memories/{id} —— 删一条
+--   · DELETE /api/memories      —— 清空全部
+--   ⇒ 「用户可见可删」这条没动，动的只是「要不要记」这个开关。
+--
+-- ⚠️ 全局部署级开关仍在：mvp.long-term-memory.enabled（默认 true）
+--    —— 那是运维的急停，不是用户的偏好。
+
+DROP TABLE IF EXISTS cs_long_term_memory_consent;

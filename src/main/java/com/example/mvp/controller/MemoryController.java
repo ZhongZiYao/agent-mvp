@@ -5,7 +5,6 @@ import com.example.mvp.config.LongTermMemoryProperties;
 import com.example.mvp.common.ErrorCode;
 import com.example.mvp.common.Result;
 import com.example.mvp.exception.ClientException;
-import com.example.mvp.memory.LongTermMemoryConsent;
 import com.example.mvp.memory.LongTermMemoryItem;
 import com.example.mvp.memory.LongTermMemoryRepository;
 import com.example.mvp.security.AuthInterceptor;
@@ -16,9 +15,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.ArrayList;
@@ -123,50 +120,6 @@ public class MemoryController {
         return Result.success(removed);
     }
 
-    /**
-     * ★ 站 32 阶段四：<b>读记忆开关</b>。
-     */
-    @GetMapping("/api/memories/consent")
-    public Result<ConsentView> consent(HttpServletRequest request) {
-        String userId = AuthInterceptor.currentUserId(request);
-        LongTermMemoryConsent consent = CurrentUserContext.callWith(userId,
-                () -> repository.loadConsent(userId));
-        boolean enabled = consent == null || consent.enabled();
-        return Result.success(new ConsentView(enabled,
-                consent == null ? null : consent.updatedAt() == null
-                        ? null : consent.updatedAt().toString()));
-    }
-
-    /**
-     * ★ 站 32 阶段四：<b>开关记忆</b>（关 = 停止写入与注入，但【不清空】已有数据）。
-     *
-     * <p>⚠️ 与「清空全部」是<b>两个动作</b>：
-     * ① 关开关 = 暂停（数据留着，用户可以再打开）；
-     * ② 清空 = 擦除（数据没了）。</p>
-     */
-    @PutMapping("/api/memories/consent")
-    public Result<ConsentView> setConsent(@RequestBody ConsentRequest body,
-                                           HttpServletRequest request) {
-        String userId = AuthInterceptor.currentUserId(request);
-        if (!properties.resolvedEnabled()) {
-            throw new ClientException(ErrorCode.MEMORY_DISABLED, "长期记忆未启用");
-        }
-        boolean enabled = body != null && Boolean.TRUE.equals(body.enabled());
-        CurrentUserContext.callWith(userId, () -> {
-            repository.saveConsent(userId, enabled);
-            return null;
-        });
-        log.info("[memory] 用户{}了长期记忆，userId={}", enabled ? "开启" : "关闭", userId);
-        return Result.success(new ConsentView(enabled, null));
-    }
-
-    /** 开关视图。 */
-    public record ConsentView(boolean enabled, String updatedAt) {
-    }
-
-    /** 开关入参。 */
-    public record ConsentRequest(Boolean enabled) {
-    }
 
     /**
      * 一条记忆（出参）。

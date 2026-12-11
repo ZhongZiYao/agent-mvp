@@ -8,7 +8,6 @@ import com.example.mvp.agent.tool.RememberMemoryTool;
 import com.example.mvp.dao.mapper.ChatCompactionMapper;
 import com.example.mvp.dao.mapper.ChatMessageMapper;
 import com.example.mvp.dao.mapper.ChatSessionMapper;
-import com.example.mvp.dao.mapper.LongTermMemoryConsentMapper;
 import com.example.mvp.dao.mapper.LongTermMemoryCursorMapper;
 import com.example.mvp.dao.mapper.LongTermMemoryMapper;
 import com.example.mvp.memory.LongTermMemoryJudge;
@@ -168,18 +167,16 @@ public class ChatConfig {
             ChatProperties properties,
             ObjectProvider<LongTermMemoryMapper> memoryMapperProvider,
             ObjectProvider<LongTermMemoryCursorMapper> cursorMapperProvider,
-            ObjectProvider<LongTermMemoryConsentMapper> consentMapperProvider,
             ObjectProvider<org.springframework.transaction.PlatformTransactionManager> txProvider) {
         String mode = properties.resolvedStore();
         LongTermMemoryMapper mapper = memoryMapperProvider.getIfAvailable();
         LongTermMemoryCursorMapper cursorMapper = cursorMapperProvider.getIfAvailable();
-        LongTermMemoryConsentMapper consentMapper = consentMapperProvider.getIfAvailable();
-        if ("jdbc".equalsIgnoreCase(mode) && mapper != null && cursorMapper != null && consentMapper != null) {
+        if ("jdbc".equalsIgnoreCase(mode) && mapper != null && cursorMapper != null) {
             var txManager = txProvider == null ? null : txProvider.getIfAvailable();
             var template = txManager == null ? null : new org.springframework.transaction.support.TransactionTemplate(txManager);
             log.info("[memory] 长期记忆 store=jdbc（表 cs_long_term_memory）");
             return new com.example.mvp.memory.MybatisLongTermMemoryRepository(
-                    mapper, cursorMapper, consentMapper, template);
+                    mapper, cursorMapper, template);
         }
         if ("jdbc".equalsIgnoreCase(mode)) {
             // ⚠️ 配了 jdbc 但没有数据源 —— 这是【配置错误】，要明确报出来，

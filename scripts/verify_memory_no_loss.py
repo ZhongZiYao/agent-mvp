@@ -161,11 +161,6 @@ def main() -> int:
         return 2
     token = login["data"]["token"]
 
-    consent = call("/api/memories/consent", None, token)["data"]
-    if not consent.get("enabled", True):
-        print("\n✗ 长期记忆开关是【关】的 —— 本验证需要它是开的。")
-        return 3
-
     # ── 清场 ────────────────────────────────────────────────────
     step("清空现有记忆（保证下面数的是这一轮产生的）")
     removed = call("/api/memories", None, token, method="DELETE")["data"]

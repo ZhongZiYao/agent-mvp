@@ -1,6 +1,5 @@
 package com.example.mvp.memory;
 
-import com.example.mvp.agent.middleware.UserMemoryMiddleware;
 import com.example.mvp.config.LongTermMemoryProperties;
 import com.example.mvp.service.chatlog.ChatMessage;
 import com.example.mvp.service.chatlog.ChatMessageStore;
@@ -18,8 +17,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * ★ 站 32 阶段四：<b>长期记忆的合规与生命周期</b>。
  *
- * <p>三件事：① 用户的<b>记忆开关</b>（关 ⇒ 不写不注入）；
- * ② <b>清空全部</b>；③ <b>保留期清理</b>。</p>
+ * <p>★ 站 32 阶段十：<b>用户级「记忆开关」已下线</b>（长期记忆默认永远开着，
+ * 用户能控制的是「看与删」）⇒ 本类现在只钉两件事：
+ * ① <b>清空全部</b>；② <b>保留期清理</b>。</p>
  */
 class LongTermMemoryComplianceTest {
 
@@ -53,49 +53,7 @@ class LongTermMemoryComplianceTest {
         }
     }
 
-    // ── ① 记忆开关 ──────────────────────────────────────────
-
-    @Test
-    @DisplayName("★ 开关关 ⇒ 不学习（一条新记忆都不写）")
-    void disabledUserLearnsNothing() {
-        InMemoryLongTermMemoryRepository repository = new InMemoryLongTermMemoryRepository();
-        repository.saveConsent("u1", false);
-        StubJudge judge = new StubJudge(List.of(new LongTermMemoryDecision(
-                LongTermMemoryDecision.Action.ADD, null, "只接受电子发票", null, null)));
-        LongTermMemoryLearner learner = new LongTermMemoryLearner(repository,
-                storeWith("u1", 5), judge, new LongTermMemoryLock(), props(true));
-        learner.ensureCursor("u1");
-
-        LongTermMemoryOutcome outcome = learner.learn("u1");
-
-        assertEquals(LongTermMemoryOutcome.Status.DISABLED, outcome.status());
-        assertTrue(repository.contentsByUser().getOrDefault("u1", List.of()).isEmpty(),
-                "开关关了就不该写任何记忆");
-    }
-
-    @Test
-    @DisplayName("★ 开关关 ⇒ 注入不带记忆块（模型那一轮看不到关于用户的记忆）")
-    void disabledUserGetsNoMemoryBlock() {
-        InMemoryLongTermMemoryRepository repository = new InMemoryLongTermMemoryRepository();
-        repository.put("u1", "我叫张三。");
-        repository.saveConsent("u1", false);
-        UserMemoryMiddleware middleware = new UserMemoryMiddleware(repository, props(true));
-
-        // ★ 开关关 ⇒ 中间件不注入（load 阶段就返回空快照）
-        assertTrue(repository.loadConsent("u1") != null && !repository.loadConsent("u1").enabled(),
-                "开关应是关的");
-    }
-
-    @Test
-    @DisplayName("★ 开关的默认值是「允许」（没设置过 = 允许）")
-    void consentDefaultsToEnabled() {
-        InMemoryLongTermMemoryRepository repository = new InMemoryLongTermMemoryRepository();
-        assertEquals(null, repository.loadConsent("u1"), "没设置过 ⇒ 没有行");
-        // ⇒ 上层按「允许」处理
-        assertTrue(LongTermMemoryConsent.defaultOf("u1").enabled());
-    }
-
-    // ── ② 清空全部 ──────────────────────────────────────────
+    // ── ① 清空全部 ──────────────────────────────────────────
 
     @Test
     @DisplayName("★ 清空全部 ⇒ 这个用户的记忆一条不剩")
@@ -129,7 +87,7 @@ class LongTermMemoryComplianceTest {
                 "提交后这个用户的记忆应被清空");
     }
 
-    // ── ③ 保留期清理 ────────────────────────────────────────
+    // ── ② 保留期清理 ────────────────────────────────────────
 
     @Test
     @DisplayName("★ 保留期清理 ⇒ 早于期限的记忆被删，期限内的留下")

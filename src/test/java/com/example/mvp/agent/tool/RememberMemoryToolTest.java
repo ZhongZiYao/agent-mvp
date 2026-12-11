@@ -42,19 +42,6 @@ class RememberMemoryToolTest {
     }
 
     @Test
-    @DisplayName("★ 用户关了记忆 ⇒ 如实说「未保存」，一条都不写")
-    void disabledByUserWritesNothing() {
-        InMemoryLongTermMemoryRepository repository = new InMemoryLongTermMemoryRepository();
-        repository.saveConsent("u1", false);
-        RememberMemoryTool tool = new RememberMemoryTool(repository, props(true));
-
-        String result = tool.rememberMemory("只接受电子发票", ctx("u1"));
-
-        assertTrue(result.contains("未保存"), "必须如实说未保存，实际: " + result);
-        assertTrue(repository.contentsByUser().isEmpty());
-    }
-
-    @Test
     @DisplayName("★ 正常路径 ⇒ 立刻入库，且分类正确")
     void writesImmediately() {
         InMemoryLongTermMemoryRepository repository = new InMemoryLongTermMemoryRepository();

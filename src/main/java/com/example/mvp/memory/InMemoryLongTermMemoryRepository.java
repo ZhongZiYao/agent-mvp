@@ -26,9 +26,6 @@ public class InMemoryLongTermMemoryRepository implements LongTermMemoryRepositor
     /** userId → 游标行是否存在（区分「没有游标」与「游标值为空」）。 */
     private final Map<String, Boolean> cursorRows = new ConcurrentHashMap<>();
 
-    /** userId → 记忆开关。 */
-    private final Map<String, LongTermMemoryConsent> consents = new ConcurrentHashMap<>();
-
     private final AtomicLong idGenerator = new AtomicLong(0);
 
     @Override
@@ -51,16 +48,6 @@ public class InMemoryLongTermMemoryRepository implements LongTermMemoryRepositor
             return null;
         }
         return new LongTermMemoryCursor(userId, cursors.get(userId));
-    }
-
-    @Override
-    public LongTermMemoryConsent loadConsent(String userId) {
-        return consents.get(userId);
-    }
-
-    @Override
-    public void saveConsent(String userId, boolean enabled) {
-        consents.put(userId, new LongTermMemoryConsent(userId, enabled, java.time.LocalDateTime.now()));
     }
 
     @Override

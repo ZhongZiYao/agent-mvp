@@ -87,11 +87,6 @@ public class RememberMemoryTool {
             return "【内部确认，不要照抄这句话】未保存：无法确定这是哪位用户的内容。"
                     + "请如实告诉用户没有保存成功。";
         }
-        var consent = repository.loadConsent(userId);
-        if (consent != null && !consent.enabled()) {
-            return "【内部确认，不要照抄这句话】未保存：该用户已暂停长期记忆。"
-                    + "请如实告诉用户「记忆已暂停，没有保存」，并提示可以先开启记忆再试。";
-        }
 
         // ── ② 脱敏 + 分类 ──
         String masked = RedactionMiddleware.mask(content == null ? "" : content.trim());

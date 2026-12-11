@@ -114,12 +114,6 @@ public class LongTermMemoryLearner {
         Long rawLastId;
 
         try {
-            // ★ 站 32 阶段四：用户把记忆开关关了 ⇒ 不再学习（不写任何新记忆）
-            LongTermMemoryConsent consent = CurrentUserContext.callWith(userId,
-                    () -> repository.loadConsent(userId));
-            if (consent != null && !consent.enabled()) {
-                return LongTermMemoryOutcome.of(LongTermMemoryOutcome.Status.DISABLED);
-            }
             LongTermMemoryCursor cursorRow = CurrentUserContext.callWith(userId,
                     () -> repository.loadCursor(userId));
             // ★ 游标【行】缺失 ⇒ 不学。
