@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { ref, watch } from 'vue'
 import { clearAllMemories, deleteMemory, listMemories } from '@/api/memory'
 import type { MemoryItem } from '@/api/memory'
 
@@ -85,11 +85,28 @@ async function remove(id: string): Promise<void> {
   }
 }
 
-onMounted(() => {
-  if (props.open) {
-    void load()
-  }
-})
+/**
+ * ★ 站 32 阶段十（修前端回显）：<b>面板打开时才加载</b>。
+ *
+ * <p>⚠️ 原来写的是 {@code onMounted(() => { if (props.open) load() })} ——
+ * 而 {@code <MemoryView :open="memoryOpen">} 是<b>常驻挂载</b>的（不是 v-if），
+ * 挂载那一刻 {@code open} 还是 {@code false} ⇒ <b>onMounted 永远不加载</b>
+ * ⇒ 面板一直显示「还没有记下任何长期偏好」，「清空全部」也因为列表空而被禁用。
+ * ⇒ 改成 watch：<b>每次打开都重新拉一次</b>（这样刚记下的记忆也能立刻看到）。</p>
+ *
+ * <p>★ 同一类坑站 11 在 {@code App.vue} 已经踩过一次（登录发生在挂载之后，
+ * onMounted 不重跑 ⇒ 侧栏永远不加载）⇒ 凡是「数据要等某个时刻才拿」的场景，
+ * 都得用 watch 而不是 onMounted。</p>
+ */
+watch(
+  () => props.open,
+  (open) => {
+    if (open) {
+      void load()
+    }
+  },
+  { immediate: true },
+)
 </script>
 
 <template>
