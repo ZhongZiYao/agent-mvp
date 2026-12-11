@@ -127,7 +127,7 @@ public class InMemoryLongTermMemoryRepository implements LongTermMemoryRepositor
                 for (int i = 0; i < items.size(); i++) {
                     if (update.id().equals(items.get(i).id())) {
                         items.set(i, new LongTermMemoryItem(update.id(), update.content(),
-                                update.category(), LongTermMemoryItem.SOURCE_BACKGROUND,
+                                LongTermMemoryItem.SOURCE_BACKGROUND,
                                 update.sourceMessageId(), update.expressedAt()));
                         touched++;
                         break;
@@ -136,7 +136,7 @@ public class InMemoryLongTermMemoryRepository implements LongTermMemoryRepositor
             }
             for (LongTermMemoryEdit.Addition addition : edit.additions()) {
                 items.add(new LongTermMemoryItem(String.valueOf(idGenerator.incrementAndGet()),
-                        addition.content(), addition.category(), LongTermMemoryItem.SOURCE_BACKGROUND,
+                        addition.content(), LongTermMemoryItem.SOURCE_BACKGROUND,
                         addition.sourceMessageId(), addition.expressedAt()));
                 touched++;
             }
@@ -179,7 +179,7 @@ public class InMemoryLongTermMemoryRepository implements LongTermMemoryRepositor
                 for (int i = 0; i < items.size(); i++) {
                     if (update.id().equals(items.get(i).id())) {
                         items.set(i, new LongTermMemoryItem(update.id(), update.content(),
-                                update.category(), LongTermMemoryItem.SOURCE_BACKGROUND,
+                                LongTermMemoryItem.SOURCE_BACKGROUND,
                                 update.sourceMessageId(), update.expressedAt()));
                         break;
                     }
@@ -187,7 +187,7 @@ public class InMemoryLongTermMemoryRepository implements LongTermMemoryRepositor
             }
             for (LongTermMemoryEdit.Addition addition : edit.additions()) {
                 items.add(new LongTermMemoryItem(String.valueOf(idGenerator.incrementAndGet()),
-                        addition.content(), addition.category(), LongTermMemoryItem.SOURCE_BACKGROUND,
+                        addition.content(), LongTermMemoryItem.SOURCE_BACKGROUND,
                         addition.sourceMessageId(), addition.expressedAt()));
             }
         }
@@ -210,7 +210,7 @@ public class InMemoryLongTermMemoryRepository implements LongTermMemoryRepositor
         List<LongTermMemoryItem> items = byUser.computeIfAbsent(userId, k -> new ArrayList<>());
         synchronized (items) {
             items.add(new LongTermMemoryItem(String.valueOf(idGenerator.incrementAndGet()), content,
-                    LongTermMemoryItem.classify(content), LongTermMemoryItem.SOURCE_BACKGROUND, null, null));
+                    LongTermMemoryItem.SOURCE_BACKGROUND, null, null));
         }
     }
 

@@ -51,11 +51,11 @@ class LongTermMemoryLearnerTest {
 
     private static LongTermMemoryDecision add(String content) {
         return new LongTermMemoryDecision(LongTermMemoryDecision.Action.ADD, null, content,
-                LongTermMemoryItem.classify(content), null, LocalDateTime.now());
+                null, LocalDateTime.now());
     }
 
     private static LongTermMemoryProperties props(boolean enabled, int minTurns, int maxChars) {
-        return new LongTermMemoryProperties(enabled, minTurns, maxChars, 50, 20, 3, 2, 0.2, 90, true);
+        return new LongTermMemoryProperties(enabled, minTurns, maxChars, 50, 20, 90, true);
     }
 
     /** 造一个「已说了 n 条用户消息」的场景。 */

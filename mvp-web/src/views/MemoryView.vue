@@ -141,10 +141,6 @@ onMounted(() => {
         <div class="memory-body">
           <p class="memory-content">{{ item.content }}</p>
           <p class="memory-meta">
-            <span class="memory-tag" :class="`tag-${(item.category || 'PREFERENCE').toLowerCase()}`">
-              {{ item.categoryLabel || '偏好' }}
-            </span>
-            <span v-if="item.category === 'IDENTITY'" class="memory-note">（始终注入）</span>
             <span v-if="item.expressedAt">记于 {{ item.expressedAt }}</span>
             <span v-else>来源：{{ item.sourceType }}</span>
           </p>
@@ -254,31 +250,6 @@ onMounted(() => {
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
-}
-.memory-tag {
-  padding: 1px 6px;
-  border-radius: 4px;
-  font-size: 10px;
-  line-height: 1.6;
-  border: 1px solid transparent;
-}
-.tag-identity {
-  background: #eef2ff;
-  color: #4338ca;
-  border-color: #c7d2fe;
-}
-.tag-preference {
-  background: #f0fdf4;
-  color: #15803d;
-  border-color: #bbf7d0;
-}
-.tag-constraint {
-  background: #fff7ed;
-  color: #c2410c;
-  border-color: #fed7aa;
-}
-.memory-note {
-  font-size: 10px;
 }
 .memory-delete {
   flex: none;

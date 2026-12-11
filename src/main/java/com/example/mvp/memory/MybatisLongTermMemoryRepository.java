@@ -49,8 +49,6 @@ public class MybatisLongTermMemoryRepository implements LongTermMemoryRepository
                         .orderByAsc(LongTermMemoryDO::getId))
                 .stream()
                 .map(row -> new LongTermMemoryItem(String.valueOf(row.getId()), row.getContent(),
-                        row.getCategory() == null ? LongTermMemoryItem.classify(row.getContent())
-                                : LongTermMemoryItem.Category.parse(row.getCategory()),
                         row.getSourceType(), row.getSourceMessageId(), row.getExpressedAt()))
                 .toList();
     }
@@ -149,7 +147,6 @@ public class MybatisLongTermMemoryRepository implements LongTermMemoryRepository
         }
         for (LongTermMemoryEdit.Update update : edit.updates()) {
             requireHit(memoryMapper.updateContent(userId, Long.parseLong(update.id()), update.content(),
-                            update.category() == null ? null : update.category().name(),
                             LongTermMemoryItem.SOURCE_BACKGROUND, update.sourceMessageId(), update.expressedAt()),
                     "修改 " + update.id());
             touched++;
@@ -158,7 +155,6 @@ public class MybatisLongTermMemoryRepository implements LongTermMemoryRepository
             LongTermMemoryDO row = new LongTermMemoryDO();
             row.setUserId(userId);
             row.setContent(addition.content());
-            row.setCategory(addition.category() == null ? null : addition.category().name());
             row.setSourceType(LongTermMemoryItem.SOURCE_BACKGROUND);
             row.setSourceMessageId(addition.sourceMessageId());
             row.setExpressedAt(addition.expressedAt());
@@ -198,7 +194,6 @@ public class MybatisLongTermMemoryRepository implements LongTermMemoryRepository
         }
         for (LongTermMemoryEdit.Update update : edit.updates()) {
             requireHit(memoryMapper.updateContent(userId, Long.parseLong(update.id()), update.content(),
-                            update.category() == null ? null : update.category().name(),
                             LongTermMemoryItem.SOURCE_BACKGROUND, update.sourceMessageId(), update.expressedAt()),
                     "修改 " + update.id());
         }
@@ -206,7 +201,6 @@ public class MybatisLongTermMemoryRepository implements LongTermMemoryRepository
             LongTermMemoryDO row = new LongTermMemoryDO();
             row.setUserId(userId);
             row.setContent(addition.content());
-            row.setCategory(addition.category() == null ? null : addition.category().name());
             row.setSourceType(LongTermMemoryItem.SOURCE_BACKGROUND);
             row.setSourceMessageId(addition.sourceMessageId());
             row.setExpressedAt(addition.expressedAt());
