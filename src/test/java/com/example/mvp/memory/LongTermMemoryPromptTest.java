@@ -81,6 +81,24 @@ class LongTermMemoryPromptTest {
         assertTrue(checked > 0, "提示词里应当至少有一个 JSON 示例，实际没找到");
     }
 
+    @Test
+    @DisplayName("★★ 红线一必须带反例：「称呼偏好」是关于用户的事实，不是行为约定")
+    void redLineHasCounterExample() {
+        CapturingModel model = new CapturingModel();
+        List<ChatMessage> batch = new ArrayList<>();
+        batch.add(new InMemoryChatMessageStoreFactory().user("以后请叫我李工"));
+
+        new LongTermMemoryJudge(model, new ObjectMapper()).judge(List.of(), batch, List.of(), 1500);
+
+        String prompt = model.lastPrompt;
+        // ★ 真机踩到：只写红线不写反例 ⇒ 裁决器把「以后请叫我李工」判成「行为约定」而不记
+        //   ⇒ 而模型那轮只口头说「我已经记住了」、没调工具 ⇒ 这条事实两边都没记 ⇒ 真丢。
+        assertTrue(prompt.contains("叫我李工"),
+                "红线一必须给出「称呼偏好」这个反例，否则真机会漏记（实测丢过一条）");
+        assertTrue(prompt.contains("关于用户是谁的稳定偏好") || prompt.contains("关于这个人的事实"),
+                "反例要说清「关于用户是谁的偏好要记」，否则模型仍会当指令丢掉");
+    }
+
     /** 从 start 处的 '{' 开始，找到括号平衡的那个 '}' 的位置（不含）。 */
     private static int balanceEnd(String text, int start) {
         int depth = 0;

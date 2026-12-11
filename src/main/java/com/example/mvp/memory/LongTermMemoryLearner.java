@@ -7,7 +7,6 @@ import com.example.mvp.service.chatlog.ChatMessageStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -142,18 +141,16 @@ public class LongTermMemoryLearner {
                 return LongTermMemoryOutcome.of(LongTermMemoryOutcome.Status.BELOW_THRESHOLD);
             }
             active = CurrentUserContext.callWith(userId, () -> repository.listActiveItems(userId));
-            // ★ 站 32 阶段九：跳过【已经被工具处理过】的消息。
-            //   工具写的那条记忆带着 source_message_id ⇒ 这里据它把消息剔掉
-            //   ⇒ 同一条消息只被处理一次 ⇒ 【确定性】地不重复写（不依赖模型自觉）。
-            final List<ChatMessage> rawBatch = batch;
-            batch = skipHandled(batch, active);
-            // ★ 游标要推过【原始批次】的最后一条 —— 被跳过的那些也算处理完了
-            //   （工具已经替它们记过了）⇒ 否则它们会被反复重读、反复重跳。
-            rawLastId = rawBatch.get(rawBatch.size() - 1).id();
-            if (batch.isEmpty()) {
-                // ★ 本批每一条都已经被工具处理过 ⇒ 没有要裁决的东西。
-                //   但游标【必须推进】：否则每次学习都把这一批重读一遍，永远卡在这里。
-                return advanceOverHandled(userId, cursor, rawLastId);
+            // ★ 站 32 阶段九.5：【不再跳过】工具已经处理过的消息。
+            //   原因：整条跳过 ⇒ 「工具只记了消息里的一件事」时，另一件【永久丢失】
+            //   ⇒ 真实业务是「宁可多记也不能漏记」⇒ 改成【重新裁决这条消息】，
+            //   由「同一件事不写两遍」的判重来挡重复（内容判重，与 ragent 同口径）。
+            //   ⇒ 工具那条记忆仍在【已有记忆】里 ⇒ 裁决器看得见、不会换个说法再记一遍。
+            rawLastId = batch.get(batch.size() - 1).id();
+            int alreadyHandled = countHandled(batch, active);
+            if (alreadyHandled > 0) {
+                log.info("[memory] 本批有 {} 条消息此前已被工具处理过，本次仍重新裁决（漏掉的事实能补上）",
+                        alreadyHandled);
             }
             Long beforeId = batch.get(0).id();
             background = CurrentUserContext.callWith(userId,
@@ -188,21 +185,18 @@ public class LongTermMemoryLearner {
     }
 
     /**
-     * 剔除「已经有有效记忆指向它」的消息。
+     * 本批里「已经有有效记忆指向它」的消息条数 —— <b>只用于日志</b>。
      *
-     * <p>★ 这就是 ragent 的 {@code REPLY_TO_MESSAGE_ID} 机制在本项目的落地：
-     * 工具写记忆时把本轮消息的<b>业务消息号</b>记进 {@code source_message_id}，
-     * 后台裁决看到「这条消息已经有记忆了」⇒ 不再抽它。</p>
+     * <p>★ 站 32 阶段九.5：这里<b>只数、不剔</b>。
+     * 阶段九第一版是「剔除」⇒ 「工具只记了消息里的一件事」时，另一件<b>永久丢失</b>
+     * ⇒ 真实业务是「宁可多记也不能漏记」⇒ 改成<b>重新裁决</b>，
+     * 由「同一件事不写两遍」的内容判重来挡重复（与 ragent 同口径）。</p>
      *
      * <p>⚠️ <b>id 口径必须一致</b>：{@code source_message_id} 这一列里，
      * 后台裁决写的是 {@link ChatMessage#messageId()}（业务消息号），
-     * 工具写的也必须是同一个口径 ⇒ 否则两边永远对不上，机制形同虚设。</p>
-     *
-     * <p>⚠️ <b>取舍</b>：如果一条消息里含<b>两件事</b>，而工具只记了其中一件，
-     * 剔除整条消息 ⇒ 另一件也丢了。
-     * ⇒ 换来的是「绝不重复写」的确定性。</p>
+     * 工具写的也必须是同一个口径 ⇒ 否则这里永远数不出来。</p>
      */
-    private static List<ChatMessage> skipHandled(List<ChatMessage> batch, List<LongTermMemoryItem> active) {
+    private static int countHandled(List<ChatMessage> batch, List<LongTermMemoryItem> active) {
         java.util.Set<String> handled = new java.util.HashSet<>();
         for (LongTermMemoryItem item : active) {
             if (item.sourceMessageId() != null && !item.sourceMessageId().isBlank()) {
@@ -210,50 +204,16 @@ public class LongTermMemoryLearner {
             }
         }
         if (handled.isEmpty()) {
-            return batch;
+            return 0;
         }
-        List<ChatMessage> remaining = new ArrayList<>();
-        int skipped = 0;
+        int count = 0;
         for (ChatMessage msg : batch) {
             String messageId = msg.messageId();
             if (messageId != null && handled.contains(messageId)) {
-                skipped++;
-                continue;
+                count++;
             }
-            remaining.add(msg);
         }
-        if (skipped > 0) {
-            log.info("[memory] 跳过 {} 条已被工具处理过的消息（避免重复写入）", skipped);
-        }
-        return remaining;
-    }
-
-    /**
-     * 本批每一条都已经被工具处理过 ⇒ <b>只推进游标，不写任何记忆</b>。
-     *
-     * <p>★ 为什么不直接返回「没事可学」：游标不推进的话，
-     * 下一次学习还会把这一批重新读一遍、再跳一遍 ⇒ <b>永远卡在这一批</b>，
-     * 后面新说的话反而学不到。</p>
-     */
-    private LongTermMemoryOutcome advanceOverHandled(String userId, String cursor, Long rawLastId) {
-        if (rawLastId == null) {
-            return LongTermMemoryOutcome.of(LongTermMemoryOutcome.Status.NOTHING_PENDING);
-        }
-        String nextCursor = String.valueOf(rawLastId);
-        boolean committed;
-        try {
-            committed = CurrentUserContext.callWith(userId, () -> repository.commitBackground(userId, cursor,
-                    nextCursor, new LongTermMemoryEdit(List.of(), List.of(), List.of(), List.of(), false)));
-        } catch (RuntimeException e) {
-            log.warn("[memory] 长期记忆游标推进失败，userId={}", userId, e);
-            return LongTermMemoryOutcome.of(LongTermMemoryOutcome.Status.FAILED);
-        }
-        if (!committed) {
-            log.warn("[memory] 长期记忆游标已被推过，本批未推进，userId={}，读取时游标={}", userId, cursor);
-            return LongTermMemoryOutcome.of(LongTermMemoryOutcome.Status.FAILED);
-        }
-        log.info("[memory] 本批消息均已被工具处理过，跳过裁决并推进游标，userId={}，游标={}", userId, nextCursor);
-        return LongTermMemoryOutcome.of(LongTermMemoryOutcome.Status.NOTHING_PENDING);
+        return count;
     }
 
     /** 游标字符串 → 消息 id。 */
