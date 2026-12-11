@@ -3,7 +3,6 @@ package com.example.mvp.agent.middleware;
 import com.example.mvp.agent.context.AgentContextChars;
 import com.example.mvp.config.LongTermMemoryProperties;
 import com.example.mvp.memory.LongTermMemoryBlock;
-import com.example.mvp.memory.LongTermMemoryConsent;
 import com.example.mvp.memory.LongTermMemoryItem;
 import com.example.mvp.memory.LongTermMemoryRepository;
 import com.example.mvp.security.CurrentUserContext;
@@ -126,12 +125,6 @@ public class UserMemoryMiddleware implements MiddlewareBase {
             return LongTermMemoryItem.Snapshot.empty();
         }
         try {
-            // ★ 站 32 阶段四：用户关了记忆开关 ⇒ 本轮不注入（撤回即停止处理）
-            LongTermMemoryConsent consent = CurrentUserContext.callWith(userId,
-                    () -> repository.loadConsent(userId));
-            if (consent != null && !consent.enabled()) {
-                return LongTermMemoryItem.Snapshot.empty();
-            }
             LongTermMemoryItem.Snapshot snapshot = CurrentUserContext.callWith(userId, () -> {
                 // ★ 站 32 阶段八：全量注入（对齐 ragent）——
                 //   长期记忆的量本来就不大，全量带进去【不会漏】；

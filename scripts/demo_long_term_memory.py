@@ -133,14 +133,6 @@ def main() -> int:
         return 2
     token = login["data"]["token"]
 
-    # ── 开关状态 ────────────────────────────────────────────
-    consent = call("/api/memories/consent", None, token)["data"]
-    if not consent.get("enabled", True):
-        print("\n✗ 长期记忆开关是【关】的 —— 演示需要它是开的。")
-        print("  开启方式：MVP_LONG_TERM_MEMORY_ENABLED=true python scripts/restart_app.py")
-        print("  或直接跑本脚本时加 --restart")
-        return 3
-
     # ── ① 记录 ─────────────────────────────────────────────
     hr("① 记录：说 4 句带长期偏好的话")
     session = f"demo-mem-{int(time.time())}"
@@ -177,19 +169,23 @@ def main() -> int:
         detail = ln.split("记忆召回：", 1)[-1].strip()
         print(f"    日志 · {detail[:150]}")
 
-    # ── ③ 关闭开关 ──────────────────────────────────────────
-    hr("③ 关闭开关：用户不想被记住了")
-    step("PUT /api/memories/consent {enabled:false}")
-    call("/api/memories/consent", {"enabled": False}, token, method="PUT")
-    step(f"【新会话】用户：{ASK}")
-    answer2 = call("/api/chat", {"message": ASK, "sessionId": f"demo-mem3-{int(time.time())}"},
-                   token, method="POST")["data"]["reply"]
-    print(f"助手：{answer2[:220]}")
-    off = INVOICE not in answer2
-    print(f"{'✓' if off else '✗'} 答复里{'不再出现' if off else '仍然出现'}「{INVOICE}」"
-          f"（同一个问题、同一个模型、同一份数据，唯一变量是那个开关）")
-    step("再打开开关")
-    call("/api/memories/consent", {"enabled": True}, token, method="PUT")
+    # ── ③ 删掉一条 ──────────────────────────────────────────
+    # ★ 站 32 阶段十：用户级「记忆开关」已下线（长期记忆默认永远开着），
+    #   用户能控制的是「看与删」⇒ 演示改成【删掉一条 ⇒ 那一轮不再用得上它】。
+    hr("③ 用户删掉一条：记忆是用户能改的")
+    target = next((it for it in items if INVOICE in it["content"]), None)
+    if target is None:
+        print("⚠ 没有含抬头的记忆可删（模型这轮把它抽象掉了）—— 跳过这一环节")
+    else:
+        step(f"DELETE /api/memories/{target['id']}  ← {target['content']}")
+        call(f"/api/memories/{target['id']}", None, token, method="DELETE")
+        step(f"【新会话】用户：{ASK}")
+        answer2 = call("/api/chat", {"message": ASK, "sessionId": f"demo-mem3-{int(time.time())}"},
+                       token, method="POST")["data"]["reply"]
+        print(f"助手：{answer2[:220]}")
+        off = INVOICE not in answer2
+        print(f"{'✓' if off else '✗'} 答复里{'不再出现' if off else '仍然出现'}「{INVOICE}」"
+          f"（同一个问题、同一个模型、同一份数据，唯一变量是用户删了那条记忆）")
 
     # ── ④ 清空记忆 ──────────────────────────────────────────
     hr("④ 清空记忆：把关于我的都擦掉")
@@ -202,6 +198,7 @@ def main() -> int:
     hr("演示结束")
     print("一句话总结：")
     print("  记忆是【写进来的】、【用得上的】、【用户管得住】的 —— 四个环节都有可复现的证据。")
+    print("  （阶段十：用户级「记忆开关」已下线 ⇒ 长期记忆默认永远开着，用户控制的是「看与删」。）")
     return 0
 
 

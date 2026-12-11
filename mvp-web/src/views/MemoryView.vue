@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-import { clearAllMemories, deleteMemory, getMemoryConsent, listMemories, setMemoryConsent } from '@/api/memory'
+import { clearAllMemories, deleteMemory, listMemories } from '@/api/memory'
 import type { MemoryItem } from '@/api/memory'
 
 /**
@@ -26,9 +26,7 @@ const loading = ref(false)
 const error = ref('')
 /** 正在删除的那条（用于禁用它的按钮）。 */
 const deletingId = ref('')
-/** ★ 站 32 阶段四：记忆开关（关 = 停止写入与注入，但保留数据）。 */
-const consentEnabled = ref(true)
-/** 正在执行开关/清空动作。 */
+/** 正在执行清空动作。 */
 const busy = ref(false)
 
 /**
@@ -48,29 +46,11 @@ async function load(): Promise<void> {
   error.value = ''
   try {
     items.value = await listMemories()
-    const consent = await getMemoryConsent()
-    consentEnabled.value = consent.enabled
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e)
     items.value = []
   } finally {
     loading.value = false
-  }
-}
-
-/** 开关记忆（暂停 / 恢复）。 */
-async function toggleConsent(): Promise<void> {
-  busy.value = true
-  error.value = ''
-  try {
-    const next = !consentEnabled.value
-    const consent = await setMemoryConsent(next)
-    consentEnabled.value = consent.enabled
-    await load()
-  } catch (e) {
-    error.value = e instanceof Error ? e.message : String(e)
-  } finally {
-    busy.value = false
   }
 }
 
@@ -127,9 +107,6 @@ onMounted(() => {
     </p>
 
     <div class="memory-actions">
-      <button class="btn btn-ghost" type="button" :disabled="busy" @click="toggleConsent">
-        {{ consentEnabled ? '暂停记忆（保留数据）' : '开启记忆' }}
-      </button>
       <button
         class="btn btn-ghost memory-danger"
         type="button"
@@ -138,7 +115,6 @@ onMounted(() => {
       >
         清空全部
       </button>
-      <span v-if="!consentEnabled" class="memory-off-note">已暂停：系统不再记录也不再使用。</span>
     </div>
 
     <p v-if="error" class="memory-error">{{ error }}</p>

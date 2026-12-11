@@ -54,18 +54,6 @@ public interface LongTermMemoryRepository {
     boolean invalidate(String userId, String id);
 
     /**
-     * ★ 站 32 阶段四：读用户的记忆开关。
-     *
-     * @return 开关状态；<b>从未设置过返回 null</b>（调用方按「默认允许」处理）
-     */
-    LongTermMemoryConsent loadConsent(String userId);
-
-    /**
-     * ★ 站 32 阶段四：写用户的记忆开关。
-     */
-    void saveConsent(String userId, boolean enabled);
-
-    /**
      * ★ 站 32 阶段四：清空某个用户的<b>全部</b>记忆（用户说「把我记的关于我的东西全删了」）。
      *
      * @return 清掉多少条

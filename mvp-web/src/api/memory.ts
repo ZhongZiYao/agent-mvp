@@ -51,28 +51,3 @@ export function clearAllMemories(): Promise<number> {
   return request<number>('/api/memories', { method: 'DELETE' })
 }
 
-/** 记忆开关的视图。 */
-export interface MemoryConsent {
-  /** 是否允许系统记住关于用户的事。 */
-  enabled: boolean
-  /** 最后一次改开关的时间。 */
-  updatedAt: string | null
-}
-
-/** 读记忆开关（默认允许）。 */
-export function getMemoryConsent(): Promise<MemoryConsent> {
-  return get<MemoryConsent>('/api/memories/consent')
-}
-
-/**
- * 开关记忆。
- *
- * <p>⚠️ 关 = <b>停止写入与注入</b>，但<b>不清空</b>已有数据（用户可以再打开）；
- * 擦除走 {@link clearAllMemories}。</p>
- */
-export function setMemoryConsent(enabled: boolean): Promise<MemoryConsent> {
-  return request<MemoryConsent>('/api/memories/consent', {
-    method: 'PUT',
-    body: JSON.stringify({ enabled }),
-  })
-}

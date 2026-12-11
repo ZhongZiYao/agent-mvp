@@ -25,18 +25,15 @@ public class MybatisLongTermMemoryRepository implements LongTermMemoryRepository
 
     private final LongTermMemoryMapper memoryMapper;
     private final LongTermMemoryCursorMapper cursorMapper;
-    private final com.example.mvp.dao.mapper.LongTermMemoryConsentMapper consentMapper;
 
     /** 事务模板；没有事务管理器时为 null（此时不保证原子性）。 */
     private final TransactionTemplate transactionTemplate;
 
     public MybatisLongTermMemoryRepository(LongTermMemoryMapper memoryMapper,
                                             LongTermMemoryCursorMapper cursorMapper,
-                                            com.example.mvp.dao.mapper.LongTermMemoryConsentMapper consentMapper,
                                             TransactionTemplate transactionTemplate) {
         this.memoryMapper = memoryMapper;
         this.cursorMapper = cursorMapper;
-        this.consentMapper = consentMapper;
         this.transactionTemplate = transactionTemplate;
     }
 
@@ -60,23 +57,6 @@ public class MybatisLongTermMemoryRepository implements LongTermMemoryRepository
                 .eq(com.example.mvp.dao.entity.LongTermMemoryCursorDO::getUserId, userId));
         // ★ 行不存在 ⇒ null；行存在但还没推进 ⇒ lastMessageId 为 null（两者含义不同）
         return row == null ? null : new LongTermMemoryCursor(userId, row.getLastMessageId());
-    }
-
-    @Override
-    public LongTermMemoryConsent loadConsent(String userId) {
-        var row = consentMapper.selectOne(Wrappers.lambdaQuery(
-                com.example.mvp.dao.entity.LongTermMemoryConsentDO.class)
-                .eq(com.example.mvp.dao.entity.LongTermMemoryConsentDO::getUserId, userId));
-        if (row == null) {
-            return null;
-        }
-        return new LongTermMemoryConsent(userId,
-                row.getEnabled() == null || row.getEnabled(), row.getUpdatedAt());
-    }
-
-    @Override
-    public void saveConsent(String userId, boolean enabled) {
-        consentMapper.upsert(userId, enabled);
     }
 
     @Override
