@@ -41,7 +41,7 @@ import urllib.error
 import urllib.request
 
 PROJECT = pathlib.Path(__file__).resolve().parent.parent
-BASE = os.environ.get("MVP_BASE_URL", "http://127.0.0.1:8093")
+BASE = os.environ.get("MVP_BASE_URL", "http://127.0.0.1:8088")
 LOG = PROJECT / "logs" / "app-8093.out.log"
 
 # ── 说的话 ─────────────────────────────────────────────────────────
