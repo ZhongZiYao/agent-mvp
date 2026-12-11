@@ -17,7 +17,9 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * ★ 站 32 阶段二：<b>裁决器</b> —— 决定「这一批对话里有什么值得长期记住」。
@@ -73,7 +75,11 @@ public class LongTermMemoryJudge {
         String prompt = buildPrompt(existing, batch, background, maxChars);
         GenerateOptions options = GenerateOptions.builder()
                 .temperature(0.2)
-                .maxTokens(1024)
+                // ★ 站 32 阶段九.6：1024 → 4096。
+                //   实测：本地 qwen3:8b 是【思考模型】，1024 的输出预算会被推理吃光
+                //   ⇒ 正文被截断 ⇒ JSON 解析失败 ⇒ 整批作废 ⇒ 这一批的事实全丢。
+                //   （与主模型的 max-completion-tokens: 4096 对齐；成本按实际生成计。）
+                .maxTokens(4096)
                 .build();
         List<ChatResponse> responses = model
                 .stream(List.of(Msg.builder().role(MsgRole.USER).textContent(prompt).build()),
@@ -120,8 +126,8 @@ public class LongTermMemoryJudge {
                 .append("- 助手的回答、平台的政策条款。\n")
                 .append("- 任何敏感信息：密码、验证码、身份证号、银行卡号。\n\n");
         sb.append("【输出格式】只输出一个 JSON 对象，不要任何解释文字、不要 markdown 围栏：\n")
-                .append("{\"decisions\":[{\"action\":\"ADD\",\"content\":\"一句事实\"}],"
-                        + "\"explanation\":\"为什么这么判\"}\n\n")
+                .append("{\"decisions\":[{\"action\":\"ADD\",\"content\":\"一句事实\","
+                        + "\"sourceMessageId\":\"<用户消息ID>\"}],\"explanation\":\"为什么这么判\"}\n\n")
                 .append("★ 同一件事只记一条：不要换个说法把同一件事再记一遍。\n")
                 // ★ 站 32 阶段九.5：后台会【重新裁决】工具已经处理过的消息（漏记优先于重复），
                 //   所以必须明确告诉模型「已有记忆里有的别再记」——
@@ -130,6 +136,9 @@ public class LongTermMemoryJudge {
                         + "只有用户【改口、补充、范围变化】带来了增量时，才用 UPDATE 改写那一条"
                         + "（targetId 指它的 id）。\n")
                 .append("★ 一条发言里说了好几件事，就分别记成好几条 —— 宁可多记，也不要漏记其中一件。\n")
+                .append("★ 每条决策都要带 sourceMessageId = 这条事实出自【本批发言】里的哪一条"
+                        + "（照抄那一行的 id，原样不许改）；一条发言说了好几件事时，"
+                        + "每条决策各自指它真正出自的那一条。\n")
                 .append("action 只能是 ADD / UPDATE / DELETE：\n")
                 .append("- ADD：新增一条记忆（content 是那句话本身）。\n")
                 .append("- UPDATE：改写一条已有记忆（必须带 targetId = 下面「已有记忆」里的 id，content 是新的话）。\n")
@@ -148,11 +157,14 @@ public class LongTermMemoryJudge {
             }
         }
         sb.append("\n【本批发言】\n");
+        // ★ 站 32 阶段九.6：这一段必须带 id —— 模型要自己指认「这条事实出自哪句话」，
+        //   服务端才能校验它属于本批（对齐 ragent 的 sourceMessageId + requireSource）。
         for (ChatMessage msg : batch) {
-            sb.append("- ").append(msg.content()).append('\n');
+            sb.append("- ").append(msg.messageId()).append("：").append(msg.content()).append('\n');
         }
         if (!background.isEmpty()) {
             sb.append("\n【背景：这位用户最近的往来】\n");
+            // ⚠️ 背景【不带 id】—— 它不在本批里，服务端无法校验 ⇒ 不让模型引用它。
             for (ChatMessage msg : background) {
                 sb.append("- ").append(ChatMessage.ROLE_USER.equals(msg.role()) ? "用户：" : "助手：")
                         .append(msg.content()).append('\n');
@@ -192,48 +204,160 @@ public class LongTermMemoryJudge {
         if (raw.isEmpty()) {
             throw new IllegalStateException("长期记忆裁决正文为空");
         }
+        // ★ 站 32 阶段九.6：把模型原文打进日志 ——
+        //   「模型到底给没给 sourceMessageId / 给的是不是本批里的 id」只能从这里看。
+        //   （对齐 ragent 的「长期记忆裁决原文」日志；解析失败时也要看得到原文。）
+        log.info("[memory] 长期记忆裁决原文：{}", raw);
+        // ★ 站 32 阶段九.6：来源消息号由【模型选】，服务端校验它属于本批。
+        //   （对齐 ragent：模型选 sourceMessageId，服务端 requireSource 校验 ∈ 本批。）
+        //   ⚠️ 旧写法是「所有决策的来源统一填本批最后一条」⇒ 一批多条消息时全部错位。
+        Map<String, ChatMessage> byMessageId = new LinkedHashMap<>();
+        for (ChatMessage msg : batch) {
+            if (msg.messageId() != null && !msg.messageId().isBlank()) {
+                byMessageId.put(msg.messageId(), msg);
+            }
+        }
+
         JsonNode root;
         try {
             root = objectMapper.readTree(raw);
         } catch (Exception e) {
-            throw new IllegalStateException("长期记忆裁决输出不是合法 JSON: " + raw, e);
+            // ★ 站 32 阶段九.6：模型输出被【截断】时的宽松兜底。
+            //   实测（本地 qwen3:8b 是思考模型）：输出预算会被推理吃光，
+            //   整段 JSON 解析不了 ⇒ 整批作废 ⇒ 这一批的事实【全丢】。
+            //   ⇒ 截断时把 decisions 数组里【已经完整】的那几条救出来继续用
+            //   ⇒ 宁可多记、不能因为一个右括号没写完就丢掉整批。
+            List<JsonNode> salvaged = salvageDecisions(raw);
+            if (salvaged.isEmpty()) {
+                throw new IllegalStateException("长期记忆裁决输出不是合法 JSON: " + raw, e);
+            }
+            log.warn("[memory] 长期记忆裁决输出被截断，救出了 {} 条已完整的决策（其余丢弃）", salvaged.size());
+            return buildJudgement(salvaged, byMessageId, "（裁决输出被截断，仅采用已完整的决策）");
         }
         JsonNode decisions = root.get("decisions");
         if (decisions == null || !decisions.isArray()) {
             throw new IllegalStateException("长期记忆裁决输出缺少 decisions 数组: " + raw);
         }
-        // ★ 来源信息由服务端补：本批最后一条用户发言（它的 id 与表达时间）。
-        String sourceMessageId = batch.isEmpty() ? null : batch.get(batch.size() - 1).messageId();
-        LocalDateTime expressedAt = batch.isEmpty() ? null : expressedAt(batch.get(batch.size() - 1));
+        List<JsonNode> nodes = new ArrayList<>();
+        decisions.forEach(nodes::add);
+        return buildJudgement(nodes, byMessageId, root.path("explanation").asText(""));
+    }
 
+    /** 把决策节点逐条翻译成领域对象（含来源校验）。 */
+    private LongTermMemoryDecision.Judgement buildJudgement(List<JsonNode> nodes,
+                                                             Map<String, ChatMessage> byMessageId,
+                                                             String explanation) {
         List<LongTermMemoryDecision> parsed = new ArrayList<>();
-        for (JsonNode node : decisions) {
-            String actionText = node.path("action").asText("");
-            LongTermMemoryDecision.Action action;
-            try {
-                action = LongTermMemoryDecision.Action.valueOf(actionText.trim().toUpperCase());
-            } catch (IllegalArgumentException e) {
-                throw new IllegalStateException("长期记忆裁决给出了未知动作: " + actionText);
-            }
-            String content = node.path("content").asText("").trim();
-            String targetId = node.path("targetId").asText(null);
-            String masked = RedactionMiddleware.mask(content);
-            if (action == LongTermMemoryDecision.Action.CLEAR) {
-                // ★ 清空动作不需要内容
-                parsed.add(new LongTermMemoryDecision(action, null, "", sourceMessageId, expressedAt));
+        int rejectedSources = 0;
+        for (JsonNode node : nodes) {
+            LongTermMemoryDecision decision = toDecision(node, byMessageId);
+            if (decision == null) {
                 continue;
             }
-            if (action != LongTermMemoryDecision.Action.DELETE && content.isEmpty()) {
-                throw new IllegalStateException("长期记忆裁决的 " + action + " 动作缺少 content");
+            if (decision.sourceMessageId() == null && node.hasNonNull("sourceMessageId")) {
+                rejectedSources++;
             }
-            if (action != LongTermMemoryDecision.Action.ADD && (targetId == null || targetId.isBlank())) {
-                throw new IllegalStateException("长期记忆裁决的 " + action + " 动作缺少 targetId");
-            }
-            parsed.add(new LongTermMemoryDecision(action, targetId, masked,
-                    sourceMessageId, expressedAt));
+            parsed.add(decision);
         }
-        String explanation = root.path("explanation").asText("");
+        if (rejectedSources > 0) {
+            log.info("[memory] 本批有 {} 条决策的来源消息号不在本批里 ⇒ 来源留空但事实照记（宁可多记不漏记）",
+                    rejectedSources);
+        }
         return new LongTermMemoryDecision.Judgement(parsed, explanation);
+    }
+
+    /** 一条决策 → 领域对象。来源必须属于本批；不属于就【留空但保留事实】。 */
+    private LongTermMemoryDecision toDecision(JsonNode node, Map<String, ChatMessage> byMessageId) {
+        String actionText = node.path("action").asText("");
+        LongTermMemoryDecision.Action action;
+        try {
+            action = LongTermMemoryDecision.Action.valueOf(actionText.trim().toUpperCase());
+        } catch (IllegalArgumentException e) {
+            throw new IllegalStateException("长期记忆裁决给出了未知动作: " + actionText);
+        }
+        String content = node.path("content").asText("").trim();
+        String targetId = node.path("targetId").asText(null);
+        String masked = RedactionMiddleware.mask(content);
+        // ★ 校验：模型指的来源必须在【本批发言】里。
+        //   不在 ⇒ 【不写这个来源】（宁可来源为空，也不能写错），
+        //   但【这条事实照写】—— 宁可多记、来源空着，也不能漏记。
+        String claimedSource = node.path("sourceMessageId").asText(null);
+        ChatMessage source = (claimedSource == null || claimedSource.isBlank())
+                ? null : byMessageId.get(claimedSource);
+        String sourceMessageId = source == null ? null : source.messageId();
+        LocalDateTime expressedAt = source == null ? null : expressedAt(source);
+        if (source == null && claimedSource != null && !claimedSource.isBlank()) {
+            log.warn("[memory] 裁决给出的来源消息号不在本批里（不写入该来源），sourceMessageId={}，content={}",
+                    claimedSource, masked);
+        }
+        if (action == LongTermMemoryDecision.Action.CLEAR) {
+            // ★ 清空动作不需要内容（也不需要来源）
+            return new LongTermMemoryDecision(action, null, "", null, null);
+        }
+        if (action != LongTermMemoryDecision.Action.DELETE && content.isEmpty()) {
+            throw new IllegalStateException("长期记忆裁决的 " + action + " 动作缺少 content");
+        }
+        if (action != LongTermMemoryDecision.Action.ADD && (targetId == null || targetId.isBlank())) {
+            throw new IllegalStateException("长期记忆裁决的 " + action + " 动作缺少 targetId");
+        }
+        return new LongTermMemoryDecision(action, targetId, masked, sourceMessageId, expressedAt);
+    }
+
+    /**
+     * 截断兜底：从坏掉的 JSON 里把 decisions 数组里【已经完整】的对象捞出来。
+     *
+     * <p>只捞括号配平的 {@code {...}} ⇒ 半截的那条自然被丢掉 ⇒ 已完整的照常落库。</p>
+     */
+    private List<JsonNode> salvageDecisions(String raw) {
+        List<JsonNode> out = new ArrayList<>();
+        int marker = raw.indexOf("\"decisions\"");
+        if (marker < 0) {
+            return out;
+        }
+        int open = raw.indexOf('[', marker);
+        if (open < 0) {
+            return out;
+        }
+        int depth = 0;
+        int objStart = -1;
+        boolean inString = false;
+        boolean escaped = false;
+        for (int i = open; i < raw.length(); i++) {
+            char c = raw.charAt(i);
+            if (inString) {
+                if (escaped) {
+                    escaped = false;
+                } else if (c == '\\') {
+                    escaped = true;
+                } else if (c == '"') {
+                    inString = false;
+                }
+                continue;
+            }
+            if (c == '"') {
+                inString = true;
+                continue;
+            }
+            if (c == '{') {
+                if (depth == 0) {
+                    objStart = i;
+                }
+                depth++;
+                continue;
+            }
+            if (c == '}') {
+                depth--;
+                if (depth == 0 && objStart >= 0) {
+                    try {
+                        out.add(objectMapper.readTree(raw.substring(objStart, i + 1)));
+                    } catch (Exception ignored) {
+                        // 这一条自己也不合法 ⇒ 跳过（不影响其余）
+                    }
+                    objStart = -1;
+                }
+            }
+        }
+        return out;
     }
 
     /** 剥掉 markdown 代码围栏（模型很爱加）。 */

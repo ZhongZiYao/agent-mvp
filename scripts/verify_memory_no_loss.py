@@ -46,21 +46,30 @@ LOG = PROJECT / "logs" / "app-8093.out.log"
 
 # ── 说的话 ─────────────────────────────────────────────────────────
 # 第 1 句【一条消息两件事】：工具最多写一件 ⇒ 另一件必须由后台补上（这才是「不漏记」的考题）
-# 第 2 句是身份、第 3 句是一次性状态（订单号 ⇒ 不该进长期记忆）
+# 第 2 句是称呼偏好、第 3 句是一次性状态（订单号 ⇒ 不该进长期记忆）
+# 第 4 句是【没说「记住」的稳定事实】—— 模型未必当场调工具 ⇒ 常由后台裁决写出
+#   ⇒ 它是「后台路径的来源归属」在真机上的取样点
 SAY = [
     "记住，我不接受电话催收，只接受短信通知。我的收货地址在杭州市西湖区文三路。",
     "以后请叫我李工。",
     "我的订单号是 SO12345678。",
+    "我住在杭州。",
 ]
 
-# ── 该出现在记忆里的三件事（关键词 ⇒ 判定用）────────────────────────
-#   「催收」「文三路」在第 1 句里（工具当场写）；
-#   「李工」在第 2 句里 —— 模型常常只口头说「我已经记住了」而【没调工具】，
-#   ⇒ 它只能靠【后台裁决】兜住 ⇒ 这一条才是「不漏记」的真正考题。
+# ── 该出现在记忆里的事（关键词）────────────────────────────────────
 MUST_BE_MEMORIZED = ["催收", "文三路", "李工"]
 
 # ── 不该出现在记忆里的东西（一次性的当下状态）────────────────────────
 MUST_NOT_BE_MEMORIZED = ["SO12345678"]
+
+# ── 归属检查：某个关键词的事实必须出自【哪一句】────────────────────────
+#   （第 1 句含两件事；第 2 句是称呼偏好；第 4 句常走后台 ⇒ 各自的来源必须指向自己那一句）
+FACT_SOURCE_KEYWORD = {
+    "催收": 0,     # 第 1 句
+    "文三路": 0,   # 第 1 句
+    "李工": 1,     # 第 2 句
+    "杭州": 3,     # 第 4 句（多半是后台写的）
+}
 
 
 def hr(title: str) -> None:
@@ -190,7 +199,7 @@ def main() -> int:
     time.sleep(20)
 
     # ── 判定 ────────────────────────────────────────────────────
-    hr("③ 结果：那些事最终都在记忆里吗？")
+    hr("③ 结果：那些事最终都在记忆里吗？来源指对了吗？")
     rows = memory_rows(token)
     show_rows(rows)
     contents = [r["content"] for r in rows]
@@ -200,9 +209,44 @@ def main() -> int:
               if any(k in c for c in contents)]
     dup = [c for c in contents if "催收" in c]
 
+    # ── 归属检查：每条记忆的来源必须指向「真正出自的那句话」──
+    step("取本会话的用户消息（内容 → 业务消息号）")
+    sent_ids = {}
+    try:
+        page = call(f"/api/conversations/{session}/messages", None, token)["data"]
+        for msg in page.get("messages", []):
+            if msg.get("role") == "USER":
+                sent_ids.setdefault(msg.get("content", "").strip(), msg.get("messageId"))
+        for i, line in enumerate(SAY):
+            mid = sent_ids.get(line.strip())
+            print(f"    第 {i + 1} 句 → {mid}")
+    except Exception as e:
+        print(f"    （取历史失败：{e}）")
+
+    step("归属逐条核对")
+    wrong_source = []
+    empty_source = []
+    for it in rows:
+        hit = next((kw for kw in FACT_SOURCE_KEYWORD if kw in it["content"]), None)
+        if hit is None:
+            continue
+        want = sent_ids.get(SAY[FACT_SOURCE_KEYWORD[hit]].strip())
+        got = it.get("sourceMessageId")
+        if got is None:
+            empty_source.append(it["content"])
+            print(f"    ⚠ 来源为空：{it['content']}")
+        elif want is not None and got != want:
+            wrong_source.append((it["content"], want, got))
+            print(f"    ✗ 来源指错：{it['content']} 期望={want} 实际={got}")
+        else:
+            print(f"    ✓ 来源正确：{it['content']} → {got}")
+
     step("表里的原始行（FLUSH=工具写的，BACKGROUND=后台抽的）")
     for ln in db_rows():
         print(f"    {ln}")
+    background_rows = [r for r in rows if r.get("sourceType") == "BACKGROUND"]
+    print(f"    · 本轮后台裁决写出的条数 = {len(background_rows)}"
+          f"（0 ⇒ 模型全走工具路径，来源归属的考题没被真机取到）")
 
     step("裁决器提交日志")
     for ln in (submitted or grep_log("长期记忆后台学习已提交"))[-3:]:
@@ -225,6 +269,14 @@ def main() -> int:
         print(f"✗ 不该记的却记了：{leaked}（一次性的当下状态不该进长期记忆）")
     else:
         print(f"✓ 红线没破：{MUST_NOT_BE_MEMORIZED} 没有进长期记忆。")
+    if wrong_source:
+        ok = False
+        print(f"✗ 来源指错 {len(wrong_source)} 条（记忆追溯不到真正出处）")
+    else:
+        print("✓ 来源都对：每条记忆都指向真正出自的那句话。")
+    if empty_source:
+        # 设计上的取舍：来源校验不过 ⇒ 来源留空，但事实照记（宁可多记不漏记）
+        print(f"⚠ 有 {len(empty_source)} 条来源为空（模型没给出可校验的来源）—— 事实还在，不算漏记")
     return 0 if ok else 1
 
 

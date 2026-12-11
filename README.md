@@ -100,7 +100,9 @@ order 数值只决定执行顺序（框架按 `order()` 降序重排），定义
 ★ **后台不再跳过工具处理过的消息** ⇒ 工具只记了消息里的一件事时，**另一件由后台补上**
   （宁可多记，不能漏记）；重复由「同一件事不写两遍」的内容判重挡住。
 ★ 关键配套：后台学习的触发点必须落在**轮次结束**（否则它在本轮工具写入之前就开跑）。
-【实测】一条含两件事的消息 ⇒ 两件事最终都在记忆里；重复条数 ≤ 2。
+★ 后台决策的**来源消息号由模型自己选**，服务端校验它属于本批才写入
+  （校验不过 ⇒ 那条来源留空、事实照记 ⇒ 宁可多记也不漏记）。
+【实测】一条含两件事的消息 ⇒ 两件事最终都在记忆里；重复条数 ≤ 2；来源逐条核对正确。
 详见 `docs/notes/station32-long-term-memory-no-loss.md`。
 
 **默认开启**：`mvp.long-term-memory.enabled` 默认 **true**（要关：`MVP_LONG_TERM_MEMORY_ENABLED=false`）——
@@ -350,7 +352,7 @@ agent-mvp/
 │   ├── ChatStreamController           站 6：SSE 出口
 │   └── model/                         SwappableModel（模型热替换）
 ├── src/main/resources/application.yml
-├── src/test/java/com/example/mvp/    80 个测试类 / 469 条
+├── src/test/java/com/example/mvp/    80 个测试类 / 476 条
 ├── src/test/http/mvp-api.http
 ├── mvp-web/                         前端（流式对话 / 32 条测试）
 │   └── narrow-check.html            窄屏布局核对工具（仅 dev server 可见，不进生产构建）
