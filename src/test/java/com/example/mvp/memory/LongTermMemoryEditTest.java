@@ -50,6 +50,38 @@ class LongTermMemoryEditTest {
     }
 
     @Test
+    @DisplayName("★ 判重：归一化后同一件事 ⇒ 不重复新增（换措辞的几种常见形态）")
+    void skipsNormalizedDuplicates() {
+        // 「我不接受电话催收」vs「不接受电话催收」⇒ 剥掉主语后相同
+        assertTrue(planOne("不接受电话催收", "我不接受电话催收").isEmpty(),
+                "主语差异不该算两件事");
+        // 「记住，我只要电子发票」vs「我只要电子发票」⇒ 剥掉「记住+我」后相同
+        assertTrue(planOne("我只要电子发票", "记住，我只要电子发票").isEmpty(),
+                "「记住」类前缀不该算两件事");
+        // ★ 「请帮我记一下我住杭州」vs「我住杭州」⇒ 单次剥不干净 ⇒ 必须反复剥
+        assertTrue(planOne("我住杭州", "请帮我记一下我住杭州").isEmpty(),
+                "「请+帮我+记一下」这种叠加前缀也要剥干净（实测踩到过）");
+        // 标点差异
+        assertTrue(planOne("只接受电子发票", "只接受电子发票。").isEmpty(),
+                "标点差异不该算两件事");
+    }
+
+    @Test
+    @DisplayName("★ 判重：否定词差异 ⇒ 【必须】算两件事（去掉「不」会把相反的事判成同一条）")
+    void keepsNegatedFactsApart() {
+        LongTermMemoryEdit edit = planOne("接受电话催收", "不接受电话催收");
+        assertEquals(1, edit.additions().size(),
+                "「接受」与「不接受」是相反的两件事，不能被归一化成同一条");
+    }
+
+    /** 造一个编辑计划：已有 first、准备新增 second。 */
+    private static LongTermMemoryEdit planOne(String first, String second) {
+        return LongTermMemoryEdit.plan(List.of(item("1", first)),
+                List.of(decision(LongTermMemoryDecision.Action.ADD, null, second)),
+                1500);
+    }
+
+    @Test
     @DisplayName("★ UPDATE ⇒ 改写既有条目（内容不变则不算修改）")
     void plansUpdate() {
         LongTermMemoryEdit edit = LongTermMemoryEdit.plan(List.of(item("1", "收货地址在杭州")),
