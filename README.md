@@ -339,7 +339,7 @@ agent-mvp/
 │   ├── ChatStreamController           站 6：SSE 出口
 │   └── model/                         SwappableModel（模型热替换）
 ├── src/main/resources/application.yml
-├── src/test/java/com/example/mvp/    77 个测试类 / 462 条
+├── src/test/java/com/example/mvp/    79 个测试类 / 462 条
 ├── src/test/http/mvp-api.http
 ├── mvp-web/                         前端（流式对话 / 32 条测试）
 │   └── narrow-check.html            窄屏布局核对工具（仅 dev server 可见，不进生产构建）
