@@ -204,7 +204,18 @@ public record LongTermMemoryEdit(
             return "";
         }
         String text = content.replaceAll("[\\s，。？！、,.?!；;：:「」『』\"'（）()【】\\[\\]、…—~～]", "");
-        return text.replaceFirst("^(请|帮我|麻烦你|你)?(记住|记一下|记下)?(我|本人|咱|咱们)?", "");
+        // ★ 站 32 阶段十：前缀要【反复剥】。
+        //   实测（把归一化真跑一遍才发现）：「请帮我记一下我住杭州」这种组合，
+        //   单次剥只剥掉「请」⇒ 剩下「帮我记一下我住杭州」⇒ 和「我住杭州」判不成同一条 ⇒ 会写两遍。
+        //   ⇒ 循环剥，剥到不再变化为止（最多 3 轮，够覆盖「请+帮我+记一下+我」）。
+        for (int round = 0; round < 3; round++) {
+            String stripped = text.replaceFirst("^(请|帮我|麻烦你|你)?(记住|记一下|记下)?(我|本人|咱|咱们)?", "");
+            if (stripped.equals(text)) {
+                break;
+            }
+            text = stripped;
+        }
+        return text;
     }
 
     /** 归一化后是否同一件事。 */
