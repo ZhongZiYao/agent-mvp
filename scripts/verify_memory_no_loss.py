@@ -1,24 +1,23 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""★ 站 32 阶段九：验证「同一条消息只入库一次」。
+"""★ 站 32 阶段九.5：验证「**宁可多记，也不能漏记**」。
 
 为什么要有这个脚本
 ------------------
 长期记忆有两条写入路径：
 
     ① 模型当场调 ``remember_memory`` 工具（0 延迟，只知道「这一条消息」）
-    ② 对话结束后后台裁决抽取（覆盖全，晚 10~40 秒）
+    ② 轮次结束后后台裁决抽取（看到整批 + 背景 + 已有记忆，覆盖全）
 
-两条路都会处理**同一条用户消息** ⇒ 同一条事实被写两遍
-（站 32 阶段八实测：「不接受电话催收」+「我不接受电话催收」）。
+阶段九第一版让后台**整条跳过**工具处理过的消息 ⇒ 「绝不重复写」是确定的，
+但「工具只记了消息里的一件事」时，**另一件永久丢失**。
 
-阶段九的解法（对齐 ragent 的 ``REPLY_TO_MESSAGE_ID`` 机制）：
-工具把本轮消息的**业务消息号**记进 ``source_message_id``，
-后台裁决据此**跳过**这些消息 ⇒ 同一条消息只被处理一次。
+阶段九.5 改成：后台**重新裁决**这条消息，靠「同一件事不写两遍」的判重挡重复
+⇒ 口径与 ragent 一致（它的后台学习同样不跳过被工具处理过的发言）。
 
 本脚本跑的就是这条链路的真机验证：
-说 3 句话（第 1 句带「记住」⇒ 触发工具），等后台裁决跑完，
-然后数「催收」这件事在记忆库里出现了几次 —— **必须是 1 次**。
+说一条**含两件事**的话（“不接受电话催收” + “收货地址在文三路”），再补两句凑门槛，
+等后台裁决跑完，然后检查 —— **两件事最终都得在记忆里**。
 
 用法：
     # 前提：应用已启动，且开着长期记忆、聊天存储是 jdbc
@@ -46,16 +45,22 @@ BASE = os.environ.get("MVP_BASE_URL", "http://127.0.0.1:8093")
 LOG = PROJECT / "logs" / "app-8093.out.log"
 
 # ── 说的话 ─────────────────────────────────────────────────────────
-# 第 1 句带「记住」⇒ 模型应当当场调工具（工具路径）
-# 第 2、3 句是普通偏好 ⇒ 由后台裁决抽（后台路径）
+# 第 1 句【一条消息两件事】：工具最多写一件 ⇒ 另一件必须由后台补上（这才是「不漏记」的考题）
+# 第 2 句是身份、第 3 句是一次性状态（订单号 ⇒ 不该进长期记忆）
 SAY = [
-    "记住，我不接受电话催收，只接受短信通知。",
-    "我的收货地址在杭州市西湖区文三路。",
+    "记住，我不接受电话催收，只接受短信通知。我的收货地址在杭州市西湖区文三路。",
     "以后请叫我李工。",
+    "我的订单号是 SO12345678。",
 ]
 
-# ── 被盯住的那件事（关键词）────────────────────────────────────────
-FACT_KEYWORD = "催收"
+# ── 该出现在记忆里的三件事（关键词 ⇒ 判定用）────────────────────────
+#   「催收」「文三路」在第 1 句里（工具当场写）；
+#   「李工」在第 2 句里 —— 模型常常只口头说「我已经记住了」而【没调工具】，
+#   ⇒ 它只能靠【后台裁决】兜住 ⇒ 这一条才是「不漏记」的真正考题。
+MUST_BE_MEMORIZED = ["催收", "文三路", "李工"]
+
+# ── 不该出现在记忆里的东西（一次性的当下状态）────────────────────────
+MUST_NOT_BE_MEMORIZED = ["SO12345678"]
 
 
 def hr(title: str) -> None:
@@ -111,9 +116,10 @@ def grep_log(keyword: str) -> list[str]:
 
 
 def db_rows() -> list[str]:
-    """直接查表：这是「来源消息号真的写进去了」的最终证据。"""
+    """直接查表：来源类型（FLUSH=工具写的 / BACKGROUND=后台抽的）一眼可辨。"""
     sql = ("select id, content, source_type, source_message_id "
-           "from cs_long_term_memory where invalid_at is null order by id")
+           "from cs_long_term_memory where invalid_at is null and source_message_id is not null "
+           "order by id")
     try:
         out = subprocess.run(
             ["docker", "exec", "mvp-postgres", "psql", "-U", "postgres",
@@ -136,7 +142,7 @@ def main() -> int:
     args = parser.parse_args()
 
     user, password = credentials()
-    hr("站 32 阶段九：同一件事只入库一次（真机验证）")
+    hr("站 32 阶段九.5：宁可多记，不能漏记（真机验证）")
     print(f"服务：{BASE}   账号：{user}")
 
     try:
@@ -156,9 +162,9 @@ def main() -> int:
     removed = call("/api/memories", None, token, method="DELETE")["data"]
     print(f"    清掉 {removed} 条")
 
-    # ── 说 3 句话 ───────────────────────────────────────────────
-    hr("① 说 3 句话（第 1 句带「记住」⇒ 应该当场调工具）")
-    session = f"dedup-{int(time.time())}"
+    # ── 说 3 句话（第 1 句含两件事）──────────────────────────────
+    hr("① 说 3 句话（第 1 句含两件事 ⇒ 工具最多写一件 ⇒ 另一件靠后台补）")
+    session = f"noloss-{int(time.time())}"
     for line in SAY:
         step(f"用户：{line}")
         reply = call("/api/chat", {"message": line, "sessionId": session},
@@ -171,49 +177,55 @@ def main() -> int:
             show_rows(rows)
 
     # ── 等后台裁决 ───────────────────────────────────────────────
-    hr("② 等后台裁决跑完（它本该跳过工具处理过的那条消息）")
-    step("等日志里出现「跳过 N 条已被工具处理过的消息」…")
+    hr("② 等后台裁决跑完")
+    step("等日志里出现「长期记忆后台学习已提交」…")
     deadline = time.time() + args.timeout
-    skipped_lines: list[str] = []
+    submitted = []
     while time.time() < deadline:
-        skipped_lines = grep_log("已被工具处理过")
-        if skipped_lines:
+        submitted = grep_log("长期记忆后台学习已提交")
+        if submitted:
             break
         time.sleep(3)
-    if skipped_lines:
-        print("✓ 日志里找到了：")
-        for ln in skipped_lines:
-            print(f"    {ln.strip()[:190]}")
-    else:
-        print(f"⚠ 等了 {args.timeout} 秒没等到「跳过」行（看下面的日志摘录判断是没触发还是没跳过）")
-
     step("再等 20 秒让裁决收尾")
     time.sleep(20)
 
-    # ── 数条数 ──────────────────────────────────────────────────
-    hr("③ 结果：这件事在记忆库里出现了几次？")
+    # ── 判定 ────────────────────────────────────────────────────
+    hr("③ 结果：那些事最终都在记忆里吗？")
     rows = memory_rows(token)
     show_rows(rows)
-    hits = [r for r in rows if FACT_KEYWORD in r["content"]]
-    print(f"\n    含「{FACT_KEYWORD}」的记忆条数 = {len(hits)}")
+    contents = [r["content"] for r in rows]
+    missing = [k for k in MUST_BE_MEMORIZED
+               if not any(k in c for c in contents)]
+    leaked = [k for k in MUST_NOT_BE_MEMORIZED
+              if any(k in c for c in contents)]
+    dup = [c for c in contents if "催收" in c]
 
-    step("表里的原始行（来源消息号是不是真的写进去了）")
+    step("表里的原始行（FLUSH=工具写的，BACKGROUND=后台抽的）")
     for ln in db_rows():
         print(f"    {ln}")
 
     step("裁决器提交日志")
-    for ln in grep_log("长期记忆后台学习已提交")[-3:]:
+    for ln in (submitted or grep_log("长期记忆后台学习已提交"))[-3:]:
         print(f"    {ln.strip()[:200]}")
 
     hr("判定")
-    if len(hits) == 1:
-        print("✓ 只有 1 条 ⇒ 工具写的那条，后台裁决【没有】再抽一遍。")
-        print("  （对照：阶段八之前这里是 2 条 ——「不接受电话催收」+「我不接受电话催收」）")
-        return 0
-    print(f"✗ 有 {len(hits)} 条 ⇒ 重复写入没被挡住。")
-    for h in hits:
-        print(f"    · {h['content']}  来源={h['sourceType']}/{h['sourceMessageId']}")
-    return 1
+    ok = True
+    if missing:
+        ok = False
+        print(f"✗ 漏记：{missing} 不在记忆里 —— 工具写的那部分之外的事，后台没补上。")
+    else:
+        print(f"✓ 不漏记：{MUST_BE_MEMORIZED} 这些事最终都在记忆里。")
+    print(f"· 含「催收」的条目数 = {len(dup)}（工具 1 条 + 裁决最多 1 条近义；"
+          f"判定为「没失控地重复写」即可）")
+    if len(dup) > 2:
+        ok = False
+        print("✗ 重复失控：同一件事写了太多遍。")
+    if leaked:
+        ok = False
+        print(f"✗ 不该记的却记了：{leaked}（一次性的当下状态不该进长期记忆）")
+    else:
+        print(f"✓ 红线没破：{MUST_NOT_BE_MEMORIZED} 没有进长期记忆。")
+    return 0 if ok else 1
 
 
 if __name__ == "__main__":

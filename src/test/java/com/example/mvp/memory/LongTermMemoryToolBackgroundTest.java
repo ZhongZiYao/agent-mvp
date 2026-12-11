@@ -26,28 +26,29 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * ★ 站 32 阶段九：<b>按消息号去重</b> —— 工具处理过的消息，后台裁决不再抽一遍。
+ * ★ 站 32 阶段九.5：<b>两条写入路径怎么分工</b> —— 同一件事不写两遍，工具漏的能补上。
  *
- * <h3>★ 这是在钉什么</h3>
- * <p>长期记忆有<b>两条写入路径</b>：模型当场调 {@code remember_memory}（0 延迟），
- * 以及对话结束后异步裁决（覆盖全，晚 10~40 秒）。
- * 两条路都会处理<b>同一条用户消息</b> ⇒ 同一条事实被写两遍
- * （实测：「不接受电话催收」+「我不接受电话催收」）。</p>
+ * <h3>★ 为什么要有这一层</h3>
+ * <p>长期记忆有<b>两条写入路径</b>，都会拿到同一条用户发言：</p>
+ * <ol>
+ *   <li><b>工具写</b>（{@code remember_memory}）：模型在当轮对话里当场调 ⇒ 0 延迟，
+ *       但<b>只知道这一条消息</b>，而且一次只能写一条 ⇒ 消息里说了两件事、它只写一件，
+ *       另一件就没人管了；</li>
+ *   <li><b>后台裁决写</b>：轮次结束后异步抽取 ⇒ 看到整批 + 背景 + 已有记忆，覆盖全。</li>
+ * </ol>
  *
- * <p>解法对齐 ragent 的 {@code REPLY_TO_MESSAGE_ID} 机制：
- * 工具把<b>本轮消息的业务消息号</b>记进 {@code source_message_id}，
- * 后台裁决据此<b>跳过</b>这些消息 ⇒ 同一条消息只被处理一次
- * ⇒ 这是<b>确定性</b>的（不依赖模型自觉，也不依赖内容归一化能不能对上）。</p>
+ * <p>★ 阶段九第一版让后台<b>整条跳过</b>工具处理过的消息（按 {@code source_message_id}）
+ * ⇒ 「绝不重复写」是确定的，但「工具只记了一件」时<b>另一件永久丢失</b>。</p>
  *
- * <p>⚠️ 本类同时钉住 <b>id 口径</b>：{@code source_message_id} 里
- * 后台裁决写的是业务消息号 ⇒ 工具也必须写业务消息号，
- * 否则这条机制永远匹配不上（口径错了，功能看着还在、其实没生效）。</p>
+ * <p>★ 阶段九.5 改成：<b>后台重新裁决这条消息</b>，靠「同一件事不写两遍」的判重来挡重复
+ * ⇒ <b>宁可多记，也不能漏记</b>（口径与 ragent 一致：
+ * 它的后台学习同样不跳过被工具处理过的发言，靠 Judge 对照已有记忆去重）。</p>
  *
  * <p>★ <b>裁决器按「它真的看到的那批发言」来判</b>（不是写死结论）：
- * 这样「跳过有没有生效」才能被真的钉住 ——
- * 一旦跳过失效，裁决器就会看到那条消息、就会写出第二条记忆，断言立刻变红。</p>
+ * 这样「跳没跳过」「判没判重」才能被真的钉住 ——
+ * 一旦行为退化，断言立刻变红。</p>
  */
-class LongTermMemoryDedupByMessageTest {
+class LongTermMemoryToolBackgroundTest {
 
     /** 可编排的裁决器：按它实际看到的那批发言出结论，并把「它看到了什么」记下来。 */
     private static final class StubJudge extends LongTermMemoryJudge {
@@ -101,82 +102,138 @@ class LongTermMemoryDedupByMessageTest {
         return out;
     }
 
-    /** 裁决器：照抄它看到的第一条发言 ⇒ 跳过失效时它就会把那条消息再记一遍。 */
-    private static final Function<List<ChatMessage>, List<LongTermMemoryDecision>> ECHO_FIRST =
-            batch -> batch.isEmpty() ? List.of() : List.of(add(batch.get(0).content()));
+    /** 让工具为第 0 条发言写一条记忆（模拟「模型当场记了一件事」）。 */
+    private static void toolWrites(InMemoryLongTermMemoryRepository repository, ChatMessage message,
+                                   String content) {
+        RememberMemoryTool tool = new RememberMemoryTool(repository, props(true));
+        RuntimeContext ctx = RuntimeContext.builder().userId("u1").sessionId("s1")
+                .put(LongTermMemoryContextKeys.REPLY_TO_MESSAGE_ID, message.messageId())
+                .build();
+        String result = tool.rememberMemory(content, ctx);
+        assertTrue(result.contains("已保存成功"), "工具应当写入成功，实际: " + result);
+    }
 
     @Test
-    @DisplayName("★ 工具处理过的消息不再交给裁决器（确定性去重，不靠模型自觉）")
-    void skipsMessagesAlreadyHandledByTool() {
+    @DisplayName("★ 工具漏掉的那件事会被后台补上（宁可多记，不能漏记）")
+    void backgroundFillsWhatTheToolMissed() {
+        InMemoryLongTermMemoryRepository repository = new InMemoryLongTermMemoryRepository();
+        ChatMessageStore store = new InMemoryChatMessageStore();
+        List<ChatMessage> messages = speak(store, "u1",
+                "记住，我不接受电话催收，只接受短信通知", "第二条", "第三条");
+
+        // ── 工具当场只记了其中一件（「只接受短信通知」被漏掉）──
+        toolWrites(repository, messages.get(0), "不接受电话催收");
+        assertEquals(List.of("不接受电话催收"), repository.contentsByUser().get("u1"));
+
+        // ── 后台裁决这条消息时，模型判出两件 ──
+        //   ★ 裁决器【必须从它真的看到的那批发言里】读事实：
+        //   如果这条消息被「整条跳过」，裁决器就看不到它 ⇒ 也判不出那两件 ⇒ 用例变红。
+        StubJudge judge = new StubJudge(batch -> {
+            for (ChatMessage msg : batch) {
+                if (msg.content().contains("催收")) {
+                    return List.of(add("不接受电话催收"), add("只接受短信通知"));
+                }
+            }
+            return List.of();
+        });
+        LongTermMemoryLearner learner = learner(repository, store, judge, props(true, 3, 1500));
+        learner.ensureCursor("u1");
+
+        learner.learn("u1");
+
+        List<String> contents = repository.contentsByUser().get("u1");
+        assertTrue(contents.contains("只接受短信通知"),
+                "★ 工具漏掉的那一件必须被后台补上（否则就是漏记），实际: " + contents);
+        assertEquals(2, contents.size(),
+                "同一件事不该写两遍，不同的两件都要在，实际: " + contents);
+    }
+
+    @Test
+    @DisplayName("★ 同一件事不会写两遍（工具记过的，裁决再判一次也写不进去）")
+    void sameFactIsNotWrittenTwice() {
         InMemoryLongTermMemoryRepository repository = new InMemoryLongTermMemoryRepository();
         ChatMessageStore store = new InMemoryChatMessageStore();
         List<ChatMessage> messages = speak(store, "u1",
                 "记住，我不接受电话催收", "第二条", "第三条");
-        // ★ 工具已经为第 1 条写过一条记忆（source_message_id = 该消息的业务消息号）
-        repository.putWithSource("u1", "不接受电话催收", messages.get(0).messageId());
 
-        StubJudge judge = new StubJudge(ECHO_FIRST);
+        toolWrites(repository, messages.get(0), "不接受电话催收");
+
+        // 裁决器把同一件事换个说法再判一次（归一化后相等 ⇒ 判重应当挡住）
+        //   ★ 同样要【从它看到的那批发言里】读事实，否则这条用例证明不了什么。
+        StubJudge judge = new StubJudge(batch -> {
+            for (ChatMessage msg : batch) {
+                if (msg.content().contains("催收")) {
+                    return List.of(add("我不接受电话催收"));
+                }
+            }
+            return List.of();
+        });
+        LongTermMemoryLearner learner = learner(repository, store, judge, props(true, 3, 1500));
+        learner.ensureCursor("u1");
+
+        learner.learn("u1");
+
+        assertEquals(List.of("不接受电话催收"), repository.contentsByUser().get("u1"),
+                "同一件事不该写两遍，实际: " + repository.contentsByUser().get("u1"));
+    }
+
+    @Test
+    @DisplayName("★ 工具处理过的消息仍进裁决器（这是补上漏记的前提）")
+    void handledMessageIsStillJudged() {
+        InMemoryLongTermMemoryRepository repository = new InMemoryLongTermMemoryRepository();
+        ChatMessageStore store = new InMemoryChatMessageStore();
+        List<ChatMessage> messages = speak(store, "u1",
+                "记住，我不接受电话催收", "第二条", "第三条");
+
+        toolWrites(repository, messages.get(0), "不接受电话催收");
+
+        StubJudge judge = new StubJudge(batch -> List.of());
         LongTermMemoryLearner learner = learner(repository, store, judge, props(true, 3, 1500));
         learner.ensureCursor("u1");
 
         learner.learn("u1");
 
         assertNotNull(judge.seen, "裁决器应该被调用过");
-        assertEquals(2, judge.seen.size(), "工具处理过的那条不该再进裁决，实际: " + judge.seen.size());
-        assertFalse(judge.seen.contains(messages.get(0)), "裁决器不该再看到那条消息");
-        // ★ 工具那条 + 裁决器从「第二条」抽出来的一条 = 2 条
-        //   （一旦跳过失效，裁决器会看到第 1 条 ⇒ 变成 3 条 ⇒ 这里变红）
-        assertEquals(2, repository.contentsByUser().get("u1").size(),
-                "同一条消息不该被处理两次，实际: " + repository.contentsByUser().get("u1"));
-        // ★ 游标要推过【原始批次】的最后一条（含被跳过的那条）
-        //   ⇒ 否则被跳过的消息会被反复重读、反复重跳。
-        assertEquals(String.valueOf(messages.get(2).id()),
-                repository.loadCursor("u1").lastMessageId(),
-                "游标应推进到原始批次的最后一条");
+        assertTrue(judge.seen.contains(messages.get(0)),
+                "★ 工具处理过的那条消息【必须】仍进裁决器，否则工具漏掉的事实没人补");
+        assertEquals(3, judge.seen.size(), "本批一条都不该被裁掉，实际: " + judge.seen.size());
     }
 
     @Test
-    @DisplayName("★ 没有被工具处理过的消息 ⇒ 一条都不裁剪（裁决器看到全批）")
-    void keepsWholeBatchWhenNothingHandled() {
+    @DisplayName("★ 一条发言说了好几件事 ⇒ 分别记成好几条")
+    void multipleFactsInOneBatchBecomeMultipleMemories() {
         InMemoryLongTermMemoryRepository repository = new InMemoryLongTermMemoryRepository();
         ChatMessageStore store = new InMemoryChatMessageStore();
         speak(store, "u1", "第一条", "第二条", "第三条");
-        // ★ 有一条记忆，但它没有来源消息号（老数据 / 人工塞的）⇒ 不该被当成「处理过」
+
+        StubJudge judge = new StubJudge(batch ->
+                List.of(add("只接受电子发票"), add("收货地址在杭州市西湖区文三路")));
+        LongTermMemoryLearner learner = learner(repository, store, judge, props(true, 3, 1500));
+        learner.ensureCursor("u1");
+
+        learner.learn("u1");
+
+        assertEquals(List.of("只接受电子发票", "收货地址在杭州市西湖区文三路"),
+                repository.contentsByUser().get("u1"),
+                "一条发言里的两件事应当分别记下来");
+    }
+
+    @Test
+    @DisplayName("★ 老数据（没有来源消息号）不影响裁决（不算「已处理」）")
+    void legacyItemsWithoutSourceDoNotBlockJudging() {
+        InMemoryLongTermMemoryRepository repository = new InMemoryLongTermMemoryRepository();
+        ChatMessageStore store = new InMemoryChatMessageStore();
+        speak(store, "u1", "第一条", "第二条", "第三条");
         repository.put("u1", "只接受电子发票");
 
-        StubJudge judge = new StubJudge(ECHO_FIRST);
+        StubJudge judge = new StubJudge(batch -> List.of());
         LongTermMemoryLearner learner = learner(repository, store, judge, props(true, 3, 1500));
         learner.ensureCursor("u1");
 
         learner.learn("u1");
 
         assertNotNull(judge.seen);
-        assertEquals(3, judge.seen.size(), "不该裁剪任何消息，实际: " + judge.seen.size());
-    }
-
-    @Test
-    @DisplayName("★ 本批全被工具处理过 ⇒ 不调裁决、只推进游标（否则永远卡在这一批）")
-    void advancesCursorWhenWholeBatchHandled() {
-        InMemoryLongTermMemoryRepository repository = new InMemoryLongTermMemoryRepository();
-        ChatMessageStore store = new InMemoryChatMessageStore();
-        List<ChatMessage> messages = speak(store, "u1", "第一条", "第二条", "第三条");
-        for (ChatMessage msg : messages) {
-            repository.putWithSource("u1", "已经记过：" + msg.content(), msg.messageId());
-        }
-
-        StubJudge judge = new StubJudge(ECHO_FIRST);
-        LongTermMemoryLearner learner = learner(repository, store, judge, props(true, 3, 1500));
-        learner.ensureCursor("u1");
-
-        LongTermMemoryOutcome outcome = learner.learn("u1");
-
-        assertNull(judge.seen, "本批没有要裁决的东西 ⇒ 不该调裁决器");
-        assertEquals(LongTermMemoryOutcome.Status.NOTHING_PENDING, outcome.status());
-        assertEquals(3, repository.contentsByUser().get("u1").size(), "不该新增记忆");
-        // ★ 游标必须推进 ⇒ 否则下一轮又把这一批读一遍，永远卡住
-        assertEquals(String.valueOf(messages.get(2).id()),
-                repository.loadCursor("u1").lastMessageId(),
-                "游标应推进到本批最后一条");
+        assertEquals(3, judge.seen.size(), "本批一条都不该被裁掉，实际: " + judge.seen.size());
     }
 
     @Test
@@ -193,14 +250,14 @@ class LongTermMemoryDedupByMessageTest {
         assertTrue(result.contains("已保存成功"), "实际: " + result);
         assertEquals("m1730000000abcd1234",
                 repository.listActiveItems("u1").get(0).sourceMessageId(),
-                "工具必须把本轮消息号记进来源，否则后台裁决无从跳过");
+                "工具必须把本轮消息号记进来源，否则无法追溯这条记忆是从哪句话来的");
         assertEquals(LongTermMemoryItem.SOURCE_FLUSH,
                 repository.listActiveItems("u1").get(0).sourceType(),
                 "工具写的记忆要标 FLUSH（模型主动落盘），与后台抽的 BACKGROUND 区分开");
     }
 
     @Test
-    @DisplayName("★ 没有本轮消息号时也能写（只是没法被后台跳过）")
+    @DisplayName("★ 没有本轮消息号时也能写（只是没法追溯）")
     void toolWithoutMessageIdStillWrites() {
         InMemoryLongTermMemoryRepository repository = new InMemoryLongTermMemoryRepository();
         RememberMemoryTool tool = new RememberMemoryTool(repository, props(true));
@@ -213,45 +270,7 @@ class LongTermMemoryDedupByMessageTest {
     }
 
     @Test
-    @DisplayName("★ 工具写 + 后台裁决 ⇒ 同一件事只入库一次（换个说法也不行）")
-    void toolAndBackgroundDoNotDuplicate() {
-        InMemoryLongTermMemoryRepository repository = new InMemoryLongTermMemoryRepository();
-        ChatMessageStore store = new InMemoryChatMessageStore();
-        List<ChatMessage> messages = speak(store, "u1",
-                "记住，我仅接受电子发票", "第二条", "第三条");
-
-        // ── 路径一：模型当场调工具（0 延迟）──
-        RememberMemoryTool tool = new RememberMemoryTool(repository, props(true));
-        RuntimeContext ctx = RuntimeContext.builder().userId("u1").sessionId("s1")
-                .put(LongTermMemoryContextKeys.REPLY_TO_MESSAGE_ID, messages.get(0).messageId())
-                .build();
-        tool.rememberMemory("仅接受电子发票", ctx);
-        assertEquals(1, repository.contentsByUser().get("u1").size());
-
-        // ── 路径二：后台裁决 ──
-        //   裁决器看到「电子发票」那句就会记一条【换个说法】的「只接受电子发票」——
-        //   归一化后两者【不相等】⇒ 阶段八的内容判重挡不住 ⇒ 只有「跳过那条消息」能挡。
-        StubJudge judge = new StubJudge(batch -> {
-            for (ChatMessage msg : batch) {
-                if (msg.content().contains("电子发票")) {
-                    return List.of(add("只接受电子发票"));
-                }
-            }
-            return List.of();
-        });
-        LongTermMemoryLearner learner = learner(repository, store, judge, props(true, 3, 1500));
-        learner.ensureCursor("u1");
-
-        learner.learn("u1");
-
-        assertFalse(judge.seen.contains(messages.get(0)),
-                "裁决器压根没看到那条消息 ⇒ 不可能再抽一遍");
-        assertEquals(List.of("仅接受电子发票"), repository.contentsByUser().get("u1"),
-                "同一件事只该入库一次，实际: " + repository.contentsByUser().get("u1"));
-    }
-
-    @Test
-    @DisplayName("★ 后台学习在【轮次结束】才触发（工具写入已落库 ⇒ 后台不会重复抽这一条）")
+    @DisplayName("★ 后台学习在【轮次结束】才触发（工具写入已落库 ⇒ 后台看得见）")
     void learnTriggersAfterTheTurnNotOnUserMessage() throws Exception {
         ChatSessionService svc = new ChatSessionService(new InMemoryChatMessageStore(),
                 new InMemoryChatSessionStore(), new SessionLock(1), new UserConcurrencyGate(5),
