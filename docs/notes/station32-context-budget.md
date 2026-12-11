@@ -369,3 +369,15 @@ ragent 把 `finishReason == null` 也判为失败（只有 `stop` 算写完）�
 | `agent/middleware/ContextCompactionMiddlewareTest.java` | 重写：6 条 → 14 条 |
 
 **全量测试：404 条全绿**（基线 382 + 本阶段新增 28 − 被替换掉的 6）。
+
+---
+
+## 附：口径更正（站 32 阶段七）
+
+⚠️ **本文的实测是「预算 8000」下测的**。
+站 32 阶段七把默认预算放大到 **100000**（MiniMax 上下文 1M ⇒ 10 万字符只占一小部分），
+⇒ 派生门变成「裁剪门 50000 / 压缩门 80000 / 保留段 20000」
+⇒ **本文这些场景（上下文 7746 字符）不再触发裁剪**。
+
+⇒ 要复现本文的数字，把 `mvp.memory.context-window-chars` 设回 **8000** 即可
+（裁剪门随之回到 4000）。详见 `station32-default-full-injection.md`。
