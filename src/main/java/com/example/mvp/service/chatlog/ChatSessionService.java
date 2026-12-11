@@ -156,7 +156,7 @@ public class ChatSessionService {
     /**
      * 记一条用户消息。
      *
-     * <p>★ 站 32 阶段二：<b>长期记忆的触发点就在这里</b>。
+     * <p>★ 站 32 阶段二：<b>长期记忆的游标触发点就在这里</b>。
      * 选这里的理由：<b>同步出口与 SSE 出口都走这一个方法</b>
      * ⇒ 能力天然覆盖两条路（这正是「能力不能只接在一条路上」的解法：
      * 挂在<b>两条路的汇合点</b>，而不是各挂一次）。</p>
@@ -165,8 +165,8 @@ public class ChatSessionService {
      * <ol>
      *   <li><b>入口建游标</b>（消息落库之前）：游标是「从哪开始学」的界线，
      *       它必须在这条消息落库前就存在，否则第一次学习会拿不到边界；</li>
-     *   <li><b>异步触发学习</b>：学习要调一次模型（本地也要十几秒）
-     *       ⇒ 绝不能挡住用户 ⇒ 丢到 boundedElastic 上跑。</li>
+     *   <li><b>★ 站 32 阶段九：学习触发点挪到【轮次结束】</b>
+     *       （见 {@link #recordAssistant}）—— 原来在这里触发会与本轮工具写入赛跑。</li>
      * </ol>
      */
     public ChatMessage recordUser(String sessionId, String userId, String content) {
@@ -176,19 +176,33 @@ public class ChatSessionService {
         }
         ChatMessage stored = store.append(ChatMessage.user(sessionId, userId, content));
         sessionStore.touch(sessionId);
+        return stored;
+    }
+
+    /**
+     * 记一条助手消息（<b>正文必须已脱敏</b>）。
+     *
+     * <p>★ 站 32 阶段九：<b>后台学习在这里触发</b>（同步出口与 SSE 出口共用这一个方法）。</p>
+     *
+     * <p>★ <b>为什么不能挂在「用户消息落库」那一刻</b>（实测踩到）：
+     * 那时候本轮还在跑，模型<b>可能还没调</b> {@code remember_memory} 工具
+     * ⇒ 后台裁决读到的「已处理消息集合」是旧的 ⇒ 它会把这条消息再抽一遍
+     * ⇒ 实测同一件事入库两次（「以后请叫我李工」+「用户希望被称呼为李工」）。
+     * ⇒ 挪到<b>轮次结束</b>（助手消息落库 = 本轮工具调用已经结束、写入已经落库）
+     * ⇒ 后台裁决一定能看到工具写的记忆 ⇒ 确定性跳过。</p>
+     *
+     * <p>★ 对齐 ragent：它也是「入口建游标（{@code ensureCursor}）+ 轮次结束后触发学习
+     * （{@code scheduleMemoryExtraction}，注释写明「轮次结束后异步尝试一次」）。</p>
+     */
+    public ChatMessage recordAssistant(String sessionId, String userId,
+                                       String content, String finishReason) {
+        ChatMessage stored = store.append(ChatMessage.assistant(sessionId, userId, content, finishReason));
+        sessionStore.touch(sessionId);
         if (memoryLearner != null) {
             // ★ 异步：学习是后台任务，不在用户的响应路径上
             reactor.core.scheduler.Schedulers.boundedElastic()
                     .schedule(() -> memoryLearner.learn(userId));
         }
-        return stored;
-    }
-
-    /** 记一条助手消息（<b>正文必须已脱敏</b>）。 */
-    public ChatMessage recordAssistant(String sessionId, String userId,
-                                       String content, String finishReason) {
-        ChatMessage stored = store.append(ChatMessage.assistant(sessionId, userId, content, finishReason));
-        sessionStore.touch(sessionId);
         return stored;
     }
 

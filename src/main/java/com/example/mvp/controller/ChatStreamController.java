@@ -5,8 +5,11 @@ import com.example.mvp.agent.stream.OutboundFilter;
 import com.example.mvp.security.AuthInterceptor;
 import com.example.mvp.security.CurrentUserContext;
 import com.example.mvp.service.audit.AuditSink;
+import com.example.mvp.memory.LongTermMemoryContextKeys;
+import com.example.mvp.service.chatlog.ChatMessage;
 import com.example.mvp.service.chatlog.ChatSessionService;
 import io.agentscope.core.ReActAgent;
+import io.agentscope.core.agent.RuntimeContext;
 import io.agentscope.core.event.AgentResultEvent;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -164,12 +167,19 @@ public class ChatStreamController {
             // ★ 阶段 B：会话行在首条消息时创建（幂等；不预创建空会话）。
             //   与同步出口同一处调用 —— 「能力不能只接在一条路上」。
             chatSessionService.ensureSession(sessionId, userId, request.message());
-            chatSessionService.recordUser(sessionId, userId, request.message());
+            // ★ 站 32 阶段九：记下【本轮用户消息 id】（与同步出口同一处口径）
+            ChatMessage userMessage = chatSessionService.recordUser(sessionId, userId, request.message());
 
             ReActAgent agent = agentFactory.create(userId, sessionId);
+            RuntimeContext runtimeContext = agentFactory.contextFor(userId, sessionId);
+            if (userMessage != null && userMessage.messageId() != null) {
+                // ★ 用【业务消息号】而不是自增主键：source_message_id 这一列
+                //   里后台裁决写的就是业务消息号 ⇒ 两边必须同一口径。
+                runtimeContext.put(LongTermMemoryContextKeys.REPLY_TO_MESSAGE_ID, userMessage.messageId());
+            }
 
             // ★ 复用【同一个】出站过滤纯函数 —— 这条链路上不允许出现第二套过滤实现。
-            agent.streamEvents(request.message(), agentFactory.contextFor(userId, sessionId))
+            agent.streamEvents(request.message(), runtimeContext)
                     // ★ 站 14：先截获【治理链改写后】的最终结果 —— 它才是权威终稿。
                     //   位置在 transform 之前 ⇒ 看到的是中间件链改写完的事件。
                     .doOnNext(event -> {

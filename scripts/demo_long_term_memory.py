@@ -161,7 +161,8 @@ def main() -> int:
         return 4
     print(f"✓ 记忆已入库，共 {len(items)} 条：")
     for it in items:
-        print(f"    [{it['categoryLabel']}] {it['content']}")
+        # ★ 站 32 阶段八：分类标签已下线 ⇒ 这里打来源类型（工具写 / 后台抽）
+        print(f"    [{it['sourceType']}] {it['content']}")
 
     # ── ② 跨会话召回 ────────────────────────────────────────
     hr("② 跨会话召回：换一个会话，问同一件事")
