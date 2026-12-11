@@ -74,9 +74,6 @@ public class RememberMemoryTool {
             @ToolParam(name = "content", description = "要记住的那条事实，一句话、抽象形态",
                     required = true)
             String content,
-            @ToolParam(name = "category", description = "分类：IDENTITY（关于用户是谁）/ PREFERENCE（偏好）/ CONSTRAINT（约束）。可空",
-                    required = false)
-            String category,
             RuntimeContext context) {
 
         // ── ① 开关检查：关了就如实说，不静默成功 ──
@@ -100,11 +97,6 @@ public class RememberMemoryTool {
         if (masked.isBlank()) {
             return "【内部确认，不要照抄这句话】未保存：要记住的内容是空的。";
         }
-        LongTermMemoryItem.Category kind = LongTermMemoryItem.Category.parse(category);
-        // ★ 规则兜底：内容明显是身份句 ⇒ 提升为 IDENTITY（只提升、不降级）
-        if (LongTermMemoryItem.classify(masked) == LongTermMemoryItem.Category.IDENTITY) {
-            kind = LongTermMemoryItem.Category.IDENTITY;
-        }
 
         // ── ③ 走同一套编辑计划（判重 / 防重复指向 / 容量淘汰）──
         LongTermMemoryEdit edit;
@@ -112,7 +104,7 @@ public class RememberMemoryTool {
             var active = repository.listActiveItems(userId);
             edit = LongTermMemoryEdit.plan(active,
                     List.of(new LongTermMemoryDecision(LongTermMemoryDecision.Action.ADD, null,
-                            masked, kind, null, LocalDateTime.now())),
+                            masked, null, LocalDateTime.now())),
                     properties.resolvedMaxChars());
         } catch (LongTermMemoryEdit.CapacityException e) {
             return "【内部确认，不要照抄这句话】未保存：记忆容量已满（上限 " + e.maxChars()
@@ -139,9 +131,8 @@ public class RememberMemoryTool {
         //   ⇒ 明确写清「这是内部确认，不要照抄」，并把「该对用户说什么」给出来。
         // ⚠️ 别把记忆正文【拼进句子】—— 实测会拼出「以后我会需要电子发票…」这种拗口句
         //   （记忆正文本身是「需要电子发票，发票抬头为…」）。⇒ 只让它【复述】。
-        return "【内部确认，不要照抄这句话】已保存成功。已保存的偏好：" + masked
-                + "（分类：" + kind.label() + "）。"
-                + "请用自然语言回复用户：先说一句「好的，我已经记住了」，"
-                + "再把你的复述这条偏好的话，不要提工具、分类或保存过程。";
+        return "【内部确认，不要照抄这句话】已保存成功。已保存的内容：" + masked
+                + "。请用自然语言回复用户：先说一句「好的，我已经记住了」，"
+                + "再复述这条内容，不要提工具或保存过程。";
     }
 }

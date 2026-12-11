@@ -5,7 +5,6 @@ import com.example.mvp.config.LongTermMemoryProperties;
 import com.example.mvp.memory.LongTermMemoryBlock;
 import com.example.mvp.memory.LongTermMemoryConsent;
 import com.example.mvp.memory.LongTermMemoryItem;
-import com.example.mvp.memory.LongTermMemoryRecall;
 import com.example.mvp.memory.LongTermMemoryRepository;
 import com.example.mvp.security.CurrentUserContext;
 import io.agentscope.core.agent.Agent;
@@ -75,7 +74,6 @@ public class UserMemoryMiddleware implements MiddlewareBase {
 
     private final LongTermMemoryRepository repository;
     private final LongTermMemoryProperties properties;
-    private final LongTermMemoryRecall recaller = new LongTermMemoryRecall();
 
     public UserMemoryMiddleware(LongTermMemoryRepository repository, LongTermMemoryProperties properties) {
         this.repository = repository;
@@ -135,15 +133,14 @@ public class UserMemoryMiddleware implements MiddlewareBase {
                 return LongTermMemoryItem.Snapshot.empty();
             }
             LongTermMemoryItem.Snapshot snapshot = CurrentUserContext.callWith(userId, () -> {
+                // ★ 站 32 阶段八：全量注入（对齐 ragent）——
+                //   长期记忆的量本来就不大，全量带进去【不会漏】；
+                //   相关召回是规模问题的解（Mem0 在 500 条量级上才划算）。
                 List<LongTermMemoryItem> active = repository.listActiveItems(userId);
-                LongTermMemoryItem.Snapshot recalled = recallFrom(active, question,
-                        consent == null || consent.enabled());
-                long identityCount = recalled.items().stream()
-                        .filter(i -> i.category() == LongTermMemoryItem.Category.IDENTITY).count();
-                log.info("[memory] 记忆召回：有效 {} 条（身份 {} 条），问题「{}」⇒ 注入 {} 条：{}",
-                        active.size(), identityCount, abbreviate(question),
-                        recalled.items().size(), recalled.contents());
-                return recalled;
+                log.info("[memory] 记忆注入：有效 {} 条，问题「{}」⇒ 全量注入 {} 条：{}",
+                        active.size(), abbreviate(question), active.size(),
+                        active.stream().map(LongTermMemoryItem::content).toList());
+                return new LongTermMemoryItem.Snapshot(active);
             });
             if (context != null) {
                 context.put(SNAPSHOT_KEY, snapshot);
@@ -156,25 +153,6 @@ public class UserMemoryMiddleware implements MiddlewareBase {
         }
     }
 
-    /**
-     * 按当前问题从有效记忆里召回该注入的那几条（<b>纯函数</b>，便于单测）。
-     *
-     * <p>★ {@code topK = 0} ⇒ 不召回，全量注入。</p>
-     */
-    public LongTermMemoryItem.Snapshot recallFrom(List<LongTermMemoryItem> active, String question,
-                                                   boolean consentEnabled) {
-        // ★ 开关关 ⇒ 一条都不注入（撤回即停止处理）
-        if (!consentEnabled) {
-            return LongTermMemoryItem.Snapshot.empty();
-        }
-        if (properties.resolvedRecallTopK() <= 0) {
-            return new LongTermMemoryItem.Snapshot(active);
-        }
-        List<LongTermMemoryItem> recalled = recaller.recall(active, question,
-                properties.resolvedRecallTopK(), properties.resolvedRecallMinGrams(),
-                properties.resolvedRecallRareRatio());
-        return new LongTermMemoryItem.Snapshot(recalled);
-    }
 
     /**
      * 当前问题 = 最后一条<b>非记忆块</b>的用户消息。

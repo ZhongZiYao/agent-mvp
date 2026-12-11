@@ -22,7 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class RememberMemoryToolTest {
 
     private static LongTermMemoryProperties props(boolean enabled) {
-        return new LongTermMemoryProperties(enabled, 3, 1500, 50, 20, 3, 2, 0.2, 90, true);
+        return new LongTermMemoryProperties(enabled, 3, 1500, 50, 20, 90, true);
     }
 
     private static RuntimeContext ctx(String userId) {
@@ -35,7 +35,7 @@ class RememberMemoryToolTest {
         InMemoryLongTermMemoryRepository repository = new InMemoryLongTermMemoryRepository();
         RememberMemoryTool tool = new RememberMemoryTool(repository, props(false));
 
-        String result = tool.rememberMemory("只接受电子发票", null, ctx("u1"));
+        String result = tool.rememberMemory("只接受电子发票", ctx("u1"));
 
         assertTrue(result.contains("未保存"), "必须如实说未保存，实际: " + result);
         assertTrue(repository.contentsByUser().isEmpty());
@@ -48,7 +48,7 @@ class RememberMemoryToolTest {
         repository.saveConsent("u1", false);
         RememberMemoryTool tool = new RememberMemoryTool(repository, props(true));
 
-        String result = tool.rememberMemory("只接受电子发票", null, ctx("u1"));
+        String result = tool.rememberMemory("只接受电子发票", ctx("u1"));
 
         assertTrue(result.contains("未保存"), "必须如实说未保存，实际: " + result);
         assertTrue(repository.contentsByUser().isEmpty());
@@ -60,14 +60,14 @@ class RememberMemoryToolTest {
         InMemoryLongTermMemoryRepository repository = new InMemoryLongTermMemoryRepository();
         RememberMemoryTool tool = new RememberMemoryTool(repository, props(true));
 
-        String result = tool.rememberMemory("只接受电子发票", "PREFERENCE", ctx("u1"));
+        String result = tool.rememberMemory("只接受电子发票", ctx("u1"));
 
         assertTrue(result.contains("已保存成功"), "实际: " + result);
         // ★ 工具返回会被模型看到 ⇒ 必须写明「不要照抄」，否则模型会照抄机器口吻给用户
         assertTrue(result.contains("不要照抄"), "返回值必须提示模型不要照抄，实际: " + result);
         assertEquals(List.of("只接受电子发票"), repository.contentsByUser().get("u1"));
         List<LongTermMemoryItem> items = repository.listActiveItems("u1");
-        assertEquals(LongTermMemoryItem.Category.PREFERENCE, items.get(0).category());
+        assertEquals("只接受电子发票", items.get(0).content());
     }
 
     @Test
@@ -76,7 +76,7 @@ class RememberMemoryToolTest {
         InMemoryLongTermMemoryRepository repository = new InMemoryLongTermMemoryRepository();
         RememberMemoryTool tool = new RememberMemoryTool(repository, props(true));
 
-        tool.rememberMemory("我的手机号是 13800138000", null, ctx("u1"));
+        tool.rememberMemory("我的手机号是 13800138000", ctx("u1"));
 
         String stored = repository.contentsByUser().get("u1").get(0);
         assertFalse(stored.contains("13800138000"), "记忆里不该有完整手机号，实际: " + stored);
@@ -88,10 +88,9 @@ class RememberMemoryToolTest {
         InMemoryLongTermMemoryRepository repository = new InMemoryLongTermMemoryRepository();
         RememberMemoryTool tool = new RememberMemoryTool(repository, props(true));
 
-        tool.rememberMemory("我叫张三", "PREFERENCE", ctx("u1"));
+        tool.rememberMemory("我叫张三", ctx("u1"));
 
-        assertEquals(LongTermMemoryItem.Category.IDENTITY,
-                repository.listActiveItems("u1").get(0).category());
+        assertTrue(repository.listActiveItems("u1").get(0).content().contains("张三"));
     }
 
     @Test
@@ -100,8 +99,8 @@ class RememberMemoryToolTest {
         InMemoryLongTermMemoryRepository repository = new InMemoryLongTermMemoryRepository();
         RememberMemoryTool tool = new RememberMemoryTool(repository, props(true));
 
-        tool.rememberMemory("只接受电子发票", null, ctx("u1"));
-        String second = tool.rememberMemory("只接受电子发票", null, ctx("u1"));
+        tool.rememberMemory("只接受电子发票", ctx("u1"));
+        String second = tool.rememberMemory("只接受电子发票", ctx("u1"));
 
         assertTrue(second.contains("已经"), "实际: " + second);
         assertEquals(1, repository.contentsByUser().get("u1").size());
@@ -112,10 +111,10 @@ class RememberMemoryToolTest {
     void rejectsWhenOverCapacity() {
         InMemoryLongTermMemoryRepository repository = new InMemoryLongTermMemoryRepository();
         // 上限压到很小 ⇒ 必然装不下
-        LongTermMemoryProperties tiny = new LongTermMemoryProperties(true, 3, 60, 50, 20, 3, 2, 0.2, 90, true);
+        LongTermMemoryProperties tiny = new LongTermMemoryProperties(true, 3, 60, 50, 20, 90, true);
         RememberMemoryTool tool = new RememberMemoryTool(repository, tiny);
 
-        String result = tool.rememberMemory("这是一条非常非常长的记忆内容用来撑爆容量上限", null, ctx("u1"));
+        String result = tool.rememberMemory("这是一条非常非常长的记忆内容用来撑爆容量上限", ctx("u1"));
 
         assertTrue(result.contains("未保存"), "实际: " + result);
         assertTrue(repository.contentsByUser().isEmpty());
@@ -127,7 +126,7 @@ class RememberMemoryToolTest {
         InMemoryLongTermMemoryRepository repository = new InMemoryLongTermMemoryRepository();
         RememberMemoryTool tool = new RememberMemoryTool(repository, props(true));
 
-        String result = tool.rememberMemory("只接受电子发票", null, ctx(null));
+        String result = tool.rememberMemory("只接受电子发票", ctx(null));
 
         assertTrue(result.contains("未保存"), "实际: " + result);
         assertTrue(repository.contentsByUser().isEmpty());

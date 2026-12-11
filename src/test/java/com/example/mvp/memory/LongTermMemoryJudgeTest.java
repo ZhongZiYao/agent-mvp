@@ -139,36 +139,17 @@ class LongTermMemoryJudgeTest {
     }
 
     @Test
-    @DisplayName("★ 分类：模型给的 category 被采纳")
-    void parsesCategory() {
-        String raw = "{\"decisions\":[{\"action\":\"ADD\",\"content\":\"我讨厌纸质发票\","
-                + "\"category\":\"CONSTRAINT\"}],\"explanation\":\"x\"}";
-        LongTermMemoryDecision.Judgement judgement = judge(new ScriptedModel(raw)).judge(
-                List.of(), batch(), List.of(), 1500);
-        assertEquals(LongTermMemoryItem.Category.CONSTRAINT, judgement.decisions().get(0).category());
-    }
-
-    @Test
-    @DisplayName("★★ 规则兜底：模型判成偏好，但内容明显是身份 ⇒ 提升为身份")
-    void rulePromotesToIdentity() {
-        // 模型说 PREFERENCE，但内容命中身份标记词「我叫」⇒ 提升
-        String raw = "{\"decisions\":[{\"action\":\"ADD\",\"content\":\"我叫张三\","
+    @DisplayName("★ 输出里的未知字段被忽略（分类字段已下线，模型若仍给也不报错）")
+    void ignoresUnknownFields() {
+        String raw = "{\"decisions\":[{\"action\":\"ADD\",\"content\":\"只接受电子发票\","
                 + "\"category\":\"PREFERENCE\"}],\"explanation\":\"x\"}";
         LongTermMemoryDecision.Judgement judgement = judge(new ScriptedModel(raw)).judge(
                 List.of(), batch(), List.of(), 1500);
-        assertEquals(LongTermMemoryItem.Category.IDENTITY, judgement.decisions().get(0).category(),
-                "规则只提升、不降级 —— 身份判错的后果更大");
+        assertEquals(1, judgement.decisions().size());
+        assertEquals("只接受电子发票", judgement.decisions().get(0).content());
     }
 
-    @Test
-    @DisplayName("★ 模型没给 category ⇒ 按规则兜底")
-    void fallsBackToRule() {
-        String raw = "{\"decisions\":[{\"action\":\"ADD\",\"content\":\"我不喜欢电话催收\"}],"
-                + "\"explanation\":\"x\"}";
-        LongTermMemoryDecision.Judgement judgement = judge(new ScriptedModel(raw)).judge(
-                List.of(), batch(), List.of(), 1500);
-        assertEquals(LongTermMemoryItem.Category.PREFERENCE, judgement.decisions().get(0).category());
-    }
+
 
     @Test
     @DisplayName("★ 来源信息由服务端补（模型不填）")

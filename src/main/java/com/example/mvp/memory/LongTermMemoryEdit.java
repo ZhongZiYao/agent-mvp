@@ -32,12 +32,12 @@ public record LongTermMemoryEdit(
         boolean clearAll) {
 
     /** 改写一条已有记忆。 */
-    public record Update(String id, String content, LongTermMemoryItem.Category category,
+    public record Update(String id, String content,
                          String sourceMessageId, java.time.LocalDateTime expressedAt) {
     }
 
     /** 新增一条记忆。 */
-    public record Addition(String content, LongTermMemoryItem.Category category,
+    public record Addition(String content,
                            String sourceMessageId, java.time.LocalDateTime expressedAt) {
     }
 
@@ -93,7 +93,7 @@ public record LongTermMemoryEdit(
         for (LongTermMemoryDecision decision : decisions) {
             switch (decision.action()) {
                 case ADD -> additions.add(new Addition(decision.content(),
-                        decision.category(), decision.sourceMessageId(), decision.expressedAt()));
+                        decision.sourceMessageId(), decision.expressedAt()));
                 case UPDATE -> {
                     LongTermMemoryItem old = requireTarget(untouched, targeted, decision.targetId());
                     String content = decision.content();
@@ -102,7 +102,7 @@ public record LongTermMemoryEdit(
                         continue;
                     }
                     untouched.remove(old.id());
-                    updates.add(new Update(old.id(), content, decision.category(),
+                    updates.add(new Update(old.id(), content,
                             decision.sourceMessageId(), decision.expressedAt()));
                     changes.add("修改：" + old.content() + " → " + content);
                 }
@@ -125,17 +125,21 @@ public record LongTermMemoryEdit(
         //   被删掉或改走的旧条目不算。
         List<LongTermMemoryItem> kept = new ArrayList<>(untouched.values());
         for (Update update : updates) {
-            kept.add(new LongTermMemoryItem(update.id(), update.content(), update.category(),
+            kept.add(new LongTermMemoryItem(update.id(), update.content(),
                     LongTermMemoryItem.SOURCE_BACKGROUND, update.sourceMessageId(), update.expressedAt()));
         }
         List<Addition> newAdditions = new ArrayList<>();
         for (Addition addition : additions) {
-            boolean duplicate = kept.stream().anyMatch(item -> item.content().equals(addition.content()));
+            // ★ 站 32 阶段八：归一化后比较 ⇒「同一件事换个说法」不重复写。
+            //   实测重复的根因：同一轮对话里，【工具写】与【后台裁决写】各写了一条
+            //   （「不接受电话催收」+「我不接受电话催收」）⇒ 两条路都走这个编辑计划，
+            //   所以判重放在这里就能同时挡住两条路。
+            boolean duplicate = kept.stream().anyMatch(item -> sameFact(item.content(), addition.content()));
             if (duplicate) {
                 continue;
             }
             newAdditions.add(addition);
-            kept.add(new LongTermMemoryItem(null, addition.content(), addition.category(),
+            kept.add(new LongTermMemoryItem(null, addition.content(),
                     LongTermMemoryItem.SOURCE_BACKGROUND, addition.sourceMessageId(), addition.expressedAt()));
             changes.add("新增：" + addition.content());
         }
@@ -183,6 +187,31 @@ public record LongTermMemoryEdit(
                     "长期记忆决策指向的条目不在当前有效记忆里，或同批被重复指向: " + targetId);
         }
         return target;
+    }
+
+    /**
+     * ★ 归一化：去标点/空白 + 去掉开头的主语与「记住」类动词。
+     *
+     * <p>「我不接受电话催收」⇒「不接受电话催收」；
+     * 「记住，我只要电子发票」⇒「我只要电子发票」（去掉了「记住」）。</p>
+     *
+     * <p>⚠️ <b>刻意不去掉「不」这类否定词</b> ——
+     * 「接受电话催收」与「不接受电话催收」是<b>两件相反的事</b>，
+     * 去掉否定词会把它们判成同一条 ⇒ 那才是真错误。</p>
+     */
+    private static String normalize(String content) {
+        if (content == null) {
+            return "";
+        }
+        String text = content.replaceAll("[\\s，。？！、,.?!；;：:「」『』\"'（）()【】\\[\\]、…—~～]", "");
+        return text.replaceFirst("^(请|帮我|麻烦你|你)?(记住|记一下|记下)?(我|本人|咱|咱们)?", "");
+    }
+
+    /** 归一化后是否同一件事。 */
+    private static boolean sameFact(String a, String b) {
+        String left = normalize(a);
+        String right = normalize(b);
+        return !left.isEmpty() && left.equals(right);
     }
 
     /** 渲染后的字符数（真正占上下文的那一坨）。 */

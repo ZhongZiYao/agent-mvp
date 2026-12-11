@@ -215,16 +215,9 @@ mvp:
     max-items: ${MVP_LONG_TERM_MEMORY_MAX_ITEMS:50}
     # 裁决时带多少条背景消息（帮模型判断「这是一贯偏好还是临时要求」）
     background-limit: ${MVP_LONG_TERM_MEMORY_BACKGROUND_LIMIT:20}
-    # ★ 相关性召回：按当前问题挑出该注入哪几条记忆（最多几条）
-    #   0 = 不召回，全量注入（回到「每次都倒给模型」的老行为）
-    # ★ 相关性召回：最多注入几条。0 = 【不召回，全量注入】（默认；记忆量不大时更简单、也不会漏）
-    #   记忆攒到几十上百条、发现噪声开始挤占上下文时，把它调大即可启用召回。
-    recall-top-k: ${MVP_LONG_TERM_MEMORY_RECALL_TOP_K:0}
-    # 召回至少命中几个 2-gram 才算相关
-    #   ★ 默认 2：单个共享词（「邮政」「杭州」）不够格 —— 实测它们会造成误召回
-    recall-min-grams: ${MVP_LONG_TERM_MEMORY_RECALL_MIN_GRAMS:2}
-    # 稀有词判定：命中【单个】gram 时，它出现在不超过这个比例的记忆里 ⇒ 算专有词 ⇒ 放行
-    recall-rare-ratio: ${MVP_LONG_TERM_MEMORY_RECALL_RARE_RATIO:0.2}
+    # ★ 站 32 阶段八：注入口径 = 【全量注入】（对齐 ragent）
+    #   长期记忆的量本来就不大，全量带进去不会漏；相关召回是规模问题的解
+    #   （Mem0 的「召回省 51~72% token」是在 500 条量级上测的）。
     # ★ 保留期（天）：记忆是个人信息，不能无限期留存（customer_work 用 180 天）
     retention-days: ${MVP_LONG_TERM_MEMORY_RETENTION_DAYS:90}
     # 定时清理开关（清理间隔由 cleanup-interval-ms 控制）

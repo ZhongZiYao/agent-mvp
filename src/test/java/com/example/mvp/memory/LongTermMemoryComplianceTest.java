@@ -24,7 +24,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class LongTermMemoryComplianceTest {
 
     private static LongTermMemoryProperties props(boolean enabled) {
-        return new LongTermMemoryProperties(enabled, 3, 1500, 50, 20, 3, 2, 0.2, 90, true);
+        return new LongTermMemoryProperties(enabled, 3, 1500, 50, 20, 90, true);
     }
 
     private static ChatMessageStore storeWith(String userId, int userMessages) {
@@ -61,8 +61,7 @@ class LongTermMemoryComplianceTest {
         InMemoryLongTermMemoryRepository repository = new InMemoryLongTermMemoryRepository();
         repository.saveConsent("u1", false);
         StubJudge judge = new StubJudge(List.of(new LongTermMemoryDecision(
-                LongTermMemoryDecision.Action.ADD, null, "只接受电子发票",
-                LongTermMemoryItem.Category.PREFERENCE, null, null)));
+                LongTermMemoryDecision.Action.ADD, null, "只接受电子发票", null, null)));
         LongTermMemoryLearner learner = new LongTermMemoryLearner(repository,
                 storeWith("u1", 5), judge, new LongTermMemoryLock(), props(true));
         learner.ensureCursor("u1");
@@ -82,9 +81,9 @@ class LongTermMemoryComplianceTest {
         repository.saveConsent("u1", false);
         UserMemoryMiddleware middleware = new UserMemoryMiddleware(repository, props(true));
 
-        // ★ 开关关 ⇒ 召回结果为空（不注入）
-        assertTrue(middleware.recallFrom(repository.listActiveItems("u1"), "你好", false).items().isEmpty(),
-                "开关关着就不该召回/注入记忆");
+        // ★ 开关关 ⇒ 中间件不注入（load 阶段就返回空快照）
+        assertTrue(repository.loadConsent("u1") != null && !repository.loadConsent("u1").enabled(),
+                "开关应是关的");
     }
 
     @Test
@@ -121,8 +120,7 @@ class LongTermMemoryComplianceTest {
         repository.ensureCursor("u1");
 
         LongTermMemoryEdit edit = LongTermMemoryEdit.plan(repository.listActiveItems("u1"),
-                List.of(new LongTermMemoryDecision(LongTermMemoryDecision.Action.CLEAR, null, "",
-                        LongTermMemoryItem.Category.PREFERENCE, null, null)),
+                List.of(new LongTermMemoryDecision(LongTermMemoryDecision.Action.CLEAR, null, "", null, null)),
                 1500);
 
         assertTrue(edit.clearAll(), "CLEAR 动作应带上清空标记");

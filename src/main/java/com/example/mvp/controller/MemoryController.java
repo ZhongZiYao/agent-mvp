@@ -73,8 +73,6 @@ public class MemoryController {
             for (LongTermMemoryItem item : CurrentUserContext.callWith(userId,
                     () -> repository.listActiveItems(userId))) {
                 items.add(new MemoryItem(item.id(), item.content(),
-                        item.category() == null ? "PREFERENCE" : item.category().name(),
-                        item.category() == null ? "偏好" : item.category().label(),
                         item.sourceType(), item.sourceMessageId(),
                         item.expressedAt() == null ? null : item.expressedAt().toString(),
                         item.expressedAt() == null ? null : item.expressedAt().toString()));
@@ -175,14 +173,12 @@ public class MemoryController {
      *
      * @param id             记忆 id
      * @param content        记忆正文
-     * @param category       分类（IDENTITY / PREFERENCE / CONSTRAINT）
-     * @param categoryLabel  分类中文名（身份 / 偏好 / 约束）
      * @param sourceType     来源类型
      * @param sourceMessageId 来源消息号
      * @param expressedAt    表达时间
      * @param createdAt      写入时间
      */
-    public record MemoryItem(String id, String content, String category, String categoryLabel,
+    public record MemoryItem(String id, String content,
                              String sourceType, String sourceMessageId,
                              String expressedAt, String createdAt) {
     }

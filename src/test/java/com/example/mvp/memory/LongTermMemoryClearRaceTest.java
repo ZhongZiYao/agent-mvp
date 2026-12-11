@@ -30,8 +30,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class LongTermMemoryClearRaceTest {
 
     private static LongTermMemoryDecision add(String content) {
-        return new LongTermMemoryDecision(LongTermMemoryDecision.Action.ADD, null, content,
-                LongTermMemoryItem.Category.PREFERENCE, null, null);
+        return new LongTermMemoryDecision(LongTermMemoryDecision.Action.ADD, null, content, null, null);
     }
 
     private static LongTermMemoryEdit edit(String content) {
