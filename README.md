@@ -7,7 +7,11 @@
 **技术栈**：AgentScope Java 2.0.5 · Spring Boot 4.1.3 · Java 21 · Spring MVC（站 7 从 WebFlux 换掉）
 **前端**：Vue 3.5 + TypeScript 6 + Vite 8 + Pinia 2 + Element Plus（站 9）
 **持久化**：PostgreSQL 17 + pgvector（业务库与向量库同库）· Redis（框架扩展件，自带版本 CAS）· Docker 多阶段构建 · GitHub Actions
-**测试**：后端 462 条 + 前端 56 条全绿，全部用假模型，不联网、不烧 token
+**测试**：后端 474 条 + 前端 60 条全绿，全部用假模型，不联网、不烧 token
+
+> 📌 **现状总览与差距清单**（2026-12-12 重做）：`docs/notes/agent-mvp-status-and-gaps.md`
+> —— 已完成工作（分 9 个模块）+ 与 ragent / customer_work 的逐项差距 + 建议顺序。
+> ⚠️ 下面「二、待实现」是**早期版本**，以那份总览为准。
 
 ---
 
@@ -27,18 +31,22 @@
 | `modelExecutionConfig` / `maxIters` / `enablePendingToolRecovery` | 执行参数与中断恢复 |
 | `describe()` | 导出装配快照，供 `GET /api/assembly` 查看 |
 
-### 治理（5 个自写中间件 + 1 个框架自带）
+### 治理（9 个自写中间件 + 1 个框架自带）
 
 | 中间件 | order | 作用 |
 |---|---|---|
-| `AuditTrailMiddleware` | 150 | 审计留痕 |
-| `RedactionMiddleware` | 125 | 出站脱敏（按 text block 整段缓冲） |
+| `AuditTrailMiddleware` | 150 | 审计留痕（最外 ⇒ 出站看到的是最终发出的内容） |
+| `RedactionMiddleware` | 125 | 出站脱敏（按 text block 整段缓冲 + 尾部保持） |
+| `FactGroundingMiddleware` | 124 | 数字接地校验（比脱敏更内 ⇒ 先修正、后脱敏） |
 | `InputGuardMiddleware` | 120 | 入站拦截，命中即短路 |
+| `ToolGuardMiddleware` | 118 | 工具入参护栏（执行前改写入参） |
+| `LoopGuardMiddleware` | 115 | 循环守卫（只观测不改写） |
+| `UserMemoryMiddleware` | 111 | 长期记忆注入（人设之后、第一条用户消息之前） |
 | `ContextCompactionMiddleware` | 110 | 整轮上下文预算（裁剪 + 压缩，见下） |
 | `ToolAuditMiddleware` | 100 | 工具调用审计 |
-| `FinalAnswerFilterMiddleware` | 框架自带 | 最终答复过滤 |
+| `FinalAnswerFilterMiddleware` | 框架自带 | 最终答复过滤 —— **默认不挂**（它会把 delta 缓冲到整轮结束，打字机效果全没了） |
 
-order 数值只决定执行顺序（框架按 `order()` 降序重排），定义在 `MvpMiddlewareOrders`。
+order 数值只决定执行顺序（框架按 `order()` 降序重排 ⇒ 数值越大越靠外），定义在 `MvpMiddlewareOrders`。
 
 ### 长期记忆（站 32 阶段二，写侧；对齐 ragent）
 
@@ -109,9 +117,9 @@ order 数值只决定执行顺序（框架按 `order()` 降序重排），定义
 **默认开启**：`mvp.long-term-memory.enabled` 默认 **true**（要关：`MVP_LONG_TERM_MEMORY_ENABLED=false`）——
 抽取在后台异步跑、有 3 条发言的门槛 ⇒ 不挡用户、也不会每次都调模型。
 
-**分类标签**（阶段三补二）：身份 / 偏好 / 约束三类，**身份类无条件注入**
-（相关性召回对「我叫张三」是失灵的 —— 它与任何问句都没有共同 gram ⇒ 模型不知道用户是谁）。
-分类由**裁决器（模型）判 + 规则兜底**，规则只提升为身份、不降级；表加 `category` 列（V9）。
+**分类标签**：★ 站 32 阶段八**已删掉**（`V11` 删表）——
+原先的「身份 / 偏好 / 约束」分类 + 身份类无条件注入 + IDF 召回，现在统一为**全量注入**：
+量不大时全量带进去**不会漏**，分类/召回留到量大时再按 Mem0/Zep 的「Search → Rerank → Construct」扩展。
 
 ★ 真机（本地 qwen3:8b）：4 句带偏好的对话 ⇒ 4 条记忆入库；第二次学习「本批=3 条、变更=0 条」
 ⇒ 增量与判重都生效。详见 `docs/notes/station32-long-term-memory-write.md`。
@@ -121,7 +129,7 @@ order 数值只决定执行顺序（框架按 `order()` 降序重排），定义
 **一个数派生两道门**——换模型只需要改 `mvp.memory.context-window-chars`：
 
 ```
-一轮上下文总预算（默认 8000 字符，口径含文本/思考/工具调用/工具结果）
+一轮上下文总预算（默认 100000 字符，口径含文本/思考/工具调用/工具结果）
      ├─ > 裁剪门(0.5×) ⇒ 把【老工具结果正文】换成占位（纯本地，不调模型，默认开）
      └─ > 压缩门(0.8×) ⇒ 调模型做摘要（花钱，默认关；不成立则退回裁剪）
 ```
@@ -159,20 +167,27 @@ order 数值只决定执行顺序（框架按 `order()` 降序重排），定义
 
 ### 前端（`mvp-web`）
 
-单栏**流式**对话：Vue 3 + Pinia 状态机 + 手写 CSS。24 条 vitest 用例钉住状态流转与 SSE 解析。
+Vue 3 + TypeScript + Vite + Pinia + Element Plus（**零新增依赖**）：
+登录 / 单栏**流式**对话 / **长期记忆面板**（看与删，站 32 阶段十）＋ 知识管理台。
+**60 条** vitest 用例钉住状态流转、SSE 解析与面板回显。
 
 ---
 
 ## 二、待实现
 
+> ⚠️ 这份清单写于**早期**（RAG 与长期记忆都还没做）。以
+> `docs/notes/agent-mvp-status-and-gaps.md`（2026-12-12 重做）为准。
+> 当前状态：**1、2 已完成**；3~5 仍缺。
+
 按优先级：
 
-1. **知识检索（RAG）** —— 知识库挂载 + 检索注入（绕开已标 `forRemoval` 的 `rag.Knowledge`，
-   走 `KnowledgeRetrievalTools` + `RAGMode.AGENTIC`）。
-2. **真实业务数据** —— ★ 站 7 已接真表：`OrderTools` 查 `cs_order`（PostgreSQL），不再编状态。
-3. **MCP 工具接入** —— 通过 `toolkit.registerMcpClient` 挂外部工具。
-4. **接入层工程** —— 鉴权、幂等、多租户、后台管理。
-5. **多 Agent 编排** —— 站 7 的框架真空区（core 有 `SubagentEventBus`，无编排器）。
+1. ~~**知识检索（RAG）**~~ —— ✅ **已完成**（站 19~31：混合检索 + RRF + 漏斗三段 + 精排 + 证据闸门 + 管理台 + MQ 异步切块）。
+2. ~~**真实业务数据**~~ —— ✅ **已完成**（站 7：`OrderTools` 查 `cs_order` 真表）。
+3. **MCP 工具接入** —— 通过 `toolkit.registerMcpClient` 挂外部工具（ragent 有 `AgentMcpClients` + `McpToolProxy` 可对照）。
+4. **接入层工程** —— 鉴权 ✅ / 幂等 ❌ / 多租户 ❌ / 后台管理 ⚠️（有知识管理台，无运营后台）。
+5. **多 Agent 编排** —— 站 7 的框架真空区（core 有 `SubagentEventBus`，无编排器）；★ 用户已定「先不做」。
+6. **AG-UI 出口** —— customer_work 有（`customer-channel`），我们没有。
+7. **转人工 / 人工审批** —— customer_work 有 `handoff` / `approval` 能力，我们没有。
 
 ---
 
@@ -289,7 +304,7 @@ mvn -B spring-boot:run
 Set-Location '<到 agent-mvp 的路径>\mvp-web'
 npm install --no-audit --no-fund
 npm run dev        # http://localhost:5176（proxy → 8088）
-npm run test       # vitest run，24 条
+npm run test       # vitest run，60 条
 npm run build      # vue-tsc -b && vite build
 ```
 
