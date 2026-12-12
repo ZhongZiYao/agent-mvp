@@ -278,7 +278,48 @@
 
 ---
 
-## 五、方法论备注（这份文档本身是怎么做出来的）
+## 五、附录：中间件逐层判定（我们 9 层 vs customer_work 27 层 vs ragent 6 层）
+
+> **层数不是指标**。「这个 Agent 会不会做危险的事」才是。
+> ragent 只 6 层（trace / userMemory / compaction / confirmDenial / skillMasking / toolBatch），
+> 因为它的工具面小且有工具调用确认；customer_work 27 层，因为它要处理退款风险、转人工、审批、多租户、对话阶段。
+> 下面是按 customer_work 的语义带逐条判「我们要不要」。
+
+| customer_work 的层（order） | 我们有吗 | 判定 |
+|---|---|---|
+| 200 `AGENT_LIFECYCLE` | 框架 `GracefulShutdownMiddleware` ＋ 我们的 streamEvents | ✅ 等价 |
+| 190~155 观测 / 租户 / 计时 / 终端捕获 / 回放 | `TraceInterceptor` + `OperationLogAspect`（不是中间件层） | ⚠️ 部分：**缺模型回放捕获** |
+| 150 `AUDIT` | `AuditTrailMiddleware` | ✅ |
+| 140 / 135 提示词注入（直接 / 间接） | 只有 `InputGuardMiddleware`（**关键词黑名单**） | ❌ **真缺口**：知识库文本进上下文 ⇒ 间接注入面真实存在 |
+| 137 `KNOWLEDGE_CITATION` | ❌ | ❌ **真缺口**：答政策要标来源，现在只靠提示词 |
+| 130 `SENSITIVE_WORD` | ❌（只有 PII 脱敏） | ❌ **真缺口** |
+| 125 `MASKING` | `RedactionMiddleware` | ✅ |
+| 120 `SUBJECT_TOOL_AUTHORIZATION` | **用另一种方式做到**：`userId` 只能从 `RuntimeContext` 取（模型填不了）＋ DAO 层 `user_id` 拦截器 | ✅ 等价且更强 |
+| 115 `HUMAN_APPROVAL` | ❌ | ✅ **不需要**：6 个工具**全是只读**（工具层无 insert/update/delete） |
+| 112 / 90 / 75 `JEV_*`（退款风险 / 升级 / 工具面收窄） | ❌ | ⚠️ 可要可不要（工具面只占 18%，收窄换的是**正确性**不是省钱） |
+| 110 `TOOL_GUARD` | `ToolGuardMiddleware`(118) + `ToolParamValidator` | ✅ |
+| 105 `LOOP_GUARD` | `LoopGuardMiddleware`(115) | ✅（只观测，**不假装能转人工**） |
+| 100 `SELF_CORRECTION` | ❌ | ❌ **真缺口**：护栏全在「工具→模型」侧，缺「**模型→用户**」侧 |
+| 80 `DIALOG_STAGE` | ❌ | ➖ n/a（我们没有阶段型流程） |
+| 70 `KNOWLEDGE_INJECTION` | 工具检索式（Agentic，`search_policy`） | ✅ 另一种形态 |
+| 65 / 60 `MODEL_COMPLETION` / `DYNAMIC_OPTIONS` | ❌ | ➖ n/a |
+| 50 `CONTEXT_BUDGET` | `ContextCompactionMiddleware`(110) | ✅ |
+
+**结论：4 个真缺口** —— ① 提示词注入（直接 + 间接）② 敏感词 ③ 自我纠错 ④ 知识引用标注。
+其余各层要么用别的机制等价覆盖，要么因为「我们只读、不办理」而**不需要**。
+
+### 「够不够」的两问两答
+
+| 问题 | 答案 |
+|---|---|
+| 够不够当**演示型只读客服**？ | **够**。① 工具覆盖客服最常问的 4 个域（订单 / 退款 / 物流 / 政策）+ 记忆；② **6 个工具全只读** ⇒ 没有副作用；③ 该有的护栏都有（主体隔离 / 参数硬校验 / 脱敏 / 审计 / 数字接地 / 循环守卫 / 记忆注入 / 上下文预算）；④ 474 + 60 条测试兜着 |
+| 够不够**上线**？ | **不够**，差三块闭环：<br>① **出口是断的** —— 提示词里有 4 处「建议联系人工客服」，但**没有工单 / 转人工能力**（代码注释自己写着「本项目没有工单能力，所以不假装自己能转人工」——做法诚实，业务上是死胡同）；<br>② **对模型少一半校验** —— 护栏都在「工具→模型」侧，缺「模型→用户」侧（自我纠错 + 引用标注）⇒ 模型过度承诺时只能靠提示词自觉；<br>③ **对外部内容不设防** —— `search_policy` 把知识库文本塞进上下文 ⇒ 间接注入面真实存在，而我们只有关键词黑名单 |
+
+> 另有一条：**模型挂了没有兜底** —— 没有多候选 provider / 自动降级话术（`SwappableModel` 支持热替换，但那是手动换，不是自动 failover）。
+
+---
+
+## 六、方法论备注（这份文档本身是怎么做出来的）
 
 - **不写「感觉有」，只写「grep 到了 / 跑出来了」**：每个能力都落到**文件路径 + 行号**或**实测数字**。
 - **对照物固定为两个**：ragent（开源、同框架、可抄结构）与 customer_work（商业生产级、同作者、可抄取舍）。
