@@ -42,6 +42,7 @@
 | 治理唯一入口 | `agent/MvpGovernanceAssembler.java` | 中间件链 + 冲突策略 + `contextFor`，**只此一处装配** |
 | 声明式工具权限 | `MvpAgentFactory#permissionContext` | 框架 `PermissionEngine` + `PermissionContextState`，我们只写规则 |
 | 装配快照 | `GET /api/assembly` | 导出 Agent 身上装了什么（含当前状态存储实现） |
+| **工具面成本门禁** | `agent/tool/ToolSurfaceCostTest` | 5 个业务工具 schema = **2190 字符 ≈ 1460 token**，占 max-token(8000) 约 **18%**【实测】；线上另加 `remember_memory` 共 6 个（探针 dump 证实）；工具数上限 8，超了要先回答「是不是每轮都要暴露给模型」 |
 | 中断恢复 | `enablePendingToolRecovery` | 框架件，进程重启后补跑未完成工具 |
 
 ### 2. 治理中间件链（9 层，顺序是契约）
@@ -214,7 +215,7 @@
 
 | # | 能力 | customer_work | agent-mvp 现状 | 建议 |
 |---|---|---|---|---|
-| B1 | **意图识别 → 工具面收窄** | `JevToolScopeMiddleware` + `intent→专家映射` | ❌ | ★ 我们已有 6 个工具（schema 4346 token、占 54%），加意图收窄能直接省 prompt 成本 |
+| B1 | **意图识别 → 工具面收窄** | `JevToolScopeMiddleware` + `intent→专家映射` | ❌ | ⚠️ **收益比 customer_work 小得多**：我们 6 个工具、schema ≈1460 token、占 max-token(8000) 约 **18%**【实测 `ToolSurfaceCostTest`】；customer_work 是 24 个工具 / 4346 token / **54%** ⇒ 收窄在我们这里换来的主要是**「模型少选错工具」的正确性**，不是省钱 |
 | B2 | **意图分类器（专用轻量 Agent）** | Jev（`typesafe` 能力） | ❌ | 但我们做过一次「专用轻量 Agent」的**教训**（复用工厂会带进 30 个工具）⇒ 可以做成一个反例+正例的对外讲解的故事 |
 | B3 | **敏感词 / 输出安全** | `SENSITIVE_WORD` 中间件 + 出站过滤 | ⚠️ 只有 PII 脱敏 | 加一个敏感词表 + 出站拦截，是「合规客服」的最小闭环 |
 | B4 | **语义缓存** | `semanticcache` 能力 | ❌ | 直接省模型调用费 |
@@ -256,7 +257,7 @@
 | 1 | **MCP 工具接入（A1）** | 框架现成；能讲「工具面从 6 个静态工具变成可扩展」；一句话就能写进对外材料 |
 | 2 | **AG-UI 出口（A4）** | 补上「Agent 前端标准协议」这块；customer_work 已有实现可对照 |
 | 3 | **转人工（B6）** | 客服 demo 的说服力天花板；配合已有的审计/落库/会话，闭环很短 |
-| 4 | **意图→工具面收窄（B1）** | 直接对应「工具 schema 占 54% prompt」这个已量化的成本 |
+| 4 | **意图→工具面收窄（B1）** | ⚠️ 先改口径：我们工具面只占 18%（不是 customer_work 的 54%）⇒ 它的价值是**让模型少选错工具**（正确性），不是省钱 |
 | 5 | **token 计量（C5）** | 没有它，所有「省了多少」都说不清；是后面语义缓存/路由的前置 |
 | 6 | **敏感词（B3）** | 合规最小闭环，改动小 |
 | 7 | **多 Agent 编排（C1）** | 工程量最大、争议最多，**建议最后做**（且要配合用户对编排的想法） |
