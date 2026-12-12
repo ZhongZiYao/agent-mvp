@@ -36,7 +36,19 @@ import urllib.request
 
 PROJECT = pathlib.Path(__file__).resolve().parent.parent
 BASE = os.environ.get("MVP_BASE_URL", "http://127.0.0.1:8088")
-LOG = PROJECT / "logs" / "app-8093.out.log"
+
+# ★ 日志文件跟着 BASE 的端口走（不要再写死某个端口）。
+#   【实测坑】这里曾经写着 logs/app-8093.out.log —— 8093 是站 24~30 的本地
+#   dev 实例端口，那个实例早停了；而 BASE 在站 32 已迁到 8088 ⇒ 两处口径不一致。
+#   同类残留还漏过 mvp-admin 的 vite 代理（⇒ 知识库管理台登录 502）。
+#
+# ⚠️ 注意：只有【用 scripts/restart_app.py 起的实例】才会把日志写进 logs/；
+#   IDEA 里点「运行」起的实例，日志在 IDEA 控制台 ⇒ 这里读不到（这是预期的，不是 bug）。
+#   需要证据行时用 MVP_LOG_FILE 指到具体文件。
+_log_port = BASE.rsplit(":", 1)[-1].split("/")[0] if ":" in BASE else "8088"
+LOG = pathlib.Path(
+    os.environ.get("MVP_LOG_FILE", str(PROJECT / "logs" / ("app-%s.out.log" % _log_port)))
+)
 
 # ── 演示要说的四句话（都带长期信息，触发后台抽取）────────────────
 SAY = [

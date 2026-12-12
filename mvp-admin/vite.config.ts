@@ -11,8 +11,18 @@ import { ElementPlusResolver } from 'unplugin-vue-components/resolvers'
  * <h3>★ 与 mvp-web 的关系</h3>
  * <p>这是<b>另一个前端应用</b>（不是 mvp-web 的子页面）：
  * mvp-web 面向终端用户聊天，mvp-admin 面向管理员维护 RAG 知识文档。
- * 两者共用同一个后端（agent-mvp，端口 8093），但<b>鉴权口径不同</b>：
+ * 两者共用同一个后端（agent-mvp），但<b>鉴权口径不同</b>：
  * 知识库的写侧只给 ADMIN（后端 {@code @RequireAdmin}）。</p>
+ *
+ * <h3>★ 端口口径：默认 8088（站 32 起与 mvp-web 对齐）</h3>
+ * <p>⚠️ <b>这里曾经写着 8093</b> —— 那是站 24~30 期间的本地 dev 实例端口
+ * （跑本地 qwen3:8b）。后来那个实例停用、实际使用的是 <b>8088</b>
+ * （IDEA 启动的实例），站 32 把各验证脚本都迁到了 8088，
+ * <b>唯独这里漏了</b> ⇒ 知识库管理页的<b>所有</b> {@code /api/*} 请求
+ * 都打到一个没人监听的端口 ⇒ <b>502 Bad Gateway</b>
+ * ⇒ 表现为「登录提交后没反应、又回到登录页」。</p>
+ * <p>⇒ 现在默认与 mvp-web 一致（8088）；要指到别的实例用
+ * {@code VITE_API_TARGET=http://localhost:xxxx npm run dev}。</p>
  *
  * <h3>★ 为什么要 dev proxy</h3>
  * <p>后端没有配置任何 CORS 头 ⇒ 浏览器跨源直连会被同源策略拦掉。
@@ -83,7 +93,7 @@ export default defineConfig({
     host: '0.0.0.0',
     proxy: {
       '/api': {
-        target: process.env.VITE_API_TARGET || 'http://localhost:8093',
+        target: process.env.VITE_API_TARGET || 'http://localhost:8088',
         changeOrigin: true,
       },
     },
