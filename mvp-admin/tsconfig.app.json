@@ -2,11 +2,18 @@
   "extends": "@vue/tsconfig/tsconfig.dom.json",
   "compilerOptions": {
     "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.app.tsbuildinfo",
-    "types": ["vite/client"],
+    "types": ["vite/client", "node"],
     "allowArbitraryExtensions": true,
     "paths": {
       "@/*": ["./src/*"]
     },
+
+    /* ★ 站 33 之后：node 类型必须留着。
+     * @types/node 本来就在 devDependencies 里（@types/node ^24.13.2），
+     * 但 "types" 白名单只写了 "vite/client" ⇒ 把它排除了
+     * ⇒ 任何用到 node:fs / node:path / process 的源文件都会报
+     *    「Cannot find name 'node:fs'」（TS2591）。
+     * ⇒ 这不是「新增依赖」，只是把已在的依赖纳入类型检查。 */
 
     /* Linting */
     "noUnusedLocals": true,
