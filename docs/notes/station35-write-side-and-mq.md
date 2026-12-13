@@ -73,6 +73,41 @@ rocketmq:
 `KnowledgeConfig#chunkTaskDispatcher` 退回**同步切块**（启动日志会打
 「未配置 RocketMQ —— 切块改为【同步】执行」）。
 
+### ★★ 一个真踩到的坑：`.env` 里的**键名必须是 Spring 属性名**
+
+【实测，2026-12-13】第一次我把 `.env` 写成环境变量名：
+
+```
+ROCKETMQ_NAME_SERVER=127.0.0.1:9876     ← ❌ 无效
+```
+
+⇒ 用户重启后启动日志**仍然是**「未配置 RocketMQ —— 切块改为【同步】执行」，
+消费组 `mvp-knowledge-chunker` 依旧 **OFFLINE**（#Count 0）⇒ **消费者压根没注册**。
+
+★ **原因**：`.env` 是被 `spring.config.import: optional:file:.env[.properties]`
+**当 properties 文件**读的 ⇒ 里面的**键名就是属性名**；
+而「`ROCKETMQ_NAME_SERVER` → `rocketmq.name-server`」这种**宽松绑定只对环境变量和命令行参数生效**，
+对 properties 文件里的键**不生效**。
+
+★ 同文件里 `MINIMAX_API_KEY` 那几行为什么能用？
+因为 **yml 里用 `${MINIMAX_API_KEY:}` 占位符引用它** ⇒ 占位符解析会去查名为
+`MINIMAX_API_KEY` 的属性 ⇒ .env 里有这个键就能解析出来。**那是「yml 占位符」，不是宽松绑定。**
+
+★ ⚠️ 也不能在 yml 里写 `name-server: ${ROCKETMQ_NAME_SERVER:}` ——
+属性一旦**存在**（哪怕是空串），`@ConditionalOnProperty` 就成立
+⇒ 没起 MQ 时反而把应用拖挂 ⇒ **必须让这个属性【不存在】**。
+
+★ **正确的两种启用方式**：
+
+| 方式 | 写法 | 生效机制 |
+|---|---|---|
+| (a) 真环境变量 | `ROCKETMQ_NAME_SERVER=127.0.0.1:9876`（IDEA 运行配置 / `export`） | Spring 宽松绑定 ✔ |
+| (b) `.env` 文件 | `rocketmq.name-server=127.0.0.1:9876` | properties 文件直接就是属性名 ✔ |
+
+【实测】用 (b) 启动（**不 export 任何 MQ 变量**）⇒ 日志打出
+「[knowledge] RocketMQ 已接入 —— 切块走【异步】消息通道（topic=mvp-knowledge-chunk group=mvp-knowledge-chunker）」
+且消费组 `#Count 1` 在线 ✔
+
 ★ **修法（不必改代码、不破坏「少一个依赖也能跑」）**：
 应用自己 `spring.config.import: optional:file:.env[.properties]` ⇒
 **在仓库根目录的 `.env` 里加一行就够**：

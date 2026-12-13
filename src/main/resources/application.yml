@@ -429,8 +429,20 @@ mvp:
 # ★ 站 28：RocketMQ（异步切块的消息通道）。
 # ⚠️ 【故意不给 name-server 默认值】—— 给了它，RocketMQ 的自动配置就会在启动时
 #    去连名字服务器；没起 RocketMQ 就把应用拖挂（违背「少一个外部依赖也能跑」）。
-# ⇒ 要用异步切块时用环境变量给：ROCKETMQ_NAME_SERVER=127.0.0.1:9876
+# ⇒ 要用异步切块时，二选一：
+#    (a) 真正的【环境变量】ROCKETMQ_NAME_SERVER=127.0.0.1:9876（IDEA 运行配置里加；
+#        或命令行 export）—— 这条走 Spring 的宽松绑定，**有效**；
+#    (b) 仓库根目录的 .env 里写 rocketmq.name-server=127.0.0.1:9876（见下面的说明）。
 #    没给 ⇒ 知识管理面自动退回【同步切块】（功能不缺，只是上传慢一点）。
+#    ★★ 启用方式：【键名必须是 Spring 属性名】rocketmq.name-server，写在仓库根目录的 .env 里
+#       （应用会 import .env：spring.config.import: optional:file:.env[.properties]）。
+#       ⚠️【实测，2026-12-13】写成环境变量名 ROCKETMQ_NAME_SERVER **不行** —— 启动日志仍然是
+#          「未配置 RocketMQ —— 切块改为【同步】执行」⇒ 消费者压根没注册。
+#          原因：.env 是被当作【properties 文件】读的 ⇒ 键名就是属性名；
+#          而「ROCKETMQ_NAME_SERVER → rocketmq.name-server」这种宽松绑定
+#          【只对环境变量和命令行参数生效】，对 properties 文件里的键不生效。
+#       ⚠️ 也不能在 yml 里写 name-server: ${ROCKETMQ_NAME_SERVER:} —— 属性一旦存在（哪怕空串），
+#          @ConditionalOnProperty 就成立 ⇒ 没起 MQ 时反而把应用拖挂 ⇒ 必须让属性【不存在】。
 rocketmq:
   producer:
     group: mvp-knowledge-producer
