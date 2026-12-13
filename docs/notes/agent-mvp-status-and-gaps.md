@@ -162,6 +162,7 @@
 | 知识管理台 | 上传 → 解析 → 切块 → 向量化 → 发布 | 对象存储（MinIO）+ MQ（RocketMQ）异步切块 |
 | 文档解析 | MinerU（自托管） | `MVP_MINERU_SELF_HOSTED=true` |
 | 评估 | `RagGoldenSetTest` + `docs/notes/station31-evals` | 检索口径可复算 |
+| 评估（站 33） | `docs/notes/station33-recall-k-evaluation.md` | **Recall@1/@3/@5 三档** + 召回天花板 + 干净语料对照跑 |
 
 ### 7. 出站与前端
 
