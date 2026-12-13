@@ -81,7 +81,10 @@ public class ParserRegistry {
     private static final Set<String> SUPPORTED_EXTENSIONS = Set.of(
             "pdf", "doc", "docx", "ppt", "pptx",
             "md", "markdown", "txt", "text",
-            "csv", "html", "htm", "json", "xml");
+            "csv", "html", "htm", "json", "xml",
+            // ★ 站 37：图片也走 MinerU（版面/OCR）—— 服务侧本来就支持
+            //   （/v1/models：「PDF/image quality is selected per request via tier」）
+            "png", "jpg", "jpeg", "gif", "webp", "bmp", "tif", "tiff");
 
     /** 精确表：档位 → (全量 MIME ⇒ 解析器)。 */
     private final Map<ParseProfile, Map<String, StructuredDocumentParser>> exact =

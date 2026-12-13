@@ -166,6 +166,7 @@
 | 评估（站 34） | `docs/notes/station34-e2e-and-evidence-gate.md` | **端到端（答复口径）99.0%** + 证据闸门量化（误拦 0 / 挡住 1 条） |
 | 写侧与 MQ（站 35） | `docs/notes/station35-write-side-and-mq.md` | **上传→MQ→切块→向量→检索 端到端 386ms 实测** + 写侧三个缺口 |
 | 解析侧（站 36） | `docs/notes/station36-mineru-tier-and-pdf-upload.md` | **PDF 上传 400 的真因 = 档位**；客户端改为「问服务支持哪些档位」并自动降级 |
+| 解析侧（站 37） | `docs/notes/station37-image-and-parse-quality.md` | **补上图片上传（OCR 实测准确）** + 公式/表格解析质量实测（公式变图片 = 部署侧没装公式模型） |
 
 ### 7. 出站与前端
 

@@ -41,7 +41,14 @@ public class MinerUTasksDocumentParser implements StructuredDocumentParser {
             "application/msword",
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
             "application/vnd.ms-powerpoint",
-            "application/vnd.openxmlformats-officedocument.presentationml.presentation");
+            "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+            "image/png",
+            "image/jpeg",
+            "image/gif",
+            "image/webp",
+            "image/bmp",
+            "image/tiff");
+
 
     /** options 字段：文件名（写进 Provenance.sourceFile，也是提交给 MinerU 的 file_name）。 */
     public static final String OPT_SOURCE_FILE = "sourceFile";
@@ -164,6 +171,28 @@ public class MinerUTasksDocumentParser implements StructuredDocumentParser {
         String lower = mimeType.toLowerCase(Locale.ROOT);
         if (lower.contains("pdf")) {
             return ".pdf";
+        }
+        if (lower.contains("image/")) {
+            // ★ 站 37：图片也要带对扩展名 —— MinerU 靠扩展名识别格式
+            if (lower.contains("image/png")) {
+                return ".png";
+            }
+            if (lower.contains("image/jpeg")) {
+                return ".jpg";
+            }
+            if (lower.contains("image/gif")) {
+                return ".gif";
+            }
+            if (lower.contains("image/webp")) {
+                return ".webp";
+            }
+            if (lower.contains("image/bmp")) {
+                return ".bmp";
+            }
+            if (lower.contains("image/tiff")) {
+                return ".tiff";
+            }
+            return ".png";
         }
         if (lower.contains("wordprocessingml")) {
             return ".docx";

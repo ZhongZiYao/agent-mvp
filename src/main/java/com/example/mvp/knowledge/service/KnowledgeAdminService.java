@@ -131,8 +131,9 @@ public class KnowledgeAdminService {
         if (!parserRegistry.canParse(mimeType)) {
             throw new ClientException(ErrorCode.INVALID_PARAM,
                     "暂不支持的文件类型：" + mimeType
-                            + "（支持 txt / md / csv / html / pdf / doc / docx / ppt / pptx；"
-                            + "其中 pdf / doc / docx / ppt / pptx 走 MinerU 版面解析）");
+                            + "（支持 txt / md / csv / html / pdf / doc / docx / ppt / pptx"
+                            + " / png / jpg / gif / webp / bmp / tiff；"
+                            + "其中 pdf / doc / docx / ppt / pptx 与图片走 MinerU 版面解析）");
         }
 
         String docId = "doc-" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
