@@ -176,4 +176,58 @@ class MiddlewareHookOrderTest {
         assertTrue(firstModel < acting, "工具执行应在第一次模型调用之后：" + calls);
         assertTrue(acting < lastModel, "工具执行应在第二次模型调用之前：" + calls);
     }
+
+    @Test
+    @DisplayName("★ 一轮里模型【同时】要两个工具：onActing 只调一次（整批一次）")
+    void actingIsCalledOncePerToolBatch() {
+        SpyMiddleware spy = new SpyMiddleware();
+        Toolkit toolkit = new Toolkit();
+        toolkit.registerTool(new ProbeTools());
+
+        ReActAgent agent = ReActAgent.builder()
+                .name("hook-probe-batch")
+                .description("工具批探针")
+                .sysPrompt("你是客服")
+                .model(new TwoToolCallModel())
+                .toolkit(toolkit)
+                .middleware(spy)
+                .stateStore(new InMemoryAgentStateStore())
+                .defaultSessionId("s2")
+                .build();
+
+        agent.call("查两个订单",
+                RuntimeContext.builder().userId("u1").sessionId("s2").build()).block();
+
+        List<String> calls = spy.calls;
+        System.out.println("[工具批实测] " + calls);
+
+        assertEquals(1, calls.stream().filter("onActing"::equals).count(),
+                "两个工具在同一批 ⇒ onActing 只应被调一次：" + calls);
+    }
+
+    /** 一次返回两个工具调用的模型。 */
+    private static final class TwoToolCallModel implements Model {
+        @Override
+        public Flux<ChatResponse> stream(List<Msg> messages, List<ToolSchema> tools,
+                                         GenerateOptions options) {
+            Msg tail = messages.get(messages.size() - 1);
+            if (tail.getRole() != MsgRole.TOOL) {
+                return Flux.just(ChatResponse.builder()
+                        .content(List.of(
+                                ToolUseBlock.builder().id("call_1").name("probe_lookup")
+                                        .input(Map.of("orderId", "SO1")).build(),
+                                ToolUseBlock.builder().id("call_2").name("probe_lookup")
+                                        .input(Map.of("orderId", "SO2")).build()))
+                        .build());
+            }
+            return Flux.just(ChatResponse.builder()
+                    .content(List.of(TextBlock.builder().text("两个都查完了。").build()))
+                    .build());
+        }
+
+        @Override
+        public String getModelName() {
+            return "two-tool-calls";
+        }
+    }
 }
