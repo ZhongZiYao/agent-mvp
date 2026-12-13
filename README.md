@@ -7,7 +7,7 @@
 **技术栈**：AgentScope Java 2.0.5 · Spring Boot 4.1.3 · Java 21 · Spring MVC（站 7 从 WebFlux 换掉）
 **前端**：Vue 3.5 + TypeScript 6 + Vite 8 + Pinia 2 + Element Plus（站 9）
 **持久化**：PostgreSQL 17 + pgvector（业务库与向量库同库）· Redis（框架扩展件，自带版本 CAS）· Docker 多阶段构建 · GitHub Actions
-**测试**：后端 474 条 + 前端 60 条全绿，全部用假模型，不联网、不烧 token
+**测试**：后端 480 条 + 前端 85 条（客服端 60 + 管理台 25）全绿，全部用假模型，不联网、不烧 token
 
 > 📌 **现状总览与差距清单**（2026-12-12 重做）：`docs/notes/agent-mvp-status-and-gaps.md`
 > —— 已完成工作（分 9 个模块）+ 与 ragent / customer_work 的逐项差距 + 建议顺序。
@@ -169,7 +169,7 @@ order 数值只决定执行顺序（框架按 `order()` 降序重排 ⇒ 数值�
 
 Vue 3 + TypeScript + Vite + Pinia + Element Plus（**零新增依赖**）：
 登录 / 单栏**流式**对话 / **长期记忆面板**（看与删，站 32 阶段十）＋ 知识管理台。
-**60 条** vitest 用例钉住状态流转、SSE 解析与面板回显。
+**85 条** vitest 用例（客服端 60 + 管理台 25）钉住状态流转、SSE 解析与面板回显。
 
 ---
 
@@ -368,10 +368,11 @@ agent-mvp/
 │   ├── ChatStreamController           站 6：SSE 出口
 │   └── model/                         SwappableModel（模型热替换）
 ├── src/main/resources/application.yml
-├── src/test/java/com/example/mvp/    80 个测试类 / 476 条
+├── src/test/java/com/example/mvp/    82 个测试类 / 480 条
 ├── src/test/http/mvp-api.http
-├── mvp-web/                         前端（流式对话 / 32 条测试）
+├── mvp-web/                         客服端前端（流式对话 / 60 条测试）
 │   └── narrow-check.html            窄屏布局核对工具（仅 dev server 可见，不进生产构建）
+├── mvp-admin/                       管理台前端（知识库管理 / 25 条测试）
 ├── postgres/init/01-schema.sql      PG schema + 种子数据（8 张表，含向量表与 HNSW 索引）
 ├── Dockerfile                       多阶段构建（非 root，.env 不入镜像）
 ├── docker-compose.yml               app + postgres(pgvector) + redis

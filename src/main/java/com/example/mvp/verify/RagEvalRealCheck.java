@@ -43,6 +43,19 @@ import java.util.Map;
  *   <li><b>混合路</b>（向量 + 关键词，RRF 融合）—— ★ 站 22 的主角；</li>
  * </ul>
  *
+ * <h3>★ 站 33：Recall@1 / @3 / @5 三档</h3>
+ * <p>站 21~31 只量了 <b>Recall@1</b>，而生产上模型看到的是 <b>top-k = 3 条</b> ⇒
+ * 「top1 错、但正确答案在第 2/3 条」这种情形从来没被统计过。
+ * ⇒ 本站扩到三档：{@code Recall@k = 期望的 docId 出现在前 k 条里}。
+ * <br>★ <b>每条路都按 {@code RAG_EVAL_TOPK}（默认 5）条去要</b>，
+ * 而各路的 top1 <b>不受影响</b>（召回预算、相对阈值裁剪、RRF 融合分都在 topK 之前算完）
+ * ⇒ <b>Recall@1 与站 31 的数字可直接对比</b>。</p>
+ *
+ * <h3>★ 站 33：原始向量路（未裁剪）</h3>
+ * <p>多一条口径：{@code PgVectorPolicySearch#searchRaw} —— 只过绝对阈值、<b>不做相对阈值裁剪</b>
+ * ⇒ 用来区分「<b>根本召不到</b>」与「<b>召回到了但被 margin 裁掉了</b>」。
+ * 这正是 {@code PgVectorPolicySearch#searchRaw} 的 javadoc 里说的「评测分两个口径」。</p>
+ *
  * <h3>⚠️ 三条纪律</h3>
  * <ol>
  *   <li><b>阈值从 application.yml 读</b>（可 env 覆盖）—— 写死就会与线上配置漂移，
@@ -70,6 +83,9 @@ import java.util.Map;
  * {@code RAG_RRF_K} / {@code RAG_HYBRID_ENABLED} / {@code RAG_VECTOR_WEIGHT} /
  * {@code RAG_KEYWORD_WEIGHT} / {@code RAG_EVAL_PER_CASE}（=true 时逐条打印各路的 top1）/
  * {@code RAG_EVAL_TUNING_ONLY}（=true 时只量调过集，holdout 用例整个不跑 —— 扫描阈值时必须开）。
+ * <p>★ 站 33 新增：{@code RAG_EVAL_TOPK}（向每条路要几条，默认 5 ⇒ 能量 @1/@3/@5）/
+ * {@code RAG_EVAL_POLICY_ONLY}（=true 时语料只留政策 kb-*，排除用户上传文档的块）/
+ * {@code RAG_TABLE}（向量表名覆盖 —— 配合上一条做「干净 v5 语料」的对照跑，不动用户数据）。
  */
 public final class RagEvalRealCheck {
 
@@ -151,6 +167,36 @@ public final class RagEvalRealCheck {
     private static final int PASS_KEYWORD_COUNT = 49;
     private static final int PASS_FALSE_POSITIVE = 0;
 
+    /**
+     * ★ 站 33：<b>Recall@3 / Recall@5 的预注册判据</b>（挂在【完整链路 = 精排路】上）。
+     *
+     * <h3>为什么要有 @3/@5</h3>
+     * <p>站 21~31 只量了 <b>Recall@1</b>（top1 是不是那条政策），
+     * 而生产上模型看到的是 <b>top-k = 3 条</b> ⇒
+     * 「top1 错、但正确答案在第 2/3 条」这种情形<b>从来没有被统计过</b>，
+     * 而它恰恰是「多给两条上下文能不能救回来」的答案。
+     * ⇒ 站 33 把评测从 @1 扩到 <b>@1 / @3 / @5</b> 三档。</p>
+     *
+     * <h3>为什么挂在精排路（而不是向量路）</h3>
+     * <p>因为它才是<b>用户真正看到的那条链路</b>（融合 → 精排 → 闸门 → top-k）。
+     * 向量路只是链路的第一段。</p>
+     *
+     * <h3>★ 登记纪律（与站 25/26/27/31 同一条）</h3>
+     * <p><b>0 = 尚未登记 ⇒ 本次跳过该判据</b>（首次测量时用）。
+     * 登记之后：<b>语料一换就必须重量</b>，否则门禁卡的是「旧语料的数字」。</p>
+     *
+     * <h3>★ 门槛的形状：锚在【纯向量路】的基线上（同站 23 的做法）</h3>
+     * <p>实测（2026-12-13，干净 v5 语料 68 块 / 98 条有答案用例）：
+     * <b>精排路 R@3 = 95/98、R@5 = 95/98；向量路 R@3 = 94/98、R@5 = 94/98</b>。
+     * <br>⇒ 门槛取 <b>94</b>（= 向量路基线），而不是 95（= 实测值）：
+     * <b>精排是 LLM 排序、实测有 ±1 的运行间波动</b>（站 23），
+     * 把门槛钉在实测值上 ⇒ 迟早随机红一次，红了之后大家会去调参数而不是去查波动。
+     * <br>⇒ 这条判据的形状是「<b>整条链路不许比纯向量路更差</b>」——
+     * 它<b>不会抖</b>，而且一旦精排真的坏了（而不是抖了），它会红。</p>
+     */
+    private static final int PASS_RECALL_AT3_COUNT = 94;
+    private static final int PASS_RECALL_AT5_COUNT = 94;
+
     public static void main(String[] args) {
         String pgUrl = env("PG_URL", "jdbc:postgresql://127.0.0.1:5432/customer_service");
         String pgUser = env("PG_USER", "postgres");
@@ -178,8 +224,16 @@ public final class RagEvalRealCheck {
                     + " 候选池=" + rerankProperties.resolvedCandidateLimit()
                     + " 闸门下限=" + rerankProperties.resolvedMinScore());
 
-            List<KnowledgePO> corpus = loadCorpus(pgUrl, pgUser, pgPassword);
-            System.out.println("语料：" + corpus.size() + " 条政策");
+            // ★ 站 33：向每条路要几条（默认 5 ⇒ 能量 Recall@1/@3/@5 三档）
+            int evalTopK = Integer.parseInt(env("RAG_EVAL_TOPK", "5"));
+            // ★ 站 33：只留政策（kb-*），把上传文档的块排除在语料之外 ——
+            //   用于「干净 v5 语料」与「当前库现状」的对照跑，且【不动用户数据】：
+            //   向量侧用 RAG_TABLE 指向一份临时表，关键词侧用本开关过滤读出来的语料。
+            boolean policyOnly = Boolean.parseBoolean(env("RAG_EVAL_POLICY_ONLY", "false"));
+
+            List<KnowledgePO> corpus = loadCorpus(pgUrl, pgUser, pgPassword, policyOnly);
+            System.out.println("语料：" + corpus.size() + " 条政策"
+                    + (policyOnly ? "（★ RAG_EVAL_POLICY_ONLY=true：已只保留政策 kb-*）" : ""));
             // ★ 站 31：语料构成必须打印出来 —— 混进了上传文档（doc-xxx）就是污染，
             //   而污染会让「本该无答案的用例」硬凑出答案
             //   （站 31 实测：误召回 2/10 全部来自用户上传的文档，与政策一条都不相干）。
@@ -246,24 +300,13 @@ public final class RagEvalRealCheck {
                 PolicySearch reranked = new RerankedPolicySearch(hybrid, rerankClient,
                         rerankProperties.resolvedCandidateLimit(), rerankProperties.resolvedMinScore());
 
-                Map<String, Integer> hit = new LinkedHashMap<>();
-                Map<String, Integer> falsePositive = new LinkedHashMap<>();
-                // ★ 站 31：「答案完整率」—— 命中的那一块里到底含不含该政策的原文首段。
-                //   召回到正确的政策 ≠ 召回到包含答案的那一块（切块越碎越容易发生）。
-                Map<String, Integer> complete = new LinkedHashMap<>();
-                // ★ 站 31：命中的块里**不含**原文首段的用例（切块代价的证据）
-                Map<String, List<String>> incomplete = new LinkedHashMap<>();
-                // ★ 站 25：holdout 与调过集【分开记】—— 提示词是对着评测集调的，
-                //   只有 holdout 那一半是没被调过的（诚实口径）
-                Map<String, Integer> hitHoldout = new LinkedHashMap<>();
-                Map<String, Integer> hitTuning = new LinkedHashMap<>();
-                for (String route : List.of("vector", "keyword", "hybrid", "pool", "rerank")) {
-                    hit.put(route, 0);
-                    falsePositive.put(route, 0);
-                    hitHoldout.put(route, 0);
-                    hitTuning.put(route, 0);
-                    complete.put(route, 0);
-                    incomplete.put(route, new ArrayList<>());
+                // ★ 站 33：三档命中统计（@1 / @3 / @5）×（全量 / 调过集 / holdout）
+                //   —— 收在一个 Stats 里：@1/@3/@5 各一套 map 再乘以三套口径，
+                //   散开写必然会出现「@3 忘了记 holdout」这种半边实现。
+                List<String> routes = List.of("vector", "rawVector", "keyword", "hybrid", "pool", "rerank");
+                Stats stats = new Stats();
+                for (String route : routes) {
+                    stats.init(route);
                 }
                 // ★ 扫描阈值时必须【只看调过集】：RAG_EVAL_TUNING_ONLY=true ⇒ holdout 用例整个不跑
                 boolean tuningOnly = Boolean.parseBoolean(env("RAG_EVAL_TUNING_ONLY", "false"));
@@ -279,6 +322,8 @@ public final class RagEvalRealCheck {
                 // ★ 混合路相对向量路的【净变化】：修好几条、退化几条（两个都要报，只报一边是自我美化）
                 int hybridFixed = 0;
                 int hybridBroken = 0;
+                // ★ 站 33：@3/@5 两档的净变化（key 形如 "hybrid@3" / "rerank@5"，值 = {修好, 退化}）
+                Map<String, int[]> netChange = new LinkedHashMap<>();
                 // ★ 精排相对混合路的净变化（站 23）
                 int rerankFixed = 0;
                 int rerankBroken = 0;
@@ -290,57 +335,44 @@ public final class RagEvalRealCheck {
                     if (tuningOnly && testCase.holdout()) {
                         continue;
                     }
-                    List<RagChunk> vector = vectorSearch.search(testCase.query(), properties.resolvedTopK());
+                    // ★ 站 33：向每条路要 evalTopK 条（默认 5）⇒ 才能量 Recall@3/@5。
+                    //   ⚠️ 这【不改变各路 top1 的结果】，所以 Recall@1 与站 31 的数字可直接对比：
+                    //     · 向量路：召回预算固定是 recallBudget(10)，相对阈值裁剪也在 topK 之前；
+                    //     · 关键词路：匹配用的召回条数同样是 max(topK, recallBudget)=10；
+                    //     · RRF：融合分与名次都【与 topK 无关】，topK 只决定截断到几条；
+                    //     · 精排：模型判定与 topK 无关（提示词里没有 topK），只有截断受影响。
+                    List<RagChunk> vector = vectorSearch.search(testCase.query(), evalTopK);
+                    // ★ 站 33：原始向量路（只过绝对阈值，不做相对阈值 margin 裁剪）
+                    //   ⇒ 用来区分「根本召不到」与「召回到了但被 margin 裁掉了」。
+                    //   （PgVectorPolicySearch#searchRaw 的 javadoc 就是为评测留的这两个口径）
+                    List<RagChunk> rawVector = vectorSearch.searchRaw(testCase.query(),
+                            properties.resolvedRecallBudget());
                     List<RagChunk> keyword = keywordChannel == null ? List.of()
-                            : keywordChannel.search(testCase.query(), properties.resolvedTopK());
-                    List<RagChunk> hybridHits = hybrid.search(testCase.query(), properties.resolvedTopK());
+                            : keywordChannel.search(testCase.query(), evalTopK);
+                    List<RagChunk> hybridHits = hybrid.search(testCase.query(), evalTopK);
                     // ★ 消融①：只把候选池放大（不精排）—— 用来把「池子变大」和「精排起作用」分开
-                    List<RagChunk> poolHits = poolOnly.search(testCase.query(), properties.resolvedTopK());
+                    List<RagChunk> poolHits = poolOnly.search(testCase.query(), evalTopK);
                     // ★ 消融②：完整链路（融合 → 精排 → 闸门 → topK）
-                    List<RagChunk> rerankHits = reranked.search(testCase.query(), properties.resolvedTopK());
+                    List<RagChunk> rerankHits = reranked.search(testCase.query(), evalTopK);
 
                     if (testCase.expected().isEmpty()) {
                         noAnswerEvaluated++;
-                        record(testCase, "vector", vector, falsePositive);
-                        record(testCase, "keyword", keyword, falsePositive);
-                        record(testCase, "hybrid", hybridHits, falsePositive);
-                        record(testCase, "pool", poolHits, falsePositive);
-                        record(testCase, "rerank", rerankHits, falsePositive);
+                        stats.recordFalsePositive(testCase, "vector", vector);
+                        stats.recordFalsePositive(testCase, "rawVector", rawVector);
+                        stats.recordFalsePositive(testCase, "keyword", keyword);
+                        stats.recordFalsePositive(testCase, "hybrid", hybridHits);
+                        stats.recordFalsePositive(testCase, "pool", poolHits);
+                        stats.recordFalsePositive(testCase, "rerank", rerankHits);
                         continue;
                     }
                     answerable++;
                     String expected = testCase.expected().get(0);
-                    Map<String, Integer> bucket = testCase.holdout() ? hitHoldout : hitTuning;
-                    if (topOf(vector).equals(expected)) {
-                        hit.merge("vector", 1, Integer::sum);
-                        bucket.merge("vector", 1, Integer::sum);
-                        countComplete("vector", vector, expected, answerTexts, complete, incomplete,
-                                testCase, "vector");
-                    }
-                    if (topOf(keyword).equals(expected)) {
-                        hit.merge("keyword", 1, Integer::sum);
-                        bucket.merge("keyword", 1, Integer::sum);
-                        countComplete("keyword", keyword, expected, answerTexts, complete, incomplete,
-                                testCase, "keyword");
-                    }
-                    if (topOf(hybridHits).equals(expected)) {
-                        hit.merge("hybrid", 1, Integer::sum);
-                        bucket.merge("hybrid", 1, Integer::sum);
-                        countComplete("hybrid", hybridHits, expected, answerTexts, complete, incomplete,
-                                testCase, "hybrid");
-                    }
-                    if (topOf(poolHits).equals(expected)) {
-                        hit.merge("pool", 1, Integer::sum);
-                        bucket.merge("pool", 1, Integer::sum);
-                        countComplete("pool", poolHits, expected, answerTexts, complete, incomplete,
-                                testCase, "pool");
-                    }
-                    if (topOf(rerankHits).equals(expected)) {
-                        hit.merge("rerank", 1, Integer::sum);
-                        bucket.merge("rerank", 1, Integer::sum);
-                        countComplete("rerank", rerankHits, expected, answerTexts, complete, incomplete,
-                                testCase, "rerank");
-                    }
+                    stats.record("vector", vector, expected, testCase, answerTexts);
+                    stats.record("rawVector", rawVector, expected, testCase, answerTexts);
+                    stats.record("keyword", keyword, expected, testCase, answerTexts);
+                    stats.record("hybrid", hybridHits, expected, testCase, answerTexts);
+                    stats.record("pool", poolHits, expected, testCase, answerTexts);
+                    stats.record("rerank", rerankHits, expected, testCase, answerTexts);
                     if (testCase.holdout()) {
                         answerableHoldout++;
                     }
@@ -359,6 +391,12 @@ public final class RagEvalRealCheck {
                     } else if (hybridRight && !rerankRight) {
                         rerankBroken++;
                     }
+                    // ★ 站 33：@3/@5 两档也要记净变化（修好 / 退化各报）
+                    //   —— @1 的净变化只有 ±1 条时，@3/@5 才能看出「多给几条到底救回了多少」。
+                    countNet(netChange, "hybrid@3", hitAt(vector, expected, 3), hitAt(hybridHits, expected, 3));
+                    countNet(netChange, "hybrid@5", hitAt(vector, expected, 5), hitAt(hybridHits, expected, 5));
+                    countNet(netChange, "rerank@3", hitAt(hybridHits, expected, 3), hitAt(rerankHits, expected, 3));
+                    countNet(netChange, "rerank@5", hitAt(hybridHits, expected, 5), hitAt(rerankHits, expected, 5));
                     if (perCaseDump) {
                         perCase.add(String.format("  %-5s 「%s」 期望=%s 向量=%s 关键词=%s 混合=%s 池=%s 精排=%s%s",
                                 testCase.id(), testCase.query(), expected, topOf(vector), topOf(keyword),
@@ -384,35 +422,47 @@ public final class RagEvalRealCheck {
                 // ★ 站 25：分母不许写死 —— 语料扩到 51 条后「不该召回」的用例数变了，
                 //   写死的 "/4" 会让报告里的误召回比例【撒谎】（它一直在报 1/4，实际是 1/7）
                 int noAnswerCases = noAnswerEvaluated;
-                System.out.printf("%n%-24s %-12s %-12s%n", "路", "top1 命中", "不该召回误召");
-                System.out.printf("%-24s %-12s %-12s%n", "向量路（裁剪后）",
-                        hit.get("vector") + "/" + answerable,
-                        falsePositive.get("vector") + "/" + noAnswerCases);
-                System.out.printf("%-24s %-12s %-12s%n", "关键词路（IDF 2-gram）",
-                        keywordChannel == null ? "（本组合已关闭）"
-                                : hit.get("keyword") + "/" + answerable,
-                        keywordChannel == null ? "-" : falsePositive.get("keyword") + "/" + noAnswerCases);
-                System.out.printf("%-24s %-12s %-12s%n", "混合路（RRF 融合）",
-                        hit.get("hybrid") + "/" + answerable,
-                        falsePositive.get("hybrid") + "/" + noAnswerCases);
-                System.out.printf("%-24s %-12s %-12s%n", "池路（只放大候选池）",
-                        hit.get("pool") + "/" + answerable,
-                        falsePositive.get("pool") + "/" + noAnswerCases);
-                System.out.printf("%-24s %-12s %-12s%n", "★ 精排路（+LLM 精排）",
-                        hit.get("rerank") + "/" + answerable,
-                        falsePositive.get("rerank") + "/" + noAnswerCases);
+                // ★ 站 33：三档 Recall（@1 = 站 21 起的旧口径，@3/@5 = 站 33 新增）
+                System.out.printf("%n★ Recall@k（向每条路要 %d 条；@1 是旧口径，@3/@5 是站 33 新增）%n", evalTopK);
+                System.out.printf("%-26s %-11s %-11s %-11s %-12s%n",
+                        "路", "Recall@1", "Recall@3", "Recall@5", "不该召回误召");
+                printRoute(stats, "vector", "向量路（裁剪后）", answerable, noAnswerCases, true);
+                printRoute(stats, "rawVector", "原始向量路（未裁剪）", answerable, noAnswerCases, true);
+                printRoute(stats, "keyword", "关键词路（IDF 2-gram）", answerable, noAnswerCases,
+                        keywordChannel != null);
+                printRoute(stats, "hybrid", "混合路（RRF 融合）", answerable, noAnswerCases, true);
+                printRoute(stats, "pool", "池路（只放大候选池）", answerable, noAnswerCases, true);
+                printRoute(stats, "rerank", "★ 精排路（+LLM 精排）", answerable, noAnswerCases, true);
+                System.out.printf("★ 召回天花板（原始向量路 top-%d 里有没有答案）：%d/%d%n",
+                        properties.resolvedRecallBudget(), stats.at10.get("rawVector"), answerable);
                 System.out.printf("★ 混合路相对向量路：修好 %d 条，退化 %d 条（净 %+d）%n",
                         hybridFixed, hybridBroken, hybridFixed - hybridBroken);
                 System.out.printf("★ 精排路相对混合路：修好 %d 条，退化 %d 条（净 %+d）%n",
                         rerankFixed, rerankBroken, rerankFixed - rerankBroken);
+                // ★ 站 33：@3/@5 两档的净变化（修好 / 退化都报）
+                for (String key : List.of("hybrid@3", "hybrid@5", "rerank@3", "rerank@5")) {
+                    int[] net = netChange.get(key);
+                    if (net == null) {
+                        continue;
+                    }
+                    System.out.printf("★ %s 净变化：修好 %d 条，退化 %d 条（净 %+d）%n",
+                            key, net[0], net[1], net[0] - net[1]);
+                }
                 if (!tuningOnly && answerableHoldout > 0) {
                     // ★ 诚实口径：提示词是对着评测集调的 ⇒ 只有 holdout 那一半没被调过
+                    int tuningTotal = answerable - answerableHoldout;
                     System.out.printf("★ 拆分（调过集 %d 条 ｜ 没调过的 holdout %d 条）：%n",
-                            answerable - answerableHoldout, answerableHoldout);
-                    for (String route : List.of("vector", "keyword", "hybrid", "pool", "rerank")) {
-                        System.out.printf("  %-20s 调过集 %2d/%2d　holdout %2d/%2d%n", route,
-                                hitTuning.get(route), answerable - answerableHoldout,
-                                hitHoldout.get(route), answerableHoldout);
+                            tuningTotal, answerableHoldout);
+                    for (String route : routes) {
+                        System.out.printf("  %-12s 调过集 R@1 %2d/%2d　R@3 %2d/%2d　R@5 %2d/%2d"
+                                        + "　｜ holdout R@1 %2d/%2d　R@3 %2d/%2d　R@5 %2d/%2d%n",
+                                route,
+                                stats.at1Tuning.get(route), tuningTotal,
+                                stats.at3Tuning.get(route), tuningTotal,
+                                stats.at5Tuning.get(route), tuningTotal,
+                                stats.at1Holdout.get(route), answerableHoldout,
+                                stats.at3Holdout.get(route), answerableHoldout,
+                                stats.at5Holdout.get(route), answerableHoldout);
                     }
                 } else if (tuningOnly) {
                     System.out.println("★ 本次是【扫描模式】：只量调过集，holdout 用例根本没跑"
@@ -428,15 +478,15 @@ public final class RagEvalRealCheck {
                 // ★ 站 31：答案完整率（命中 top1 的那一块里，含不含该政策的原文首段）
                 if (!answerTexts.isEmpty()) {
                     System.out.println("★ 答案完整率（命中 top1 的那块里，含不含该政策的原文首段）：");
-                    for (String route : List.of("vector", "keyword", "hybrid", "pool", "rerank")) {
-                        int hits = hit.get(route);
-                        int full = complete.get(route);
+                    for (String route : routes) {
+                        int hits = stats.at1.get(route);
+                        int full = stats.complete.get(route);
                         System.out.printf("  %-20s 完整 %2d/%2d（命中里的完整率 %s）%n", route, full, hits,
                                 hits == 0 ? "-" : String.format("%.1f%%", 100.0 * full / hits));
                     }
                     // ★ 不完整的用例逐条列出来 —— 这是「切块代价」的具体落点
-                    for (String route : List.of("vector", "keyword", "hybrid", "pool", "rerank")) {
-                        List<String> lines = incomplete.get(route);
+                    for (String route : routes) {
+                        List<String> lines = stats.incomplete.get(route);
                         if (lines.isEmpty()) {
                             continue;
                         }
@@ -453,28 +503,52 @@ public final class RagEvalRealCheck {
                     nearMiss.forEach(m -> System.out.println("  - " + m));
                 }
 
-                failures += check("混合路 Recall@1 低于基线（不许退化）", hit.get("hybrid"), PASS_RECALL_AT1_COUNT);
+                failures += check("混合路 Recall@1 低于基线（不许退化）",
+                        stats.at1.get("hybrid"), PASS_RECALL_AT1_COUNT);
                 // ⚠️ 关键词路【被显式关掉】时不适用这条判据 ——
                 //   那条判据守的是「关键词路不许退步」，而关掉它之后就没有这条路可退。
                 if (keywordChannel != null) {
                     failures += check("关键词路命中低于预注册判据（不许退步）",
-                            hit.get("keyword"), PASS_KEYWORD_COUNT);
+                            stats.at1.get("keyword"), PASS_KEYWORD_COUNT);
                 }
-                failures += checkAtMost("向量路误召回不为 0", falsePositive.get("vector"), PASS_FALSE_POSITIVE);
-                failures += checkAtMost("关键词路误召回不为 0", falsePositive.get("keyword"), PASS_FALSE_POSITIVE);
-                failures += checkAtMost("混合路误召回不为 0", falsePositive.get("hybrid"), PASS_FALSE_POSITIVE);
-                failures += checkAtMost("池路误召回不为 0", falsePositive.get("pool"), PASS_FALSE_POSITIVE);
-                failures += checkAtMost("精排路误召回不为 0", falsePositive.get("rerank"), PASS_FALSE_POSITIVE);
+                failures += checkAtMost("向量路误召回不为 0", stats.falsePositive.get("vector"), PASS_FALSE_POSITIVE);
+                failures += checkAtMost("关键词路误召回不为 0", stats.falsePositive.get("keyword"), PASS_FALSE_POSITIVE);
+                failures += checkAtMost("混合路误召回不为 0", stats.falsePositive.get("hybrid"), PASS_FALSE_POSITIVE);
+                failures += checkAtMost("池路误召回不为 0", stats.falsePositive.get("pool"), PASS_FALSE_POSITIVE);
+                failures += checkAtMost("精排路误召回不为 0", stats.falsePositive.get("rerank"), PASS_FALSE_POSITIVE);
                 // ★ 站 23 的预注册判据：精排路 Recall@1 ≥ 34/36（站 22 定下的下一站目标）
                 //   ⚠️ 只在【精排真的开着】时才适用 —— 关掉时这一路等于池路，
                 //   拿「站 23 的目标」去卡「关掉精排的组合」是自欺。
-                if (rerankProperties.resolvedEnabled()
-                        && !"noop".equalsIgnoreCase(rerankProperties.resolvedProvider())) {
+                boolean rerankOn = rerankProperties.resolvedEnabled()
+                        && !"noop".equalsIgnoreCase(rerankProperties.resolvedProvider());
+                if (rerankOn) {
                     failures += check("精排路 Recall@1 低于站 23 预注册目标",
-                            hit.get("rerank"), PASS_RERANK_RECALL_AT1_COUNT);
+                            stats.at1.get("rerank"), PASS_RERANK_RECALL_AT1_COUNT);
+                    // ★ 站 33：@3/@5 的预注册判据（常量 = 0 ⇒ 尚未登记，本次跳过）
+                    if (PASS_RECALL_AT3_COUNT > 0) {
+                        failures += check("精排路 Recall@3 低于站 33 预注册判据",
+                                stats.at3.get("rerank"), PASS_RECALL_AT3_COUNT);
+                    }
+                    if (PASS_RECALL_AT5_COUNT > 0) {
+                        failures += check("精排路 Recall@5 低于站 33 预注册判据",
+                                stats.at5.get("rerank"), PASS_RECALL_AT5_COUNT);
+                    }
                 } else {
                     System.out.println("★⚠️ 精排【已关闭】（rerank.enabled=false 或 provider=noop）"
                             + " ⇒ 精排路判据已跳过；本次量到的是「只放大候选池」的数字。");
+                }
+                // ★ 站 33：单调性断言（实现正确性门禁 ⇒ 不依赖实测值 ⇒ 不会抖）
+                //   Recall@1 ≤ Recall@3 ≤ Recall@5 是【数学上必然】的：多给几条只会多命中，
+                //   不会少命中 ⇒ 一旦不成立，是统计代码写错了，不是模型的问题。
+                for (String route : routes) {
+                    int at1 = stats.at1.get(route);
+                    int at3 = stats.at3.get(route);
+                    int at5 = stats.at5.get(route);
+                    if (!(at1 <= at3 && at3 <= at5)) {
+                        System.out.println("✗ 单调性被破坏：" + route + " R@1=" + at1
+                                + " R@3=" + at3 + " R@5=" + at5 + "（应当 R@1 ≤ R@3 ≤ R@5）");
+                        failures++;
+                    }
                 }
             }
         } catch (Exception e) {
@@ -486,14 +560,61 @@ public final class RagEvalRealCheck {
         System.exit(failures == 0 ? 0 : 1);
     }
 
-    /** 无答案用例：三路都不该召回。 */
-    private static void record(Case testCase, String route, List<RagChunk> chunks,
-                               Map<String, Integer> falsePositive) {
-        if (!chunks.isEmpty()) {
-            falsePositive.merge(route, 1, Integer::sum);
-            System.out.println("  ✗ [" + route + "] " + testCase.id() + " 「" + testCase.query()
-                    + "」→ 误召回 " + chunks.get(0).docId());
+    /**
+     * ★ 站 33：<b>Recall@k 的判定</b> —— 期望的 docId 有没有出现在<b>前 k 条</b>里。
+     *
+     * <h3>为什么按 docId 而不是按块</h3>
+     * <p>黄金集的 {@code expected} 指向<b>政策文档</b>（如 {@code kb-refund-arrival}），
+     * 而一份政策可能被切成多块 ⇒ 「top3 里有一条是这份政策的第 2 块」也算命中。
+     * 这与旧的 Recall@1 口径一致（top1 的 docId == expected）。</p>
+     *
+     * <h3>★ 与 Recall@1 的关系</h3>
+     * <p>单调：{@code R@1 ≤ R@3 ≤ R@5} —— 多给几条只会多命中，不会少命中。
+     * 这个不变式被当成<b>实现正确性门禁</b>（见 main 里的单调性断言）。</p>
+     */
+    static boolean hitAt(List<RagChunk> chunks, String expected, int k) {
+        if (expected == null || expected.isBlank() || chunks == null) {
+            return false;
         }
+        int limit = Math.min(k, chunks.size());
+        for (int i = 0; i < limit; i++) {
+            if (expected.equals(chunks.get(i).docId())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * ★ 站 33：记一次净变化（修好 / 退化都要记，只报一边是自我美化）。
+     *
+     * @param net   key → {修好数, 退化数}
+     * @param key   形如 {@code "hybrid@3"}
+     * @param before 变化前是否命中
+     * @param after  变化后是否命中
+     */
+    private static void countNet(Map<String, int[]> net, String key, boolean before, boolean after) {
+        int[] counter = net.computeIfAbsent(key, k -> new int[2]);
+        if (!before && after) {
+            counter[0]++;
+        } else if (before && !after) {
+            counter[1]++;
+        }
+    }
+
+    /** ★ 站 33：打印一条路的三档 Recall + 误召回。 */
+    private static void printRoute(Stats stats, String route, String label,
+                                   int answerable, int noAnswerCases, boolean enabled) {
+        if (!enabled) {
+            System.out.printf("%-26s %-11s %-11s %-11s %-12s%n", label,
+                    "（已关闭）", "-", "-", "-");
+            return;
+        }
+        System.out.printf("%-26s %-11s %-11s %-11s %-12s%n", label,
+                stats.at1.get(route) + "/" + answerable,
+                stats.at3.get(route) + "/" + answerable,
+                stats.at5.get(route) + "/" + answerable,
+                stats.falsePositive.get(route) + "/" + noAnswerCases);
     }
 
     /** 判据检查：实际值不得低于门槛。 */
@@ -634,6 +755,103 @@ public final class RagEvalRealCheck {
     }
 
     // ---------------------------------------------------------------- 读取
+
+    /**
+     * ★ 站 33：<b>一条检索路的命中统计</b>（三档 Recall × 三种口径）。
+     *
+     * <h3>为什么收成一个类</h3>
+     * <p>@1/@3/@5 各一套 map，再乘以「全量 / 调过集 / holdout」三种口径 ⇒ 9 个 map。
+     * 散开写必然出现「@3 忘了记 holdout」这种<b>半边实现</b> ——
+     * 而它不会报错，只会让报告少一半数字。
+     * ⇒ 收成一个类，{@link #init(String)} 一次性建齐，{@link #record} 一次性记齐。</p>
+     */
+    private static final class Stats {
+        /** Recall@1（站 21 起的旧口径）。 */
+        final Map<String, Integer> at1 = new LinkedHashMap<>();
+        final Map<String, Integer> at3 = new LinkedHashMap<>();
+        final Map<String, Integer> at5 = new LinkedHashMap<>();
+        /** 调过集与 holdout 各自的拆分（站 25 起的诚实口径）。 */
+        final Map<String, Integer> at1Tuning = new LinkedHashMap<>();
+        final Map<String, Integer> at3Tuning = new LinkedHashMap<>();
+        final Map<String, Integer> at5Tuning = new LinkedHashMap<>();
+        final Map<String, Integer> at1Holdout = new LinkedHashMap<>();
+        final Map<String, Integer> at3Holdout = new LinkedHashMap<>();
+        final Map<String, Integer> at5Holdout = new LinkedHashMap<>();
+        /** 误召回（无答案用例却召回了东西）—— 门禁要求恒为 0。 */
+        final Map<String, Integer> falsePositive = new LinkedHashMap<>();
+        /**
+         * ★ 站 33：<b>召回天花板</b> —— 答案在不在【召回预算(10)条】里。
+         *
+         * <p>只有原始向量路会用到（它按 {@code recallBudget=10} 取，与 topK 无关）：
+         * R@5 = 95/98 而 R@10 = 98/98 ⇒ 说明「缺的不是条数，是召回本身」；
+         * 反之若 R@10 也只有 95 ⇒ 召回预算调大也没用，得回去改切块/嵌入。</p>
+         */
+        final Map<String, Integer> at10 = new LinkedHashMap<>();
+        /** 答案完整率（站 31：命中那块里含不含原文首段）。 */
+        final Map<String, Integer> complete = new LinkedHashMap<>();
+        final Map<String, List<String>> incomplete = new LinkedHashMap<>();
+
+        void init(String route) {
+            at1.put(route, 0);
+            at3.put(route, 0);
+            at5.put(route, 0);
+            at1Tuning.put(route, 0);
+            at3Tuning.put(route, 0);
+            at5Tuning.put(route, 0);
+            at1Holdout.put(route, 0);
+            at3Holdout.put(route, 0);
+            at5Holdout.put(route, 0);
+            falsePositive.put(route, 0);
+            at10.put(route, 0);
+            complete.put(route, 0);
+            incomplete.put(route, new ArrayList<>());
+        }
+
+        /** 记一次命中（@1/@3/@5 三档都记；完整率只在 @1 上量，因为它看的是 top1 那块）。 */
+        void record(String route, List<RagChunk> chunks, String expected, Case testCase,
+                    Map<String, String> answerTexts) {
+            if (hitAt(chunks, expected, 1)) {
+                at1.merge(route, 1, Integer::sum);
+                if (testCase.holdout()) {
+                    at1Holdout.merge(route, 1, Integer::sum);
+                } else {
+                    at1Tuning.merge(route, 1, Integer::sum);
+                }
+                countComplete(route, chunks, expected, answerTexts, complete, incomplete, testCase, route);
+            }
+            if (hitAt(chunks, expected, 3)) {
+                at3.merge(route, 1, Integer::sum);
+                if (testCase.holdout()) {
+                    at3Holdout.merge(route, 1, Integer::sum);
+                } else {
+                    at3Tuning.merge(route, 1, Integer::sum);
+                }
+            }
+            if (hitAt(chunks, expected, 5)) {
+                at5.merge(route, 1, Integer::sum);
+                if (testCase.holdout()) {
+                    at5Holdout.merge(route, 1, Integer::sum);
+                } else {
+                    at5Tuning.merge(route, 1, Integer::sum);
+                }
+            }
+            // ★ 站 33：天花板（答案在不在【召回预算 10 条】里）。
+            //   只有原始向量路的列表能超过 5 条（它按 recallBudget 取，与 topK 无关），
+            //   其余各路的 @10 恒等于 @5 —— 所以只打印原始向量路那一行。
+            if (hitAt(chunks, expected, 10)) {
+                at10.merge(route, 1, Integer::sum);
+            }
+        }
+
+        /** 无答案用例：召回了东西就是误召回。 */
+        void recordFalsePositive(Case testCase, String route, List<RagChunk> chunks) {
+            if (chunks != null && !chunks.isEmpty()) {
+                falsePositive.merge(route, 1, Integer::sum);
+                System.out.println("  ✗ [" + route + "] " + testCase.id() + " 「" + testCase.query()
+                        + "」→ 误召回 " + chunks.get(0).docId());
+            }
+        }
+    }
 
     /** 黄金集里的一条用例。 */
     private record Case(String id, String query, List<String> expected, String note, boolean holdout) {
@@ -777,12 +995,15 @@ public final class RagEvalRealCheck {
         String keywordMinScore = System.getenv("RAG_KEYWORD_MIN_SCORE");
         String keywordMinGrams = System.getenv("RAG_KEYWORD_MIN_GRAMS");
         String recallBudget = System.getenv("RAG_RECALL_BUDGET");
+        // ★ 站 33：向量表名可覆盖 —— 用来在【只含政策块】的临时表上跑「干净 v5 语料」，
+        //   而不删用户库里的任何一行（上传文档的块照旧留在 cs_knowledge_vector 里）。
+        String table = System.getenv("RAG_TABLE");
         return new RagProperties(
                 properties.enabled(),
                 properties.baseUrl(),
                 properties.model(),
                 properties.dimensions(),
-                properties.table(),
+                table == null ? properties.table() : table,
                 topK == null ? properties.topK() : Integer.parseInt(topK),
                 // ★ 站 27：召回预算也可 env 覆盖（扫描用）
                 recallBudget == null ? properties.recallBudget() : Integer.parseInt(recallBudget),
@@ -848,8 +1069,15 @@ public final class RagEvalRealCheck {
         return String.valueOf(root.getOrDefault("version", "?"));
     }
 
-    /** 语料（供关键词路用；与生产的 {@code cs_knowledge} 同结构）。 */
-    private static List<KnowledgePO> loadCorpus(String url, String user, String password) {
+    /**
+     * 语料（供关键词路用；与生产的 {@code cs_knowledge} 同结构）。
+     *
+     * @param policyOnly 只留政策（{@code doc_id like 'kb-%'}）⇒ 把用户上传文档的块排除掉。
+     *                   ★ 站 33：向量侧用 {@code RAG_TABLE} 指向一份只含政策块的临时表，
+     *                   关键词侧用本开关 ⇒ 两边口径一致，且【不动用户数据】。
+     */
+    private static List<KnowledgePO> loadCorpus(String url, String user, String password,
+                                                 boolean policyOnly) {
         List<KnowledgePO> corpus = new ArrayList<>();
         // ★ 站 31：必须【按 id 升序】读 —— 与生产的 KnowledgeService#listAll 同一口径。
         //   【实测，2026-12-09】不排序时，同一份语料两次跑出 49 与 50（差 1 条）：
@@ -857,10 +1085,11 @@ public final class RagEvalRealCheck {
         //   而重灌语料会重排行 ⇒ 评测数字会自己抖 ⇒ 门禁会被随机顶红。
         //   生产的 listAll 本来就 orderByAsc(id)（它自己的 javadoc 也这么写），
         //   只有评测这条路径漏了 ⇒ 这里补上，两边口径一致。
+        String sql = "select doc_id, title, content from cs_knowledge"
+                + (policyOnly ? " where doc_id like 'kb-%'" : "") + " order by id";
         try (Connection conn = DriverManager.getConnection(url, user, password);
              Statement st = conn.createStatement();
-             ResultSet rs = st.executeQuery(
-                     "select doc_id, title, content from cs_knowledge order by id")) {
+             ResultSet rs = st.executeQuery(sql)) {
             while (rs.next()) {
                 KnowledgePO po = new KnowledgePO();
                 po.setDocId(rs.getString(1));
