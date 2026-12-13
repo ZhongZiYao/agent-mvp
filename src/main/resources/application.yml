@@ -406,7 +406,9 @@ mvp:
     same-bucket-fallback: ${MVP_MINERU_SAME_BUCKET_FALLBACK:true}
     # ★ 站 30：改走【自建 MinerU】（官方 4.1.0 的 /v1/tasks 接口，形状与 SaaS 完全不同）。
     #   两条实现认领同一批 MIME ⇒ 只能启用其中一套（否则解析器注册表启动即失败）。
-    self-hosted: ${MVP_MINERU_SELF_HOSTED:false}
+    # ★ 站 37：默认走【本机自建 MinerU】⇒ 文件不出本机（原来默认 SaaS，等于默认把文件发到公网）。
+    #   SaaS 那套代码还留着（mvp.mineru.self-hosted=false 时启用），但不再是默认。
+    self-hosted: ${MVP_MINERU_SELF_HOSTED:true}
     self-hosted-api-url: ${MVP_MINERU_SELF_HOSTED_API_URL:http://127.0.0.1:8000}
     self-hosted-api-key: ${MVP_MINERU_SELF_HOSTED_API_KEY:}
     # 解析档位：flash / basic / standard / advanced；页范围与输出格式

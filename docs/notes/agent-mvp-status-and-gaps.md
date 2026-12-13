@@ -167,6 +167,7 @@
 | 写侧与 MQ（站 35） | `docs/notes/station35-write-side-and-mq.md` | **上传→MQ→切块→向量→检索 端到端 386ms 实测** + 写侧三个缺口 |
 | 解析侧（站 36） | `docs/notes/station36-mineru-tier-and-pdf-upload.md` | **PDF 上传 400 的真因 = 档位**；客户端改为「问服务支持哪些档位」并自动降级 |
 | 解析侧（站 37） | `docs/notes/station37-image-and-parse-quality.md` | **补上图片上传（OCR 实测准确）** + 公式/表格解析质量实测（公式变图片 = 部署侧没装公式模型） |
+| 解析侧（站 38） | `docs/notes/station38-formula-image-and-gpu.md` | **推翻站 37 的公式结论**（素材是位图）；公式能进向量；图片前端已开放；默认走自建；GPU 方案备而不用 |
 
 ### 7. 出站与前端
 
