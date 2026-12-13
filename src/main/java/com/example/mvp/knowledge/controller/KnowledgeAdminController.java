@@ -3,6 +3,7 @@ package com.example.mvp.knowledge.controller;
 import com.example.mvp.common.Result;
 import com.example.mvp.knowledge.mq.ChunkTaskDispatcher;
 import com.example.mvp.knowledge.service.KnowledgeAdminService;
+import com.example.mvp.knowledge.vo.KnowledgeDeleteOutcome;
 import com.example.mvp.knowledge.vo.KnowledgeDocumentVO;
 import com.example.mvp.security.RequireAdmin;
 import jakarta.servlet.http.HttpServletRequest;
@@ -84,11 +85,16 @@ public class KnowledgeAdminController {
         return Result.success(adminService.reindex(docId, dispatchMode, currentUser(request)));
     }
 
-    /** 删文档（连带块行、向量分块与原始文件）。 */
+    /**
+     * 删文档（连带块行、向量分块与原始文件）。
+     *
+     * <p>★ 站 35：返回 {@link com.example.mvp.knowledge.vo.KnowledgeDeleteOutcome} ——
+     * 「DB 删了」与「原文件删了」是<b>两笔账</b>：对象存储不可用时文件会残留，
+     * 那个事实必须<b>带回前端</b>，否则管理台显示「已移除」而管理员其实没清干净。</p>
+     */
     @DeleteMapping("/documents/{docId}")
-    public Result<Void> delete(@PathVariable String docId, HttpServletRequest request) {
-        adminService.delete(docId, currentUser(request));
-        return Result.success(null);
+    public Result<KnowledgeDeleteOutcome> delete(@PathVariable String docId, HttpServletRequest request) {
+        return Result.success(adminService.delete(docId, currentUser(request)));
     }
 
     /**

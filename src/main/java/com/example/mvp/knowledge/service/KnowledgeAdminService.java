@@ -12,6 +12,7 @@ import com.example.mvp.knowledge.parser.MimeDetector;
 import com.example.mvp.knowledge.parser.registry.ParserRegistry;
 import com.example.mvp.knowledge.storage.FileStorage;
 import com.example.mvp.knowledge.storage.MinioFileStorage;
+import com.example.mvp.knowledge.vo.KnowledgeDeleteOutcome;
 import com.example.mvp.knowledge.vo.KnowledgeDocumentVO;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import org.slf4j.Logger;
@@ -19,6 +20,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.ByteArrayInputStream;
@@ -242,21 +245,67 @@ public class KnowledgeAdminService {
     }
 
     /**
-     * 删一个文档：连带删它的规则行与向量分块，以及原始文件。
+     * 删一个文档：连带删它的块行、向量分块，以及原始文件。
      *
      * <p>★ 顺序：<b>先删索引与块，再删文件</b>——
      * 反过来的话，文件删了但索引还在 ⇒ 召回到的是「已经删掉的文档」。</p>
+     *
+     * <h3>★ 站 35：原文件删除挪到【事务提交之后】</h3>
+     * <p>文件删除是<b>不可回滚的副作用</b>：放在事务里 ⇒ 文件删了但事务回滚
+     * ⇒ 文档行还在、原文件没了 ⇒ 之后「重新切块」必然失败（读不到源文件）⇒ <b>死文档</b>。
+     * <br>⇒ 改成：<b>事务内只删 DB</b>；文件删除注册成 {@code afterCommit} 回调。
+     * <br>★ 这个顺序的代价也要认：<b>事务已提交、文件没删成功 ⇒ 对象残留在桶里</b>
+     * ⇒ 所以失败必须<b>如实告诉管理员</b>（{@link KnowledgeDeleteOutcome}），不能只进日志。</p>
+     *
+     * @return 删除结果（含「原文件有没有真的删掉」）
      */
     @Transactional
-    public void delete(String docId, String operator) {
+    public KnowledgeDeleteOutcome delete(String docId, String operator) {
         KnowledgeDocumentDO document = require(docId);
         // 块行 + 向量分块
         indexService.deleteDocument(docId);
-        // 原始文件
-        storage.delete(document.getFileUrl());
         // 文档行
         documentMapper.deleteById(document.getId());
-        log.info("[knowledge] 已删除文档：docId={} by={}", docId, operator);
+        log.info("[knowledge] 已删除文档（DB）：docId={} by={}", docId, operator);
+
+        // ★ 原文件删除：推迟到【事务提交之后】（★ 没有事务环境时直接删）
+        KnowledgeDeleteOutcome outcome = new KnowledgeDeleteOutcome(docId);
+        String fileUrl = document.getFileUrl();
+        Runnable removeObject = () -> removeObject(docId, fileUrl, outcome);
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    removeObject.run();
+                }
+            });
+        } else {
+            removeObject.run();
+        }
+        return outcome;
+    }
+
+    /**
+     * 真去对象存储删原文件。
+     *
+     * <p>★ <b>失败不抛</b>：抛了也没用（事务已经提交，DB 侧改不回去了）⇒
+     * 改成把失败写进 {@link KnowledgeDeleteOutcome}，由调用方如实告知管理员。
+     * <br>⚠️ 同一个对象引用在提交后被补写，而调用方拿到返回值时提交已经完成
+     * ⇒ 调用方拿到的就是补写后的状态。</p>
+     */
+    private void removeObject(String docId, String fileUrl, KnowledgeDeleteOutcome outcome) {
+        if (fileUrl == null || fileUrl.isBlank()) {
+            return;
+        }
+        try {
+            storage.delete(fileUrl);
+            log.info("[knowledge] 原文件已清理：docId={} url={}", docId, fileUrl);
+        } catch (RuntimeException e) {
+            outcome.markObjectFailed("文档已删除，但原文件清理失败（对象存储不可用）：" + e.getMessage()
+                    + "；需运维手工清理对象：" + fileUrl);
+            log.error("[knowledge] 删除文档时清理原文件失败：docId={} url={} err={}",
+                    docId, fileUrl, e.getMessage());
+        }
     }
 
     /**

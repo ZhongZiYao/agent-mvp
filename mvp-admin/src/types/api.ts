@@ -70,6 +70,21 @@ export interface KnowledgeDocumentVO {
 }
 
 /**
+ * 删除文档的结果 —— 对应后端 {@code DELETE /documents/{docId}}。
+ *
+ * ★ 站 35：「DB 删了」与「原文件删了」是<b>两笔账</b>。
+ * 对象存储不可用时，文档行/块行/向量行已清干净，但原文件还留在桶里
+ * ⇒ {@link objectCleaned} 为 false、{@link warning} 写明要手工清哪个对象。
+ */
+export interface KnowledgeDeleteOutcome {
+  docId: string
+  /** 原文件是否已清理（false = 对象还在桶里，需运维手工清理）。 */
+  objectCleaned: boolean
+  /** 没清理干净时的说明（可含对象 URL）。 */
+  warning: string | null
+}
+
+/**
  * 文档切出的【块】 —— 对应后端 {@code GET /documents/{docId}/chunks}。
  *
  * <p>★ 站 30：这里不再是「规则行」（按空行猜出来的），而是**按文档结构切出来的块**

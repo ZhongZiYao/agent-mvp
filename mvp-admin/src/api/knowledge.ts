@@ -1,6 +1,7 @@
 import { del, get, post, postForm } from './http'
 import type {
   KnowledgeDocumentVO,
+  KnowledgeDeleteOutcome,
   KnowledgePreview,
   KnowledgeChunk,
 } from '@/types/api'
@@ -54,9 +55,14 @@ export function reindexDocument(
   )
 }
 
-/** 删除文档（连带规则行、向量分块与原始文件）。 */
-export function deleteDocument(docId: string): Promise<void> {
-  return del<void>(`/api/knowledge/documents/${encodeURIComponent(docId)}`)
+/**
+ * 删除文档（连带块行、向量分块与原始文件）。
+ *
+ * ★ 站 35：返回值带「原文件有没有真的删掉」——
+ * 对象存储不可用时文件会残留，管理台必须把这件事告诉管理员（而不是只显示「已移除」）。
+ */
+export function deleteDocument(docId: string): Promise<KnowledgeDeleteOutcome> {
+  return del<KnowledgeDeleteOutcome>(`/api/knowledge/documents/${encodeURIComponent(docId)}`)
 }
 
 /** 预览原文。 */
