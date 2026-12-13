@@ -168,4 +168,39 @@ class ParserRegistryTest {
         assertSame(parser, registry.find("text/plain; charset=UTF-8", ParseProfile.FAST).orElseThrow());
         assertSame(parser, registry.require("TEXT/PLAIN", ParseProfile.FAST));
     }
+
+    /**
+     * ★ 站 37：<b>图片 MIME 要被 MinerU 认领</b>。
+     *
+     * <p>★ 为什么要补：自建 MinerU 服务本来就支持图片
+     * （{@code /v1/models}：「PDF/image quality is selected per request via tier」），
+     * 但我们的解析器只认领了 pdf/doc/ppt ⇒ <b>上传图片会被「暂不支持的文件类型」拒掉</b>，
+     * 能力在服务侧有、管线里没接。</p>
+     */
+    @Test
+    @DisplayName("站37-01：★ 图片 MIME 被 MinerU 认领（png/jpg/gif/webp/bmp/tiff）")
+    void imageMimeTypesAreClaimedByMineru() {
+        MinerUProperties properties = new MinerUProperties();
+        MinerUClient client = new MinerUClient(properties);
+        MinerUPollingExecutor polling = new MinerUPollingExecutor(client, properties);
+        try {
+            MinerUDocumentParser mineru = new MinerUDocumentParser(
+                    client, polling, new MinerUResultUnpacker(), properties);
+            ParserRegistry registry = new ParserRegistry(List.of(
+                    new MarkdownDocumentParser(),
+                    new TikaTextDocumentParser(),
+                    mineru));
+
+            for (String mime : List.of("image/png", "image/jpeg", "image/gif",
+                    "image/webp", "image/bmp", "image/tiff")) {
+                assertTrue(registry.canParse(mime), "应当能解析图片：" + mime);
+                assertSame(mineru, registry.require(mime, ParseProfile.FAST),
+                        "图片应当由 MinerU 版面解析处理（不是 Tika 文本路）：" + mime);
+            }
+            // ★ 启动自检也要过：声明支持的图片扩展名必须被精确认领（否则应用起不来）
+            assertDoesNotThrow(registry::selfCheck);
+        } finally {
+            polling.shutdown();
+        }
+    }
 }

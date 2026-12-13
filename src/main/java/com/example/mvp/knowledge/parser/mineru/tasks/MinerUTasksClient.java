@@ -228,8 +228,13 @@ public class MinerUTasksClient {
         if (supported.isEmpty() || supported.contains(configured)) {
             return configured;
         }
-        String fallback = supported.contains("flash") ? "flash"
-                : supported.stream().sorted().findFirst().orElse(configured);
+        // ★ 降级要【质量优先】：自建服务给的两档里
+        //   flash = "Fast local text extraction"（只抽文本，不做版面/公式识别），
+        //   basic = "Basic parsing with local lightweight models"（完整解析）
+        //   ⇒ 降级到 basic，宁可慢一点也要保住表格/公式 ⇒ flash 只在 basic 也不可用时兜底。
+        String fallback = supported.contains("basic") ? "basic"
+                : (supported.contains("flash") ? "flash"
+                : supported.stream().sorted().findFirst().orElse(configured));
         log.warn("[mineru] 自建服务不支持档位 {}（它支持的：{}）⇒ 降级为 {}"
                 + "（可在 mvp.mineru.tier 显式指定）", configured, supported, fallback);
         return fallback;

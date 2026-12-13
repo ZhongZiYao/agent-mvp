@@ -140,13 +140,23 @@ class MinerUTasksTierFallbackTest {
     }
 
     @Test
-    @DisplayName("站34-10：★ 服务不支持配置的档位（standard）⇒ 自动降级成 flash，而不是 400 失败")
+    @DisplayName("站34-10 / 站37-02：★ 服务不支持配置的档位（standard）⇒ 自动降级，而不是 400 失败")
     void unsupportedTierIsDowngraded() {
         ParsedDocument parsed = parse(properties("standard", true));
 
-        assertEquals("flash", receivedTier.get(), "应当降级成服务支持的 flash");
+        // ★ 站 37：降级【质量优先】—— basic（完整解析）优先于 flash（只抽文本）
+        assertEquals("basic", receivedTier.get(), "应当降级成质量更好的 basic");
         assertTrue(!parsed.blocks().isEmpty(), "降级后应当正常切出块");
         assertEquals(1, tiersQueries.get(), "档位列表只该查一次（懒加载 + 缓存）");
+    }
+
+    @Test
+    @DisplayName("站37-03：★ 只有 flash 可用时才降级到 flash")
+    void fallsBackToFlashWhenBasicUnavailable() {
+        supportedTiers = "[{\"id\":\"flash\"}]";     // 服务只给 flash
+        parse(properties("standard", true));
+
+        assertEquals("flash", receivedTier.get(), "basic 不可用 ⇒ 退到 flash");
     }
 
     @Test
