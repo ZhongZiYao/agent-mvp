@@ -167,3 +167,83 @@ self-hosted: ${MVP_MINERU_SELF_HOSTED:true}
 | 5 | 图片上传被**前端两道门**拦住 ⇒ 已开放，OCR 实测准确 | ✅ 已修 |
 | 6 | 默认走**自建 MinerU**（文件不出本机），SaaS 代码保留 | ✅ 已改 |
 | 7 | GPU + vlm **本轮不必要**（文件备好，要吞吐时再启用） | ✅ 决策 |
+
+---
+
+## 十、图片「解析不出文字」时怎么处理（实测三种）
+
+| 素材 | 文档状态 | 块表 | 向量表 | 后果 |
+|---|---|---|---|---|
+| 图片**有文字**（"Refund arrives within 3 business days."） | READY | 1 行（OCR 文字） | **1 行**（同样的文字） | ✅ 正常可检索 |
+| 图片**纯图形、无文字** | READY | 1 行（`images/page_0_chart_0.jpg`） | **0 行** | ⚠️ **进不了检索**，但状态显示 READY（**状态误导**） |
+| 图片**只有 1 个字符** | **FAILED** | 0 | 0 | ✅ 明确报错：「文档里没解析出任何内容（空文件或格式不符）」 |
+
+★ 结论：
+1. **图片的可用性完全取决于 OCR 能不能抽出文字** —— 抽出来了就正常进向量；
+2. 抽不出来时**行为不一致**：纯图形 = 「有块无向量、状态 READY」（能看见但搜不到），
+   极少文字 = 「FAILED + 明确报错」。
+   ⇒ **建议**：把「块里只有图片引用、没有可检索文本」这种文档标成**不可检索**
+   （或干脆不切这种块），否则管理台显示「就绪」而用户搜不到，是**最难查的一类问题**。
+3. ★ 框架内部的确切原因**还没定位**（框架用的是已弃用的 `DocumentMetadata` API，
+   日志里既没有跳过告警也没有 SQL 记录）⇒ 记为**待定位**，不影响主链路。
+
+---
+
+## 十一、异步边界：MQ 到底让哪一段变异步
+
+```
+上传接口（HTTP）                      消费端（MQ）
+─────────────────────────────        ─────────────────────────────
+① 校验（类型/大小）                   ④ 读原文件（MinIO）
+② MIME 探测                          ⑤ 版面解析 / 文本抽取（MinerU 或 Tika）
+③ 存对象 + 文档行落库（PENDING）      ⑥ 结构化切块
+④ 投递 MQ 消息  ────────────────►    ⑦ 逐块嵌入（bge-m3）
+⑤ 【立刻返回】                        ⑧ 向量 upsert + prune
+                                      ⑨ 文档行 → READY / FAILED
+```
+
+★ **异步的只有「解析→切块→嵌入→入库」这一段**；上传接口本身无论同步异步都很快
+（只有「存对象 + 落一行 + 发消息」）。
+
+★ **没配 MQ 时会怎样**：`ChunkTaskDispatcher` 返回 false ⇒
+`KnowledgeAdminService#upload` **当场同步切块**（`runIndex(docId, operator)`）⇒
+**上传接口要等 MinerU 解析完**（CPU ~2.3 s/页 ⇒ 一份 10 页 PDF 要等 20+ 秒）。
+⇒ **这才是「开了 MQ 上传快很多」的真正来源**：不是解析变快了，是**等待从接口挪到了后台**。
+
+★ **reindex 接口**也支持 `mode=sync|async`（dev 与排障时用同步）。
+
+---
+
+## 十二、批量上传时到底卡在哪（别卡错对象）
+
+| 环节 | 是不是瓶颈 | 实测 |
+|---|---|---|
+| 上传接口 | ❌ 不是 | 存对象 + 落行 + 发消息，< 1 s |
+| **MinerU 解析** | ✅ **是** | CPU ~2.3 s/页，且服务 `max_concurrent_jobs=1`（单并发）⇒ 文档在队列里排 |
+| 切块 | ❌ 不是 | 毫秒级 |
+| 嵌入（bge-m3） | ❌ 不是（68 块 ~20 s，量小时无所谓） | 比解析快 |
+| **检索（读侧）** | ❌ **不卡** | 检索查的是**已入库**的块/向量 ⇒ 新文档没切完只是「还召不到」，**已有内容的检索照常** |
+
+⇒ 准确说法：**批量上传卡的是「新内容何时可被检索到」，不是「检索本身卡住」**。
+⇒ 想提速 ⇒ 上 GPU（`Dockerfile.gpu` + compose profile `mineru-gpu`，本轮备而不用）。
+
+---
+
+## 十三、各类格式在解析侧怎么走
+
+| 格式 | MIME 探测 | 解析器 | 产物 | 走 MinerU？ |
+|---|---|---|---|---|
+| md / markdown | `text/x-web-markdown` 等 | `MarkdownDocumentParser` | commonmark AST → 结构化块（标题/段落/列表/表格/代码/图片） | ❌ |
+| txt / text | `text/plain` | `MarkdownDocumentParser` | 同上（当 md 解析，至少能拿到结构） | ❌ |
+| csv / html / htm / json / xml / rtf | `text/csv`、`text/html`、`application/json`、`application/xml`、`application/xhtml+xml`、`application/rtf` + `text/*` 通配兜底 | `TikaTextDocumentParser` | Tika 抽**纯文本** → 按空行分段 → 段落块 | ❌ |
+| pdf / doc / docx / ppt / pptx | `application/pdf`、`application/x-pdf`、`application/msword`、`…wordprocessingml`、`…ms-powerpoint`、`…presentationml` | `MinerU`（自建 Tasks API / SaaS 二选一） | 版面解析 → **Markdown** → 结构化块 | ✅ |
+| png / jpg / gif / webp / bmp / tiff | `image/*` | 同上 | 版面解析 → **OCR** 抽文字 → 块（图片本身保留成图片引用） | ✅ |
+| xls / xlsx | — | **没有解析器** | **上传被明确拒** | ❌ |
+
+★ 三个要点：
+1. **最终产物都一样**：所有格式都变成「块」进 `cs_knowledge`，再进向量表 ⇒
+   **检索侧完全不知道它原来是什么格式**。
+2. **「转 md」只对 MinerU 那条路成立**：版面解析的产物就是 Markdown；
+   md/txt 本身就是 md 源；html/csv/json/xml 走 Tika 抽的是**纯文本**（没有 Markdown 结构）。
+3. **Excel 暂不支持**的原因：需要 POI 解析器（ragent 那边有 `ExcelDocumentParser`），我们没搬
+   ⇒ 注册表不认领 ⇒ 上传被**明确拒**（而不是「存了文件、切不出块」那种更阴的失败）。

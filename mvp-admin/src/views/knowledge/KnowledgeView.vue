@@ -464,10 +464,12 @@ onUnmounted(() => {
             与 png / jpg / gif / webp / bmp / tiff 图片，单个文件 ≤ 10 MB。
             可多选，选好后点「开始上传」。
             ★ pdf / doc / docx / ppt / pptx 与图片走 <b>版面解析</b>：
-            默认走<b>本机自建 MinerU</b>（文件不出本机）；图片会做 <b>OCR</b>，pdf 的表格会保留成结构化表格。
-            ⚠️ 公式识别需要 MinerU 的 vlm 档（standard/advanced），当前自建部署是 basic 档 ⇒
-            pdf 里的<b>公式会变成图片</b>，进不了向量。
-            Excel 暂不支持。
+            默认走<b>本机自建 MinerU</b>（文件不出本机）。
+            · 图片做 <b>OCR</b>：抽出图里的文字（没文字就只剩图片本身）；
+            · pdf 的<b>表格</b>保留成结构化表格；
+            · pdf 里的<b>公式会转成 LaTeX</b> 并一起进向量
+            （前提是公式本身是文字/矢量；整块公式是<b>位图</b>时只能当图片）。
+            Excel 暂不支持（还没有 Excel 解析器）。
           </div>
         </template>
       </el-upload>
