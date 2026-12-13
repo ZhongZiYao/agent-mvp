@@ -16,7 +16,9 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Iterator;
+import java.util.LinkedHashSet;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * ★ 站 30：<b>自建 MinerU（API Server / Router）</b>的客户端。
@@ -53,6 +55,8 @@ public class MinerUTasksClient {
     private final HttpClient http;
     private final ObjectMapper mapper;
     private final MinerUProperties properties;
+    /** ★ 站 34：自建服务支持的档位（懒加载 + 缓存一次；null = 还没查过）。 */
+    private volatile Set<String> supportedTiers;
 
     public MinerUTasksClient(MinerUProperties properties) {
         this(new ObjectMapper(), properties);
@@ -98,7 +102,7 @@ public class MinerUTasksClient {
         if (sha256sum != null && !sha256sum.isBlank()) {
             file.put("sha256sum", sha256sum);
         }
-        body.put("tier", properties.getTier());
+        body.put("tier", effectiveTier());
         body.put("ocr_mode", properties.isOcr() ? "ocr" : "auto");
         if (properties.getPageRange() != null && !properties.getPageRange().isBlank()) {
             body.put("page_range", properties.getPageRange());
@@ -194,6 +198,86 @@ public class MinerUTasksClient {
     }
 
     // ===================== private helpers =====================
+
+    /**
+     * ★ 站 34：<b>自建服务支持哪些档位，是运行时才知道的</b> ⇒ 问它自己。
+     *
+     * <h3>【实测，2026-12-13】踩到的坑</h3>
+     * <p>自建 MinerU（4.4.0）的 {@code GET /v1/tiers} 只返回 <b>flash / basic</b> 两档，
+     * 而配置里的默认 tier 是 {@code standard}
+     * ⇒ 提交任务直接 400：{@code Tier 'standard' is not available}
+     * ⇒ <b>凡是走 MinerU 的格式（PDF/图片）全部上传失败</b>
+     * （而 docx 走原生格式路径、不调 MinerU，所以现象是「一半成功」，很容易误判成解析器坏了）。
+     *
+     * <p>★ <b>为什么不能写死在配置里</b>：自建部署装了什么模型、开了哪几档，
+     * 是<b>每个部署自己的事</b>（本机是 CPU 推理的 4.4.0，只给了 flash/basic），
+     * 配置里写死一个值必然在别的部署上再踩一次 ⇒ <b>正确用法是「问服务它支持什么」</b>
+     * （服务端本身就提供了 {@code /v1/tiers} 这个能力发现接口）。</p>
+     *
+     * <p>★ 降级策略：配置档位不在服务端列表里 ⇒ 降到 {@code flash}
+     * （最便宜、最快的那档）并打 WARN；<b>查不到列表就按配置的来</b>
+     * （宁可让服务端报错，也不要自作主张换档位）。</p>
+     */
+    private String effectiveTier() {
+        String configured = properties.getTier();
+        if (!properties.isSelfHosted()) {
+            // 官方 SaaS：档位是【账号权益】，不在 /v1/tiers 里 ⇒ 不查、按配置来
+            return configured;
+        }
+        Set<String> supported = supportedTiers();
+        if (supported.isEmpty() || supported.contains(configured)) {
+            return configured;
+        }
+        String fallback = supported.contains("flash") ? "flash"
+                : supported.stream().sorted().findFirst().orElse(configured);
+        log.warn("[mineru] 自建服务不支持档位 {}（它支持的：{}）⇒ 降级为 {}"
+                + "（可在 mvp.mineru.tier 显式指定）", configured, supported, fallback);
+        return fallback;
+    }
+
+    /**
+     * 自建服务支持的档位集合（懒加载 + 缓存一次）。
+     *
+     * <p>★ 查不到就返回空集合 ⇒ 调用方按「不知道」处理（用配置值），
+     * 不因为一次探测失败就挡住正常解析。</p>
+     */
+    private Set<String> supportedTiers() {
+        Set<String> cached = supportedTiers;
+        if (cached != null) {
+            return cached;
+        }
+        synchronized (this) {
+            if (supportedTiers != null) {
+                return supportedTiers;
+            }
+            Set<String> found = new LinkedHashSet<>();
+            try {
+                HttpRequest request = HttpRequest.newBuilder()
+                        .uri(URI.create(baseUrl() + "/v1/tiers"))
+                        .timeout(Duration.ofSeconds(10))
+                        .GET()
+                        .build();
+                HttpResponse<String> response = http.send(request,
+                        HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+                if (response.statusCode() / 100 == 2) {
+                    JsonNode data = mapper.readTree(response.body()).path("data");
+                    if (data.isArray()) {
+                        for (JsonNode node : data) {
+                            String id = node.path("id").asText(null);
+                            if (id != null && !id.isBlank()) {
+                                found.add(id);
+                            }
+                        }
+                    }
+                }
+            } catch (Exception e) {
+                log.warn("[mineru] 读自建服务的档位列表失败（{}）⇒ 按配置的档位 {} 提交",
+                        e.getMessage(), properties.getTier());
+            }
+            supportedTiers = found;
+            return found;
+        }
+    }
 
     private String baseUrl() {
         String url = properties.getSelfHostedApiUrl();
