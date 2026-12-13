@@ -44,15 +44,31 @@ const store = useKnowledgeStore()
  * 没配 {@code MVP_MINERU_API_KEY} 时用官方<b>免登录的轻量接口</b>（≤10MB / ≤20页）。</p>
  */
 const ACCEPTED_EXT = [
-  'md',
-  'txt',
-  'csv',
-  'html',
+  // ★ 站 37：这份清单必须与后端 `ParserRegistry.SUPPORTED_EXTENSIONS`【逐项一致】——
+  //   两边不一致就会出现「界面说支持、后端拒收」（或者反过来：界面拦住了、后端其实能解析）。
+  //   ★ 图片是站 37 补上的：服务侧（自建 MinerU）本来就支持图片，是我们的解析器没认领。
   'pdf',
   'doc',
   'docx',
   'ppt',
   'pptx',
+  'md',
+  'markdown',
+  'txt',
+  'text',
+  'csv',
+  'html',
+  'htm',
+  'json',
+  'xml',
+  'png',
+  'jpg',
+  'jpeg',
+  'gif',
+  'webp',
+  'bmp',
+  'tif',
+  'tiff',
 ]
 
 /** 单文件上限：10 MB —— 与后端 {@code max-file-bytes} 一致。 */
@@ -444,10 +460,13 @@ onUnmounted(() => {
         <div class="el-upload__text">把文件拖到此处，或<em>点击选择</em></div>
         <template #tip>
           <div class="el-upload__tip">
-            支持 md / txt / csv / html / pdf / doc / docx / ppt / pptx，单个文件 ≤ 10 MB。
+            支持 md / txt / csv / html / json / xml / pdf / doc / docx / ppt / pptx
+            与 png / jpg / gif / webp / bmp / tiff 图片，单个文件 ≤ 10 MB。
             可多选，选好后点「开始上传」。
-            ⚠️ pdf / doc / docx / ppt / pptx 走 MinerU 云端解析 —— <b>文件内容会发到 MinerU SaaS</b>；
-            未配置 MVP_MINERU_API_KEY 时用官方免登录的轻量接口（≤10MB / ≤20页，无表格与公式识别）。
+            ★ pdf / doc / docx / ppt / pptx 与图片走 <b>版面解析</b>：
+            默认走<b>本机自建 MinerU</b>（文件不出本机）；图片会做 <b>OCR</b>，pdf 的表格会保留成结构化表格。
+            ⚠️ 公式识别需要 MinerU 的 vlm 档（standard/advanced），当前自建部署是 basic 档 ⇒
+            pdf 里的<b>公式会变成图片</b>，进不了向量。
             Excel 暂不支持。
           </div>
         </template>

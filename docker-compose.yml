@@ -235,6 +235,46 @@ services:
     networks:
       - mvp-net
 
+  # ── ★ 站 38：自建 MinerU 的【GPU 档】（standard = 带 VLM ⇒ 有公式识别）────────
+  #   为什么要它：站 37 实测 basic 档（纯 ONNX 小模型：ocr_det/ocr_rec/layout）
+  #     【没有公式识别模型】⇒ PDF 里的公式变成图片引用 ⇒ 公式内容进不了向量。
+  #     公式识别在 standard 档的 VLM（MinerU2.5-Pro-2605-1.2B-GGUF，llama.cpp 引擎）。
+  #   为什么用 profile 而不是直接换掉上面那个：
+  #     —— 无 GPU 的机器（别人的/CI）仍然能起 CPU 版 ⇒ 「少一个外部依赖也能跑」不被破坏；
+  #     —— 两个服务共用同一个模型卷（mineru-home）⇒ 模型只下一份。
+  #   用法：
+  #     docker build -t mvp-mineru:4-gpu -f deploy/mineru/Dockerfile.gpu deploy/mineru
+  #     docker compose --profile gpu up -d mineru-gpu
+  #     # 应用侧指向 GPU 服务（端口 8001，别和 CPU 版的 8000 撞）：
+  #     MVP_MINERU_SELF_HOSTED_API_URL=http://127.0.0.1:8001 MVP_MINERU_TIER=standard ...
+  mineru-gpu:
+    profiles: ["gpu"]
+    image: mvp-mineru:4-gpu
+    container_name: mvp-mineru-gpu
+    command: ["mineru-kit", "api-server", "--host", "0.0.0.0", "--port", "8000", "--tier", "standard"]
+    environment:
+      MINERU_MODEL_SOURCE: ${MINERU_MODEL_SOURCE:-modelscope}
+      MINERU_TELEMETRY_DISABLED: "1"
+      # ★ 强制 CUDA（auto 会先试 Vulkan ⇒ 本机 NVIDIA 卡没有 Vulkan ⇒ 回落 CPU）
+      MINERU_ONNX_DEVICE: ${MINERU_ONNX_DEVICE:-cuda}
+      NVIDIA_VISIBLE_DEVICES: all
+      NVIDIA_DRIVER_CAPABILITIES: compute,utility
+    ports:
+      - "8001:8000"
+    volumes:
+      - mineru-home:/root/.mineru
+    # ★ GPU 直通（Docker Desktop + nvidia runtime）
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    restart: unless-stopped
+    networks:
+      - mvp-net
+
 networks:
   mvp-net:
     driver: bridge
