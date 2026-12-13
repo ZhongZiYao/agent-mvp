@@ -10,6 +10,7 @@ import {
 import { UploadFilled } from '@element-plus/icons-vue'
 import { useKnowledgeStore } from '@/store/knowledge'
 import * as knowledgeApi from '@/api/knowledge'
+import { describeDeleteOutcome } from './deleteOutcome'
 import type { KnowledgeDocumentVO, KnowledgeChunk, KnowledgeStatus } from '@/types/api'
 
 /**
@@ -240,12 +241,20 @@ async function remove(doc: KnowledgeDocumentVO): Promise<void> {
     return
   }
   try {
-    await knowledgeApi.deleteDocument(doc.docId)
+    const outcome = await knowledgeApi.deleteDocument(doc.docId)
     store.removeDocument(doc.docId)
     if (detail.value?.docId === doc.docId) {
       drawerVisible.value = false
     }
-    ElMessage.success('已移除')
+    // ★ 站 35：「DB 删了」≠「原文件删了」—— 对象存储不可用时文件会残留在桶里，
+    //   管理台必须把这事说出来，否则管理员以为清干净了（对象存储只增不减）。
+    //   判定逻辑抽成纯函数（deleteOutcome.ts）⇒ 有单测钉住两个分支。
+    const message = describeDeleteOutcome(outcome)
+    if (message.type === 'warning') {
+      ElMessage.warning(message.message)
+    } else {
+      ElMessage.success(message.message)
+    }
   } catch (e) {
     ElMessage.error(e instanceof Error ? e.message : '移除失败')
   }

@@ -94,8 +94,11 @@ public class MinioFileStorage implements FileStorage {
                     .object(parts[1])
                     .build());
         } catch (Exception e) {
-            // ⚠️ 删不掉不算致命（孤儿对象由运维清），但要留痕
-            log.warn("[knowledge] 对象存储删除失败（{}）: {}", url, e.getMessage());
+            // ★ 站 35：**不再吞异常** —— 吞掉的话管理台会显示「已移除」而对象还留在桶里，
+            //   管理员既看不见也清不掉（管理台只列 DB 里的文档）⇒ 对象存储只增不减。
+            //   抛出去 ⇒ 调用方把「文档已删、原文件没删」如实告知管理员。
+            //   ⚠️ 「对象不存在」不算错（MinIO/S3 的 removeObject 对不存在的对象不报错）⇒ 幂等仍成立。
+            throw new IllegalStateException("对象存储删除失败：" + e.getMessage(), e);
         }
     }
 
