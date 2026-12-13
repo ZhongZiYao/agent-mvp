@@ -155,6 +155,11 @@ public class KnowledgeConfig {
             log.info("[knowledge] 未配置 RocketMQ —— 切块改为【同步】执行（功能不缺，只是上传慢一点）");
             return (docId, mode) -> false;   // 一律「没投出去」⇒ 管理面自动退回同步
         }
+        // ★ 站 34：把「异步真的在跑」这件事在启动日志里喊出来 ——
+        //   之前只有「没配」的那一句有日志 ⇒ 配好了反而看不出异步是否生效
+        //   （判据：这条日志出现 + RocketMQ 消费组 mvp-knowledge-chunker 有在线消费者）。
+        log.info("[knowledge] RocketMQ 已接入 —— 切块走【异步】消息通道（topic={} group={}）",
+                properties.resolvedChunkTopic(), properties.resolvedConsumerGroup());
         return new RocketMqChunkTaskDispatcher(template, properties);
     }
 }
