@@ -46,7 +46,7 @@ import java.util.function.Function;
  *       而<b>把老工具结果换成占位</b>这件事零成本、零延迟，本该先做；</li>
  *   <li><b>压缩会把系统提示词弄丢</b> —— 压缩后重建上行列表时，
  *       框架拼在最前面的 {@code SYSTEM} 消息被一起丢掉了（探针实测：
- *       上行列表 = system + 状态上下文，而压缩只重建了后者）。</li>
+ *       上行列表 = 前缀 + 状态上下文，而压缩只重建了后者）。</li>
  * </ol>
  *
  * <h3>★ 现在的两道门（顺序与 ragent 一致：贵的后做，便宜的先做）</h3>
@@ -158,8 +158,11 @@ public class ContextCompactionMiddleware implements MiddlewareBase {
      */
     private Mono<ReasoningInput> compress(List<Msg> messages, ReasoningInput input,
                                           RuntimeContext context, int charsBefore) {
-        // ★ 先取框架前缀（探针实测：上行列表 = system + 状态上下文，前缀就是那 1 条 system）。
-        //   压缩后必须把它拼回去，否则模型这一轮就看不到系统提示词了。
+        // ★ 先取框架前缀（探针实测：上行列表 = 前缀 + 状态上下文）。
+        //   ⚠️ 前缀【不止 1 条】：除了框架拼的 system，还有长期记忆块
+        //   （UserMemoryMiddleware 只改上行列表、不落 state ⇒ 它在前缀里、不在状态上下文里）。
+        //   ⇒ 压缩后必须把前缀【整段】拼回去，否则既看不到系统提示词，
+        //     而且【压缩一次就丢一次长期记忆】。
         List<Msg> prefix = resolvePrefix(input.messages(), messages);
         if (prefix == null) {
             log.warn("[compaction] 上行列表与上下文对不上，本轮不压缩：sessionId={}",
@@ -296,8 +299,12 @@ public class ContextCompactionMiddleware implements MiddlewareBase {
     /**
      * 按引用逐条比对，取出上行列表头部的框架前缀；失配返回 null。
      *
-     * <p>★ 探针实测：上行列表里除 {@code SYSTEM} 外，与状态上下文<b>是同一批对象</b>
+     * <p>★ 探针实测：上行列表里除【前缀】外，与状态上下文<b>是同一批对象</b>
      * （identity 相同）⇒ 引用比对可行。</p>
+     *
+     * <p>★ 前缀<b>不是固定 1 条</b>：它是「上行列表比状态上下文多出来的那几条」
+     * （system + 长期记忆块）。本方法按「条数差 + 逐条 identity 校验」算前缀，
+     * <b>不写死条数</b> ⇒ 以后再加一条「只改上行列表」的注入，这里照样对。</p>
      */
     private List<Msg> resolvePrefix(List<Msg> inputMessages, List<Msg> messages) {
         int offset = inputMessages.size() - messages.size();
