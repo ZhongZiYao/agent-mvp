@@ -298,12 +298,28 @@ public final class RagEvalRealCheck {
                         rerankProperties.resolvedCandidateLimit(), 0.0);
                 // ★ 消融②：完整链路
                 PolicySearch reranked = new RerankedPolicySearch(hybrid, rerankClient,
-                        rerankProperties.resolvedCandidateLimit(), rerankProperties.resolvedMinScore());
+                        rerankProperties.resolvedCandidateLimit(), 0.0);
+                // ★ 站 34：<b>消融口径固定</b> —— 「精排路」恒为【闸门关】（min-score=0），
+                //   「闸门路」恒为【闸门开】（min-score=1），
+                //   【不跟着 application.yml 的生产值走】⇒ 否则生产值一改，消融就没了。
+                //   （生产值仍会打印在上面的配置行里，线上那套是哪个值一眼可见。）
+
+                // ★ 站 34：<b>闸门路</b>（完整链路 + 证据闸门【打开】）。
+                //   ⚠️ 当前精排实现（本地 LLM 判 yes/no）只给 <b>1.0 / 0.0</b> 两种分
+                //   ⇒ 闸门阈值实际<b>只有一档</b>：minScore=1 的语义 =
+                //   「整批里一条都没被判相关 ⇒ 整批丢弃」。
+                //   ⇒ 这里量的是「闸门开 vs 关」的差：
+                //      · 误拦（有答案用例被整批丢掉 ⇒ 用户拿不到本来能答对的政策）
+                //      · 正确拦截（库里没这条规则、但召回了近似政策 ⇒ 闸门把它挡掉，
+                //        工具于是说「未检索到」而不是让模型硬凑）
+                PolicySearch gated = new RerankedPolicySearch(hybrid, rerankClient,
+                        rerankProperties.resolvedCandidateLimit(), 1.0);
 
                 // ★ 站 33：三档命中统计（@1 / @3 / @5）×（全量 / 调过集 / holdout）
                 //   —— 收在一个 Stats 里：@1/@3/@5 各一套 map 再乘以三套口径，
                 //   散开写必然会出现「@3 忘了记 holdout」这种半边实现。
-                List<String> routes = List.of("vector", "rawVector", "keyword", "hybrid", "pool", "rerank");
+                List<String> routes = List.of("vector", "rawVector", "keyword", "hybrid", "pool",
+                        "rerank", "gate");
                 Stats stats = new Stats();
                 for (String route : routes) {
                     stats.init(route);
@@ -329,6 +345,9 @@ public final class RagEvalRealCheck {
                 int rerankBroken = 0;
                 List<String> perCase = new ArrayList<>();
                 boolean perCaseDump = Boolean.parseBoolean(env("RAG_EVAL_PER_CASE", "false"));
+                // ★ 站 34：精排是不是真的开着（闸门的分数来自精排 ⇒ 精排关了就没闸门可量）
+                boolean rerankOn = rerankProperties.resolvedEnabled()
+                        && !"noop".equalsIgnoreCase(rerankProperties.resolvedProvider());
 
                 for (Case testCase : cases) {
                     // ★ 扫描模式下 holdout 用例【整个不跑】⇒ 扫描过程根本看不到它们
@@ -354,6 +373,8 @@ public final class RagEvalRealCheck {
                     List<RagChunk> poolHits = poolOnly.search(testCase.query(), evalTopK);
                     // ★ 消融②：完整链路（融合 → 精排 → 闸门 → topK）
                     List<RagChunk> rerankHits = reranked.search(testCase.query(), evalTopK);
+                    // ★ 站 34：闸门路（同上，但闸门打开 ⇒ minScore=1）
+                    List<RagChunk> gateHits = gated.search(testCase.query(), evalTopK);
 
                     if (testCase.expected().isEmpty()) {
                         noAnswerEvaluated++;
@@ -363,6 +384,7 @@ public final class RagEvalRealCheck {
                         stats.recordFalsePositive(testCase, "hybrid", hybridHits);
                         stats.recordFalsePositive(testCase, "pool", poolHits);
                         stats.recordFalsePositive(testCase, "rerank", rerankHits);
+                        stats.recordFalsePositive(testCase, "gate", gateHits);
                         continue;
                     }
                     answerable++;
@@ -373,6 +395,7 @@ public final class RagEvalRealCheck {
                     stats.record("hybrid", hybridHits, expected, testCase, answerTexts);
                     stats.record("pool", poolHits, expected, testCase, answerTexts);
                     stats.record("rerank", rerankHits, expected, testCase, answerTexts);
+                    stats.record("gate", gateHits, expected, testCase, answerTexts);
                     if (testCase.holdout()) {
                         answerableHoldout++;
                     }
@@ -412,6 +435,41 @@ public final class RagEvalRealCheck {
                                 + " → 精排路第一=" + topOf(rerankHits)
                                 + (rerankRight ? " ✔修好" : (hybridRight ? " ✘未修好" : " ✘仍未修好")));
                     }
+                }
+
+                // ★ 站 34：相邻主题用例（【主题相邻、库里没有这条规则】）。
+                //   这是证据闸门唯一能显出价值的地方：黄金集里那 10 条无答案用例是
+                //   「库里完全没有」⇒ 检索层的绝对阈值 0.65 就挡了 ⇒ 闸门根本没机会上场。
+                List<Case> adjacentCases = readGoldenSet(Path.of(env("RAG_EVAL_ADJACENT_SET",
+                        "src/test/resources/rag/adjacent-set.json")));
+                List<String> adjacentDetails = new ArrayList<>();
+                Map<String, int[]> adjacent = evaluateAdjacent(adjacentCases, evalTopK,
+                        vectorSearch, keywordChannel, hybrid, poolOnly, reranked, gated, adjacentDetails);
+
+                // ★ 站 34：证据闸门的效果（开 vs 关）
+                if (rerankOn) {
+                    int gateLoss = stats.at1.get("rerank") - stats.at1.get("gate");
+                    int noAnswerFixed = stats.falsePositive.get("rerank")
+                            - stats.falsePositive.get("gate");
+                    int adjacentFixed = adjacent.get("rerank")[0] - adjacent.get("gate")[0];
+                    System.out.printf("%n★ 证据闸门（min-score=1；当前精排只给 1.0/0.0 ⇒ 阈值只有这一档）%n");
+                    System.out.printf("  有答案用例：闸门关 R@1 = %d/%d ⇒ 闸门开 = %d/%d ⇒ 【误拦 %d 条】%n",
+                            stats.at1.get("rerank"), answerable, stats.at1.get("gate"), answerable, gateLoss);
+                    System.out.printf("  无答案用例（黄金集 %d 条）：闸门关误召 %d ⇒ 闸门开误召 %d"
+                                    + " ⇒ 【正确拦截 %d 条】%n",
+                            noAnswerEvaluated, stats.falsePositive.get("rerank"),
+                            stats.falsePositive.get("gate"), noAnswerFixed);
+                    System.out.printf("  相邻主题用例（%d 条）：闸门关误召 %d ⇒ 闸门开误召 %d"
+                                    + " ⇒ 【正确拦截 %d 条】%n",
+                            adjacentCases.size(), adjacent.get("rerank")[0],
+                            adjacent.get("gate")[0], adjacentFixed);
+                    if (!adjacentDetails.isEmpty()) {
+                        System.out.println("  相邻用例逐条（闸门关时召回了什么）：");
+                        adjacentDetails.forEach(line -> System.out.println("    " + line));
+                    }
+                } else {
+                    System.out.println("★⚠️ 精排【已关闭】⇒ 闸门没有分数可读（provider=noop ⇒ 恒不触发）"
+                            + " ⇒ 本次量不到闸门效果。");
                 }
 
                 if (perCaseDump) {
@@ -519,8 +577,6 @@ public final class RagEvalRealCheck {
                 // ★ 站 23 的预注册判据：精排路 Recall@1 ≥ 34/36（站 22 定下的下一站目标）
                 //   ⚠️ 只在【精排真的开着】时才适用 —— 关掉时这一路等于池路，
                 //   拿「站 23 的目标」去卡「关掉精排的组合」是自欺。
-                boolean rerankOn = rerankProperties.resolvedEnabled()
-                        && !"noop".equalsIgnoreCase(rerankProperties.resolvedProvider());
                 if (rerankOn) {
                     failures += check("精排路 Recall@1 低于站 23 预注册目标",
                             stats.at1.get("rerank"), PASS_RERANK_RECALL_AT1_COUNT);
@@ -755,6 +811,57 @@ public final class RagEvalRealCheck {
     }
 
     // ---------------------------------------------------------------- 读取
+
+    /**
+     * ★ 站 34：跑【相邻主题用例】（主题相邻、但库里没有这条规则）。
+     *
+     * <h3>量什么</h3>
+     * <ul>
+     *   <li>每条路「召回了东西」的用例数 ⇒ 闸门关时有多少条会被硬凑答案；</li>
+     *   <li>闸门路比精排路少召回了多少条 ⇒ 闸门挡住了多少条（= 正确拦截数）。</li>
+     * </ul>
+     *
+     * @return route → {召回了东西的用例数, 被闸门挡下的用例数}
+     */
+    private static Map<String, int[]> evaluateAdjacent(List<Case> cases, int evalTopK,
+            PgVectorPolicySearch vectorSearch, KeywordChannel keywordChannel,
+            PolicySearch hybrid, PolicySearch poolOnly, PolicySearch reranked, PolicySearch gated,
+            List<String> details) {
+        Map<String, int[]> result = new LinkedHashMap<>();
+        for (String route : List.of("vector", "keyword", "hybrid", "pool", "rerank", "gate")) {
+            result.put(route, new int[2]);
+        }
+        for (Case testCase : cases) {
+            Map<String, List<RagChunk>> hits = new LinkedHashMap<>();
+            hits.put("vector", vectorSearch.search(testCase.query(), evalTopK));
+            hits.put("keyword", keywordChannel == null ? List.of()
+                    : keywordChannel.search(testCase.query(), evalTopK));
+            hits.put("hybrid", hybrid.search(testCase.query(), evalTopK));
+            hits.put("pool", poolOnly.search(testCase.query(), evalTopK));
+            hits.put("rerank", reranked.search(testCase.query(), evalTopK));
+            hits.put("gate", gated.search(testCase.query(), evalTopK));
+            for (Map.Entry<String, List<RagChunk>> entry : hits.entrySet()) {
+                if (!entry.getValue().isEmpty()) {
+                    result.get(entry.getKey())[0]++;
+                }
+            }
+            List<RagChunk> before = hits.get("rerank");
+            List<RagChunk> after = hits.get("gate");
+            if (before.isEmpty()) {
+                details.add(String.format("%-5s 「%s」检索层就没召回（绝对阈值 0.65 挡了）⇒ 闸门没机会上场",
+                        testCase.id(), testCase.query()));
+            } else if (after.isEmpty()) {
+                result.get("gate")[1]++;
+                details.add(String.format("%-5s 「%s」闸门关：召回 %d 条（top1=%s）⇒ 闸门开：整批丢弃 ✔",
+                        testCase.id(), testCase.query(), before.size(), before.get(0).docId()));
+            } else {
+                details.add(String.format("%-5s 「%s」闸门关：召回 %d 条（top1=%s）⇒ 闸门开：仍放行（top1=%s）",
+                        testCase.id(), testCase.query(), before.size(), before.get(0).docId(),
+                        after.get(0).docId()));
+            }
+        }
+        return result;
+    }
 
     /**
      * ★ 站 33：<b>一条检索路的命中统计</b>（三档 Recall × 三种口径）。

@@ -1,6 +1,6 @@
 {
   "version": 4,
-  "note": "★ 站 25/26/27：RAG 评测集（黄金集 v4）。102 条 + 站 27 的 6 条 = 108 条（holdout 46 条）。\n★ 站 26 把「站 25 扩语料引入的、新旧政策重叠」修掉了；站 27 又把【剩下 4 处一题两答】\n  拆开（退货退款金额 / 退货运费 / 换货时限 / 换货补款）⇒ 每次改完都补一批新写的 holdout，\n  把「没被调过的那一半」重新做出来。\n★ holdout 的意义：它既没参与提示词设计，也没参与阈值/参数选择 ⇒ 它是唯一无偏的数字。\n  expected 为空数组表示「库里没有这条 ⇒ 系统应当说未检索到，而不是硬凑一条」。\n刻意包含大量近邻干扰项（多个规则共用 7 天 / 15 天 / 24 小时 / 48 小时 / 2~3 个工作日 / 30 天 这类时间窗，且分布在不同分类），否则测不出检索到底行不行。",
+  "note": "★ 站 25/26/27：RAG 评测集（黄金集 v4）。102 条 + 站 27 的 6 条 = 108 条（holdout 46 条）。\n★ 站 26 把「站 25 扩语料引入的、新旧政策重叠」修掉了；站 27 又把【剩下 4 处一题两答】\n  拆开（退货退款金额 / 退货运费 / 换货时限 / 换货补款）⇒ 每次改完都补一批新写的 holdout，\n  把「没被调过的那一半」重新做出来。\n★ holdout 的意义：它既没参与提示词设计，也没参与阈值/参数选择 ⇒ 它是唯一无偏的数字。\n  expected 为空数组表示「库里没有这条 ⇒ 系统应当说未检索到，而不是硬凑一条」。\n刻意包含大量近邻干扰项（多个规则共用 7 天 / 15 天 / 24 小时 / 48 小时 / 2~3 个工作日 / 30 天 这类时间窗，且分布在不同分类），否则测不出检索到底行不行。\n★ 站 34：新增 mustInclude / mustMatchAny —— 【答复口径】判据（回答里必须出现的事实，取自政策原文首段）。\n  检索口径（expected）量的是「找没找到那条政策」；答复口径量的是「答得对不对」。\n  判据由 scripts/annotate_golden_set.py 生成并自校验（必须与语料同源）。",
   "cases": [
     {
       "id": "q01",
@@ -8,7 +8,11 @@
       "expected": [
         "kb-refund-arrival"
       ],
-      "note": "与 kb-refund-overdue 的时间窗接近"
+      "note": "与 kb-refund-overdue 的时间窗接近",
+      "mustInclude": [
+        "3个工作日"
+      ],
+      "mustMatchAny": []
     },
     {
       "id": "q02",
@@ -16,7 +20,11 @@
       "expected": [
         "kb-refund-arrival"
       ],
-      "note": "同义改写：测语义鲁棒性"
+      "note": "同义改写：测语义鲁棒性",
+      "mustInclude": [
+        "3个工作日"
+      ],
+      "mustMatchAny": []
     },
     {
       "id": "q03",
@@ -24,7 +32,11 @@
       "expected": [
         "kb-refund-partial"
       ],
-      "note": ""
+      "note": "",
+      "mustInclude": [
+        "50%"
+      ],
+      "mustMatchAny": []
     },
     {
       "id": "q04",
@@ -32,7 +44,11 @@
       "expected": [
         "kb-refund-partial"
       ],
-      "note": "含 24 小时窗口"
+      "note": "含 24 小时窗口",
+      "mustInclude": [
+        "24小时"
+      ],
+      "mustMatchAny": []
     },
     {
       "id": "q05",
@@ -41,7 +57,11 @@
       "expected": [
         "kb-refund-account-change"
       ],
-      "note": ""
+      "note": "",
+      "mustInclude": [
+        "原路"
+      ],
+      "mustMatchAny": []
     },
     {
       "id": "q06",
@@ -49,7 +69,11 @@
       "expected": [
         "kb-refund-overdue"
       ],
-      "note": "⚠️ 与 q01 近邻：都谈退款时间窗"
+      "note": "⚠️ 与 q01 近邻：都谈退款时间窗",
+      "mustInclude": [
+        "工单"
+      ],
+      "mustMatchAny": []
     },
     {
       "id": "q07",
@@ -57,7 +81,11 @@
       "expected": [
         "kb-refund-overdue"
       ],
-      "note": "同义改写"
+      "note": "同义改写",
+      "mustInclude": [
+        "15个工作日"
+      ],
+      "mustMatchAny": []
     },
     {
       "id": "q08",
@@ -65,7 +93,11 @@
       "expected": [
         "kb-refund-frozen"
       ],
-      "note": ""
+      "note": "",
+      "mustInclude": [
+        "7个工作日"
+      ],
+      "mustMatchAny": []
     },
     {
       "id": "q09",
@@ -73,7 +105,11 @@
       "expected": [
         "kb-return-window"
       ],
-      "note": ""
+      "note": "",
+      "mustInclude": [
+        "7天"
+      ],
+      "mustMatchAny": []
     },
     {
       "id": "q10",
@@ -82,7 +118,16 @@
       "expected": [
         "kb-return-window"
       ],
-      "note": "同一条规则的反面问法"
+      "note": "同一条规则的反面问法",
+      "mustInclude": [],
+      "mustMatchAny": [
+        "不支持",
+        "不适用",
+        "不能",
+        "不可",
+        "不享受",
+        "除外"
+      ]
     },
     {
       "id": "q11",
@@ -90,7 +135,16 @@
       "expected": [
         "kb-return-quality"
       ],
-      "note": "⚠️ 与 q09 近邻：都出现 7 天"
+      "note": "⚠️ 与 q09 近邻：都出现 7 天",
+      "mustInclude": [
+        "运费"
+      ],
+      "mustMatchAny": [
+        "7天",
+        "时限",
+        "限制",
+        "不受"
+      ]
     },
     {
       "id": "q12",
@@ -98,7 +152,11 @@
       "expected": [
         "kb-return-refuse"
       ],
-      "note": ""
+      "note": "",
+      "mustInclude": [
+        "拒收"
+      ],
+      "mustMatchAny": []
     },
     {
       "id": "q13",
@@ -106,7 +164,15 @@
       "expected": [
         "kb-return-amount"
       ],
-      "note": "★ 站 27：原问「退货能退多少钱」与「部分退款规则」撞题（两个都答得上）⇒ 改成问「怎么算」"
+      "note": "★ 站 27：原问「退货能退多少钱」与「部分退款规则」撞题（两个都答得上）⇒ 改成问「怎么算」",
+      "mustInclude": [
+        "实付"
+      ],
+      "mustMatchAny": [
+        "不含",
+        "不包含",
+        "不包括"
+      ]
     },
     {
       "id": "q14",
@@ -115,7 +181,17 @@
       "expected": [
         "kb-return-amount"
       ],
-      "note": "同义改写"
+      "note": "同义改写",
+      "mustInclude": [
+        "优惠券"
+      ],
+      "mustMatchAny": [
+        "不含",
+        "不包含",
+        "不包括",
+        "不予",
+        "不返还"
+      ]
     },
     {
       "id": "q15",
@@ -123,7 +199,13 @@
       "expected": [
         "kb-logistics-insurance"
       ],
-      "note": "★ 站 27：原问「退货运费谁出」与「退货运费承担方」撞题 ⇒ 加上「买了运费险」限定"
+      "note": "★ 站 27：原问「退货运费谁出」与「退货运费承担方」撞题 ⇒ 加上「买了运费险」限定",
+      "mustInclude": [
+        "运费"
+      ],
+      "mustMatchAny": [
+        "平台"
+      ]
     },
     {
       "id": "q16",
@@ -131,7 +213,11 @@
       "expected": [
         "kb-logistics-insurance"
       ],
-      "note": ""
+      "note": "",
+      "mustInclude": [
+        "7天"
+      ],
+      "mustMatchAny": []
     },
     {
       "id": "q17",
@@ -139,7 +225,11 @@
       "expected": [
         "kb-logistics-shipping"
       ],
-      "note": ""
+      "note": "",
+      "mustInclude": [
+        "48小时"
+      ],
+      "mustMatchAny": []
     },
     {
       "id": "q18",
@@ -147,7 +237,11 @@
       "expected": [
         "kb-logistics-delayed"
       ],
-      "note": ""
+      "note": "",
+      "mustInclude": [
+        "催发货"
+      ],
+      "mustMatchAny": []
     },
     {
       "id": "q19",
@@ -155,7 +249,11 @@
       "expected": [
         "kb-logistics-delayed"
       ],
-      "note": "同义改写"
+      "note": "同义改写",
+      "mustInclude": [
+        "5天"
+      ],
+      "mustMatchAny": []
     },
     {
       "id": "q20",
@@ -164,7 +262,11 @@
       "expected": [
         "kb-logistics-pickup"
       ],
-      "note": "⚠️ 与 q09 近邻：都是 7 天"
+      "note": "⚠️ 与 q09 近邻：都是 7 天",
+      "mustInclude": [
+        "7天"
+      ],
+      "mustMatchAny": []
     },
     {
       "id": "q21",
@@ -172,7 +274,11 @@
       "expected": [
         "kb-logistics-remote"
       ],
-      "note": ""
+      "note": "",
+      "mustInclude": [
+        "2个工作日"
+      ],
+      "mustMatchAny": []
     },
     {
       "id": "q22",
@@ -180,7 +286,16 @@
       "expected": [
         "kb-exchange-freight"
       ],
-      "note": "⚠️ 与 q15 近邻：只差「退货/换货」"
+      "note": "⚠️ 与 q15 近邻：只差「退货/换货」",
+      "mustInclude": [
+        "运费"
+      ],
+      "mustMatchAny": [
+        "用户承担",
+        "买家",
+        "自行承担",
+        "不代付"
+      ]
     },
     {
       "id": "q23",
@@ -188,7 +303,11 @@
       "expected": [
         "kb-exchange-quality"
       ],
-      "note": "⚠️ 与 q11 近邻：质量问题退货 vs 换货"
+      "note": "⚠️ 与 q11 近邻：质量问题退货 vs 换货",
+      "mustInclude": [
+        "15天"
+      ],
+      "mustMatchAny": []
     },
     {
       "id": "q24",
@@ -196,7 +315,11 @@
       "expected": [
         "kb-exchange-quality"
       ],
-      "note": "★ 站 27：原问「换货有时间限制吗」与「换货次数上限」撞题 ⇒ 限定为「质量问题」"
+      "note": "★ 站 27：原问「换货有时间限制吗」与「换货次数上限」撞题 ⇒ 限定为「质量问题」",
+      "mustInclude": [
+        "15天"
+      ],
+      "mustMatchAny": []
     },
     {
       "id": "q25",
@@ -204,7 +327,11 @@
       "expected": [
         "kb-exchange-stock"
       ],
-      "note": ""
+      "note": "",
+      "mustInclude": [
+        "差价"
+      ],
+      "mustMatchAny": []
     },
     {
       "id": "q26",
@@ -212,7 +339,11 @@
       "expected": [
         "kb-exchange-limit"
       ],
-      "note": "★ 站 26：规则搬进了「换货次数上限」那条政策（原先与运费规则混在一起）⇒ 期望跟着走"
+      "note": "★ 站 26：规则搬进了「换货次数上限」那条政策（原先与运费规则混在一起）⇒ 期望跟着走",
+      "mustInclude": [
+        "2次"
+      ],
+      "mustMatchAny": []
     },
     {
       "id": "q27",
@@ -220,7 +351,11 @@
       "expected": [
         "kb-invoice-timing"
       ],
-      "note": "含 24 小时窗口"
+      "note": "含 24 小时窗口",
+      "mustInclude": [
+        "24小时"
+      ],
+      "mustMatchAny": []
     },
     {
       "id": "q28",
@@ -229,7 +364,11 @@
       "expected": [
         "kb-invoice-timing"
       ],
-      "note": "同义改写"
+      "note": "同义改写",
+      "mustInclude": [
+        "作废"
+      ],
+      "mustMatchAny": []
     },
     {
       "id": "q29",
@@ -237,7 +376,11 @@
       "expected": [
         "kb-invoice-company"
       ],
-      "note": ""
+      "note": "",
+      "mustInclude": [
+        "纳税人识别号"
+      ],
+      "mustMatchAny": []
     },
     {
       "id": "q30",
@@ -245,7 +388,11 @@
       "expected": [
         "kb-price-protection"
       ],
-      "note": ""
+      "note": "",
+      "mustInclude": [
+        "10%"
+      ],
+      "mustMatchAny": []
     },
     {
       "id": "q31",
@@ -253,7 +400,11 @@
       "expected": [
         "kb-price-protection"
       ],
-      "note": "含 15 天窗口"
+      "note": "含 15 天窗口",
+      "mustInclude": [
+        "15天"
+      ],
+      "mustMatchAny": []
     },
     {
       "id": "q32",
@@ -261,7 +412,16 @@
       "expected": [
         "kb-coupon-refund"
       ],
-      "note": ""
+      "note": "",
+      "mustInclude": [
+        "优惠券"
+      ],
+      "mustMatchAny": [
+        "不予",
+        "不返",
+        "不退还",
+        "不退"
+      ]
     },
     {
       "id": "q33",
@@ -269,7 +429,11 @@
       "expected": [
         "kb-coupon-stack"
       ],
-      "note": "⚠️ 与 q32 近邻：同一分类两条规则"
+      "note": "⚠️ 与 q32 近邻：同一分类两条规则",
+      "mustInclude": [
+        "2张"
+      ],
+      "mustMatchAny": []
     },
     {
       "id": "q34",
@@ -277,7 +441,11 @@
       "expected": [
         "kb-account-order-status"
       ],
-      "note": "含 24 小时窗口"
+      "note": "含 24 小时窗口",
+      "mustInclude": [
+        "24小时"
+      ],
+      "mustMatchAny": []
     },
     {
       "id": "q35",
@@ -286,7 +454,11 @@
       "expected": [
         "kb-account-order-status"
       ],
-      "note": ""
+      "note": "",
+      "mustInclude": [
+        "幂等"
+      ],
+      "mustMatchAny": []
     },
     {
       "id": "q36",
@@ -294,7 +466,11 @@
       "expected": [
         "kb-policy-scope"
       ],
-      "note": ""
+      "note": "",
+      "mustInclude": [
+        "公示"
+      ],
+      "mustMatchAny": []
     },
     {
       "id": "q37",
@@ -326,7 +502,11 @@
       "expected": [
         "kb-refund-progress"
       ],
-      "note": "新规"
+      "note": "新规",
+      "mustInclude": [
+        "退款单号"
+      ],
+      "mustMatchAny": []
     },
     {
       "id": "q42",
@@ -335,7 +515,11 @@
       "expected": [
         "kb-refund-progress"
       ],
-      "note": "含 48 小时窗口，与发货时效撞窗"
+      "note": "含 48 小时窗口，与发货时效撞窗",
+      "mustInclude": [
+        "48小时"
+      ],
+      "mustMatchAny": []
     },
     {
       "id": "q43",
@@ -343,7 +527,15 @@
       "expected": [
         "kb-refund-fee"
       ],
-      "note": ""
+      "note": "",
+      "mustInclude": [
+        "手续费"
+      ],
+      "mustMatchAny": [
+        "不收",
+        "不超过",
+        "1元"
+      ]
     },
     {
       "id": "q44",
@@ -352,7 +544,11 @@
       "expected": [
         "kb-refund-fee"
       ],
-      "note": ""
+      "note": "",
+      "mustInclude": [
+        "1元"
+      ],
+      "mustMatchAny": []
     },
     {
       "id": "q45",
@@ -360,7 +556,11 @@
       "expected": [
         "kb-refund-cross-period"
       ],
-      "note": "含 15 日/10 日，与 15 天窗口近邻"
+      "note": "含 15 日/10 日，与 15 天窗口近邻",
+      "mustInclude": [
+        "10日"
+      ],
+      "mustMatchAny": []
     },
     {
       "id": "q46",
@@ -369,7 +569,11 @@
       "expected": [
         "kb-refund-voucher"
       ],
-      "note": ""
+      "note": "",
+      "mustInclude": [
+        "凭证"
+      ],
+      "mustMatchAny": []
     },
     {
       "id": "q47",
@@ -377,7 +581,11 @@
       "expected": [
         "kb-refund-partial-limit"
       ],
-      "note": "⚠️ 与 q03 近邻：都是部分退款"
+      "note": "⚠️ 与 q03 近邻：都是部分退款",
+      "mustInclude": [
+        "2次"
+      ],
+      "mustMatchAny": []
     },
     {
       "id": "q48",
@@ -386,7 +594,11 @@
       "expected": [
         "kb-refund-partial-limit"
       ],
-      "note": "★ 站 26：原问法「最多能退订单的多少」与 kb-return-amount 撞题 ⇒ 改成问次数"
+      "note": "★ 站 26：原问法「最多能退订单的多少」与 kb-return-amount 撞题 ⇒ 改成问次数",
+      "mustInclude": [
+        "整单"
+      ],
+      "mustMatchAny": []
     },
     {
       "id": "q49",
@@ -394,7 +606,16 @@
       "expected": [
         "kb-return-shipping-pay"
       ],
-      "note": "⚠️ 与 q15 近邻：退货运费"
+      "note": "⚠️ 与 q15 近邻：退货运费",
+      "mustInclude": [
+        "运费"
+      ],
+      "mustMatchAny": [
+        "买家",
+        "用户承担",
+        "自行承担",
+        "自己承担"
+      ]
     },
     {
       "id": "q50",
@@ -403,7 +624,16 @@
       "expected": [
         "kb-return-shipping-pay"
       ],
-      "note": "★ 站 27：与 q15 配对，把「有没有运费险」这个区分点拆成两条各问一次"
+      "note": "★ 站 27：与 q15 配对，把「有没有运费险」这个区分点拆成两条各问一次",
+      "mustInclude": [
+        "运费"
+      ],
+      "mustMatchAny": [
+        "买家",
+        "用户承担",
+        "自行承担",
+        "自己承担"
+      ]
     },
     {
       "id": "q51",
@@ -411,7 +641,11 @@
       "expected": [
         "kb-return-combo"
       ],
-      "note": ""
+      "note": "",
+      "mustInclude": [
+        "整套"
+      ],
+      "mustMatchAny": []
     },
     {
       "id": "q52",
@@ -420,7 +654,11 @@
       "expected": [
         "kb-return-damaged"
       ],
-      "note": "含 48 小时与 7 天，与两个老窗口撞"
+      "note": "含 48 小时与 7 天，与两个老窗口撞",
+      "mustInclude": [
+        "48小时"
+      ],
+      "mustMatchAny": []
     },
     {
       "id": "q53",
@@ -428,7 +666,11 @@
       "expected": [
         "kb-return-refund-route"
       ],
-      "note": "含 2 个工作日，与到账时间近邻"
+      "note": "含 2 个工作日，与到账时间近邻",
+      "mustInclude": [
+        "2个工作日"
+      ],
+      "mustMatchAny": []
     },
     {
       "id": "q54",
@@ -437,7 +679,11 @@
       "expected": [
         "kb-return-refund-route"
       ],
-      "note": "★ 站 26：原问法与 kb-refund-arrival 撞题（两个到账时间）⇒ 改成问「发起退款」"
+      "note": "★ 站 26：原问法与 kb-refund-arrival 撞题（两个到账时间）⇒ 改成问「发起退款」",
+      "mustInclude": [
+        "2个工作日"
+      ],
+      "mustMatchAny": []
     },
     {
       "id": "q55",
@@ -445,7 +691,11 @@
       "expected": [
         "kb-logistics-delivery-zone"
       ],
-      "note": ""
+      "note": "",
+      "mustInclude": [
+        "新疆"
+      ],
+      "mustMatchAny": []
     },
     {
       "id": "q56",
@@ -454,7 +704,16 @@
       "expected": [
         "kb-logistics-delivery-zone"
       ],
-      "note": "与偏远地区时效近邻"
+      "note": "与偏远地区时效近邻",
+      "mustInclude": [
+        "新疆"
+      ],
+      "mustMatchAny": [
+        "不支持",
+        "暂不支持",
+        "不能",
+        "无法"
+      ]
     },
     {
       "id": "q57",
@@ -462,7 +721,11 @@
       "expected": [
         "kb-logistics-signature"
       ],
-      "note": ""
+      "note": "",
+      "mustInclude": [
+        "24小时"
+      ],
+      "mustMatchAny": []
     },
     {
       "id": "q58",
@@ -471,7 +734,15 @@
       "expected": [
         "kb-logistics-signature"
       ],
-      "note": "含 24 小时窗口"
+      "note": "含 24 小时窗口",
+      "mustInclude": [
+        "运费"
+      ],
+      "mustMatchAny": [
+        "24小时",
+        "异常件",
+        "申诉"
+      ]
     },
     {
       "id": "q59",
@@ -479,7 +750,11 @@
       "expected": [
         "kb-logistics-lost"
       ],
-      "note": ""
+      "note": "",
+      "mustInclude": [
+        "7个工作日"
+      ],
+      "mustMatchAny": []
     },
     {
       "id": "q60",
@@ -488,7 +763,11 @@
       "expected": [
         "kb-logistics-lost"
       ],
-      "note": "⚠️ 与 q18 近邻：物流停滞"
+      "note": "⚠️ 与 q18 近邻：物流停滞",
+      "mustInclude": [
+        "7个工作日"
+      ],
+      "mustMatchAny": []
     },
     {
       "id": "q61",
@@ -496,7 +775,15 @@
       "expected": [
         "kb-logistics-delay-compensate"
       ],
-      "note": "含 3 个工作日"
+      "note": "含 3 个工作日",
+      "mustInclude": [
+        "补偿"
+      ],
+      "mustMatchAny": [
+        "1元",
+        "20元",
+        "优惠券"
+      ]
     },
     {
       "id": "q62",
@@ -505,7 +792,15 @@
       "expected": [
         "kb-logistics-delay-compensate"
       ],
-      "note": ""
+      "note": "",
+      "mustInclude": [
+        "补偿"
+      ],
+      "mustMatchAny": [
+        "1元",
+        "20元",
+        "优惠券"
+      ]
     },
     {
       "id": "q63",
@@ -513,7 +808,11 @@
       "expected": [
         "kb-logistics-inspection"
       ],
-      "note": ""
+      "note": "",
+      "mustInclude": [
+        "验货"
+      ],
+      "mustMatchAny": []
     },
     {
       "id": "q64",
@@ -522,7 +821,11 @@
       "expected": [
         "kb-logistics-inspection"
       ],
-      "note": "⚠️ 与 q12 近邻：拒收退货"
+      "note": "⚠️ 与 q12 近邻：拒收退货",
+      "mustInclude": [
+        "2小时"
+      ],
+      "mustMatchAny": []
     },
     {
       "id": "q65",
@@ -530,7 +833,11 @@
       "expected": [
         "kb-exchange-flow"
       ],
-      "note": "含 24 小时与 5 个工作日"
+      "note": "含 24 小时与 5 个工作日",
+      "mustInclude": [
+        "24小时"
+      ],
+      "mustMatchAny": []
     },
     {
       "id": "q66",
@@ -539,7 +846,11 @@
       "expected": [
         "kb-exchange-flow"
       ],
-      "note": ""
+      "note": "",
+      "mustInclude": [
+        "24小时"
+      ],
+      "mustMatchAny": []
     },
     {
       "id": "q67",
@@ -547,7 +858,15 @@
       "expected": [
         "kb-exchange-warranty"
       ],
-      "note": ""
+      "note": "",
+      "mustInclude": [
+        "签收"
+      ],
+      "mustMatchAny": [
+        "重新计算",
+        "重新开始",
+        "重新"
+      ]
     },
     {
       "id": "q68",
@@ -556,7 +875,14 @@
       "expected": [
         "kb-exchange-warranty"
       ],
-      "note": ""
+      "note": "",
+      "mustInclude": [
+        "保修"
+      ],
+      "mustMatchAny": [
+        "重新计算",
+        "一致"
+      ]
     },
     {
       "id": "q69",
@@ -564,7 +890,11 @@
       "expected": [
         "kb-exchange-limit"
       ],
-      "note": "⚠️ 与 q26 近邻：换货次数"
+      "note": "⚠️ 与 q26 近邻：换货次数",
+      "mustInclude": [
+        "2次"
+      ],
+      "mustMatchAny": []
     },
     {
       "id": "q70",
@@ -573,7 +903,11 @@
       "expected": [
         "kb-exchange-limit"
       ],
-      "note": "⚠️ 与 q47 近邻：次数上限"
+      "note": "⚠️ 与 q47 近邻：次数上限",
+      "mustInclude": [
+        "2次"
+      ],
+      "mustMatchAny": []
     },
     {
       "id": "q71",
@@ -581,7 +915,11 @@
       "expected": [
         "kb-exchange-difference"
       ],
-      "note": ""
+      "note": "",
+      "mustInclude": [
+        "50元"
+      ],
+      "mustMatchAny": []
     },
     {
       "id": "q72",
@@ -590,7 +928,11 @@
       "expected": [
         "kb-exchange-difference"
       ],
-      "note": "含 50 元"
+      "note": "含 50 元",
+      "mustInclude": [
+        "50元"
+      ],
+      "mustMatchAny": []
     },
     {
       "id": "q73",
@@ -598,7 +940,11 @@
       "expected": [
         "kb-invoice-type"
       ],
-      "note": "含 30 天窗口"
+      "note": "含 30 天窗口",
+      "mustInclude": [
+        "30天"
+      ],
+      "mustMatchAny": []
     },
     {
       "id": "q74",
@@ -607,7 +953,11 @@
       "expected": [
         "kb-invoice-type"
       ],
-      "note": "⚠️ 与 q27 近邻：发票时间"
+      "note": "⚠️ 与 q27 近邻：发票时间",
+      "mustInclude": [
+        "30天"
+      ],
+      "mustMatchAny": []
     },
     {
       "id": "q75",
@@ -615,7 +965,11 @@
       "expected": [
         "kb-invoice-red"
       ],
-      "note": ""
+      "note": "",
+      "mustInclude": [
+        "作废"
+      ],
+      "mustMatchAny": []
     },
     {
       "id": "q76",
@@ -624,7 +978,11 @@
       "expected": [
         "kb-invoice-red"
       ],
-      "note": "⚠️ 与 q28 近邻：抬头错重开"
+      "note": "⚠️ 与 q28 近邻：抬头错重开",
+      "mustInclude": [
+        "红字"
+      ],
+      "mustMatchAny": []
     },
     {
       "id": "q77",
@@ -632,7 +990,11 @@
       "expected": [
         "kb-invoice-change"
       ],
-      "note": "★ 站 26：政策改成「电子发票下载与查询」后，问法同步"
+      "note": "★ 站 26：政策改成「电子发票下载与查询」后，问法同步",
+      "mustInclude": [
+        "订单详情页"
+      ],
+      "mustMatchAny": []
     },
     {
       "id": "q78",
@@ -641,7 +1003,11 @@
       "expected": [
         "kb-invoice-change"
       ],
-      "note": "★ 站 26：同上（这条是 holdout，问法是新写的）"
+      "note": "★ 站 26：同上（这条是 holdout，问法是新写的）",
+      "mustInclude": [
+        "我的发票"
+      ],
+      "mustMatchAny": []
     },
     {
       "id": "q79",
@@ -649,7 +1015,11 @@
       "expected": [
         "kb-price-protection-apply"
       ],
-      "note": "含 2 个工作日"
+      "note": "含 2 个工作日",
+      "mustInclude": [
+        "订单详情页"
+      ],
+      "mustMatchAny": []
     },
     {
       "id": "q80",
@@ -658,7 +1028,11 @@
       "expected": [
         "kb-price-protection-apply"
       ],
-      "note": "⚠️ 与 q30 近邻：降价退差价"
+      "note": "⚠️ 与 q30 近邻：降价退差价",
+      "mustInclude": [
+        "订单详情页"
+      ],
+      "mustMatchAny": []
     },
     {
       "id": "q81",
@@ -666,7 +1040,15 @@
       "expected": [
         "kb-price-protection-exclude"
       ],
-      "note": ""
+      "note": "",
+      "mustInclude": [
+        "预售"
+      ],
+      "mustMatchAny": [
+        "秒杀",
+        "拼团",
+        "活动"
+      ]
     },
     {
       "id": "q82",
@@ -675,7 +1057,11 @@
       "expected": [
         "kb-price-protection-exclude"
       ],
-      "note": "⚠️ 与 q32 近邻：优惠券"
+      "note": "⚠️ 与 q32 近邻：优惠券",
+      "mustInclude": [
+        "实付"
+      ],
+      "mustMatchAny": []
     },
     {
       "id": "q83",
@@ -683,7 +1069,11 @@
       "expected": [
         "kb-coupon-expire"
       ],
-      "note": "含 30 天窗口"
+      "note": "含 30 天窗口",
+      "mustInclude": [
+        "30天"
+      ],
+      "mustMatchAny": []
     },
     {
       "id": "q84",
@@ -692,7 +1082,15 @@
       "expected": [
         "kb-coupon-expire"
       ],
-      "note": ""
+      "note": "",
+      "mustInclude": [
+        "补发"
+      ],
+      "mustMatchAny": [
+        "不补发",
+        "不予补发",
+        "不补"
+      ]
     },
     {
       "id": "q85",
@@ -700,7 +1098,11 @@
       "expected": [
         "kb-coupon-usage-scope"
       ],
-      "note": ""
+      "note": "",
+      "mustInclude": [
+        "品类"
+      ],
+      "mustMatchAny": []
     },
     {
       "id": "q86",
@@ -709,7 +1111,15 @@
       "expected": [
         "kb-coupon-usage-scope"
       ],
-      "note": "★ 站 26：原问法与既有政策 kb-coupon-stack 原文重复 ⇒ 换问法（同一条政策）"
+      "note": "★ 站 26：原问法与既有政策 kb-coupon-stack 原文重复 ⇒ 换问法（同一条政策）",
+      "mustInclude": [
+        "订单"
+      ],
+      "mustMatchAny": [
+        "不可",
+        "不能",
+        "无法"
+      ]
     },
     {
       "id": "q87",
@@ -717,7 +1127,11 @@
       "expected": [
         "kb-account-cancel"
       ],
-      "note": ""
+      "note": "",
+      "mustInclude": [
+        "注销"
+      ],
+      "mustMatchAny": []
     },
     {
       "id": "q88",
@@ -726,7 +1140,11 @@
       "expected": [
         "kb-account-cancel"
       ],
-      "note": "含 12 个月"
+      "note": "含 12 个月",
+      "mustInclude": [
+        "12个月"
+      ],
+      "mustMatchAny": []
     },
     {
       "id": "q89",
@@ -734,7 +1152,11 @@
       "expected": [
         "kb-payment-change"
       ],
-      "note": "含 30 分钟"
+      "note": "含 30 分钟",
+      "mustInclude": [
+        "30分钟"
+      ],
+      "mustMatchAny": []
     },
     {
       "id": "q90",
@@ -743,7 +1165,11 @@
       "expected": [
         "kb-payment-change"
       ],
-      "note": ""
+      "note": "",
+      "mustInclude": [
+        "30分钟"
+      ],
+      "mustMatchAny": []
     },
     {
       "id": "q91",
@@ -791,7 +1217,11 @@
       "expected": [
         "kb-exchange-limit"
       ],
-      "note": "站 26 新写的 holdout（问法与 q69 不同，避免重复）"
+      "note": "站 26 新写的 holdout（问法与 q69 不同，避免重复）",
+      "mustInclude": [
+        "2次"
+      ],
+      "mustMatchAny": []
     },
     {
       "id": "q98",
@@ -800,7 +1230,16 @@
       "expected": [
         "kb-exchange-freight"
       ],
-      "note": "站 26 新写的 holdout"
+      "note": "站 26 新写的 holdout",
+      "mustInclude": [
+        "运费"
+      ],
+      "mustMatchAny": [
+        "用户承担",
+        "买家",
+        "自行承担",
+        "不代付"
+      ]
     },
     {
       "id": "q99",
@@ -809,7 +1248,16 @@
       "expected": [
         "kb-coupon-usage-scope"
       ],
-      "note": "站 26 新写的 holdout"
+      "note": "站 26 新写的 holdout",
+      "mustInclude": [
+        "品类"
+      ],
+      "mustMatchAny": [
+        "仅限",
+        "不参与",
+        "不能",
+        "不可"
+      ]
     },
     {
       "id": "q100",
@@ -818,7 +1266,11 @@
       "expected": [
         "kb-refund-arrival"
       ],
-      "note": "站 26 新写的 holdout"
+      "note": "站 26 新写的 holdout",
+      "mustInclude": [
+        "3个工作日"
+      ],
+      "mustMatchAny": []
     },
     {
       "id": "q101",
@@ -827,7 +1279,11 @@
       "expected": [
         "kb-invoice-timing"
       ],
-      "note": "站 26 新写的 holdout"
+      "note": "站 26 新写的 holdout",
+      "mustInclude": [
+        "作废"
+      ],
+      "mustMatchAny": []
     },
     {
       "id": "q102",
@@ -836,7 +1292,11 @@
       "expected": [
         "kb-return-refund-route"
       ],
-      "note": "站 26 新写的 holdout"
+      "note": "站 26 新写的 holdout",
+      "mustInclude": [
+        "2个工作日"
+      ],
+      "mustMatchAny": []
     },
     {
       "id": "q103",
@@ -845,7 +1305,16 @@
       "expected": [
         "kb-return-amount"
       ],
-      "note": "站 27 新写的 holdout"
+      "note": "站 27 新写的 holdout",
+      "mustInclude": [
+        "优惠券"
+      ],
+      "mustMatchAny": [
+        "不含",
+        "不包含",
+        "不包括",
+        "不参与"
+      ]
     },
     {
       "id": "q104",
@@ -854,7 +1323,11 @@
       "expected": [
         "kb-refund-partial"
       ],
-      "note": "站 27 新写的 holdout"
+      "note": "站 27 新写的 holdout",
+      "mustInclude": [
+        "50%"
+      ],
+      "mustMatchAny": []
     },
     {
       "id": "q105",
@@ -863,7 +1336,13 @@
       "expected": [
         "kb-logistics-insurance"
       ],
-      "note": "站 27 新写的 holdout"
+      "note": "站 27 新写的 holdout",
+      "mustInclude": [
+        "运费"
+      ],
+      "mustMatchAny": [
+        "平台"
+      ]
     },
     {
       "id": "q106",
@@ -872,7 +1351,11 @@
       "expected": [
         "kb-exchange-difference"
       ],
-      "note": "站 27 新写的 holdout"
+      "note": "站 27 新写的 holdout",
+      "mustInclude": [
+        "50元"
+      ],
+      "mustMatchAny": []
     },
     {
       "id": "q107",
@@ -881,7 +1364,11 @@
       "expected": [
         "kb-price-protection"
       ],
-      "note": "站 27 新写的 holdout"
+      "note": "站 27 新写的 holdout",
+      "mustInclude": [
+        "10%"
+      ],
+      "mustMatchAny": []
     },
     {
       "id": "q108",
@@ -890,7 +1377,16 @@
       "expected": [
         "kb-coupon-refund"
       ],
-      "note": "站 27 新写的 holdout"
+      "note": "站 27 新写的 holdout",
+      "mustInclude": [
+        "优惠券"
+      ],
+      "mustMatchAny": [
+        "不予",
+        "不返",
+        "不退还",
+        "不退"
+      ]
     }
   ]
 }

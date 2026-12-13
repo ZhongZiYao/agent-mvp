@@ -163,6 +163,7 @@
 | 文档解析 | MinerU（自托管） | `MVP_MINERU_SELF_HOSTED=true` |
 | 评估 | `RagGoldenSetTest` + `docs/notes/station31-evals` | 检索口径可复算 |
 | 评估（站 33） | `docs/notes/station33-recall-k-evaluation.md` | **Recall@1/@3/@5 三档** + 召回天花板 + 干净语料对照跑 |
+| 评估（站 34） | `docs/notes/station34-e2e-and-evidence-gate.md` | **端到端（答复口径）99.0%** + 证据闸门量化（误拦 0 / 挡住 1 条） |
 
 ### 7. 出站与前端
 
@@ -222,7 +223,7 @@
 | B4 | **语义缓存** | `semanticcache` 能力 | ❌ | 直接省模型调用费 |
 | B5 | **槽位填充** | `slotfilling` 能力 | ❌ | 多轮收集订单号/手机号（我们现在是「用户一次说全」） |
 | B6 | **转人工 / 死信 / CSAT / badcase** | `handoff` / `deadletter` / `csat` / `badcase` 四个能力 | ❌ | ★ 对客服 demo 来说，**转人工**是最有说服力的缺口 |
-| B7 | **评估与回放** | `eval` 能力 + 模型回放捕获 | ⚠️ 只有 RAG golden set | 把 RAG 评估扩成「整链路评估」 |
+| B7 | **评估与回放** | `eval` 能力 + 模型回放捕获 | ⚠️ 站 34 已补【整链路评估】（端到端答复口径 99.0%） | 仍缺【模型回放捕获】（把一次真实对话重放回评测集） |
 | B8 | **知识缺口闭环** | `knowledgegap` 能力 | ❌ | 知识库后台已有 ⇒ 差一个「未命中 → 进候选 → 复评 → 发布」的闭环 |
 | B9 | **配额与限流** | `safety/quota` + 主体配额 | ⚠️ 只有会话并发门（5） | — |
 

@@ -7,7 +7,7 @@
 **技术栈**：AgentScope Java 2.0.5 · Spring Boot 4.1.3 · Java 21 · Spring MVC（站 7 从 WebFlux 换掉）
 **前端**：Vue 3.5 + TypeScript 6 + Vite 8 + Pinia 2 + Element Plus（站 9）
 **持久化**：PostgreSQL 17 + pgvector（业务库与向量库同库）· Redis（框架扩展件，自带版本 CAS）· Docker 多阶段构建 · GitHub Actions
-**测试**：后端 480 条 + 前端 85 条（客服端 60 + 管理台 25）全绿，全部用假模型，不联网、不烧 token
+**测试**：后端 483 条 + 前端 85 条（客服端 60 + 管理台 25）全绿，全部用假模型，不联网、不烧 token
 
 > 📌 **现状总览与差距清单**（2026-12-12 重做）：`docs/notes/agent-mvp-status-and-gaps.md`
 > —— 已完成工作（分 9 个模块）+ 与 ragent / customer_work 的逐项差距 + 建议顺序。
@@ -181,7 +181,8 @@ Vue 3 + TypeScript + Vite + Pinia + Element Plus（**零新增依赖**）：
 
 按优先级：
 
-1. ~~**知识检索（RAG）**~~ —— ✅ **已完成**（站 19~31：混合检索 + RRF + 漏斗三段 + 精排 + 证据闸门 + 管理台 + MQ 异步切块）。
+1. ~~**知识检索（RAG）**~~ —— ✅ **已完成**（站 19~34：混合检索 + RRF + 漏斗三段 + 精排 + 证据闸门 + 管理台 + MQ 异步切块；
+   评测分**检索口径**（R@1/@3/@5 + 误召回 + 答案完整率）与**答复口径**（端到端，答复正确率 99.0%）。）
 2. ~~**真实业务数据**~~ —— ✅ **已完成**（站 7：`OrderTools` 查 `cs_order` 真表）。
 3. **MCP 工具接入** —— 通过 `toolkit.registerMcpClient` 挂外部工具（ragent 有 `AgentMcpClients` + `McpToolProxy` 可对照）。
 4. **接入层工程** —— 鉴权 ✅ / 幂等 ❌ / 多租户 ❌ / 后台管理 ⚠️（有知识管理台，无运营后台）。
@@ -378,6 +379,8 @@ agent-mvp/
 ├── docker-compose.yml               app + postgres(pgvector) + redis
 ├── .github/workflows/ci.yml         后端 + 前端 + 镜像三道门禁（零 secret）
 └── scripts/                         check-minimax.ps1 · mock_openai.py
+                                    · annotate_golden_set.py（生成并自校验答复判据）
+                                    · e2e_answer_eval.py（端到端答复口径评估 · --rejudge 可只重判）
 ```
 
 装配层全部手写：`Model` bean、中间件链、权限上下文、状态存储、装配快照逐项自己装配，

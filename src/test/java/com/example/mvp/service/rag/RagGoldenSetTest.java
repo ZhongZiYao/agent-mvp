@@ -197,4 +197,127 @@ class RagGoldenSetTest {
         assertEquals(51, corpus.size(),
                 "语料条数变了（init SQL 是真相来源）—— 评测集也要跟着复核");
     }
+
+    // ─────────────────── 站 34：答复口径的判据（mustInclude / mustMatchAny）──────────
+
+    /**
+     * ★ 站 34-01：<b>每条有答案用例都必须有「答复口径」判据</b>。
+     *
+     * <h3>为什么这是门禁而不只是注释</h3>
+     * <p>黄金集原来只有「检索口径」（{@code expected} 指向政策 id）⇒ 只能量
+     * 「检索有没有找到那条政策」。而用户看到的是<b>模型写出来的答复</b> ——
+     * 检索对 ≠ 答得对。
+     * <br>⇒ 站 34 给每条用例补了 {@code mustInclude} / {@code mustMatchAny}
+     * （回答里必须出现的事实）。<b>漏写一条 ⇒ 那条用例就永远不进端到端统计</b>，
+     * 而指标会安静地少算一条 ⇒ 门禁把「漏写」变成红的。</p>
+     */
+    @Test
+    @DisplayName("站34-01：每条有答案用例都必须登记答复判据（漏写 ⇒ 端到端指标少算一条）")
+    void everyAnswerableCaseHasAnswerCriteria() throws Exception {
+        List<String> missing = new ArrayList<>();
+        for (Map<String, Object> one : cases(goldenSet())) {
+            @SuppressWarnings("unchecked")
+            List<String> expected = (List<String>) one.get("expected");
+            if (expected.isEmpty()) {
+                continue;
+            }
+            List<?> mustInclude = (List<?>) one.get("mustInclude");
+            List<?> mustMatchAny = (List<?>) one.get("mustMatchAny");
+            boolean empty = (mustInclude == null || mustInclude.isEmpty())
+                    && (mustMatchAny == null || mustMatchAny.isEmpty());
+            if (empty) {
+                missing.add(String.valueOf(one.get("id")));
+            }
+        }
+        assertTrue(missing.isEmpty(),
+                "这些有答案用例没有答复判据（端到端统计会漏掉它们）：\n  "
+                        + String.join("\n  ", missing));
+    }
+
+    /**
+     * ★ 站 34-02：<b>判据必须与语料同源</b>。
+     *
+     * <p>「答复里必须出现『3 个工作日』」这句话，只有当语料里真的写了 3 个工作日时才成立。
+     * 判据一旦脱离语料（改政策忘了改判据 / 手写判据写错），它就会变成
+     * <b>「拿自己编的事实判自己」</b> —— 永远匹配不上，指标一路下滑却没人知道为什么。</p>
+     *
+     * <p>⇒ 每条 mustInclude 都必须能在<b>对应政策原文</b>里找到；
+     * mustMatchAny 至少有一条要在。这条门禁是站 34 的判据能站住的前提。</p>
+     */
+    @Test
+    @DisplayName("站34-02：答复判据必须与语料同源（改政策忘了改判据 ⇒ 门禁红）")
+    void answerCriteriaComeFromTheCorpus() throws Exception {
+        Map<String, String> corpus = corpusFrom(Path.of("postgres", "init", "01-schema.sql"));
+        List<String> problems = new ArrayList<>();
+        for (Map<String, Object> one : cases(goldenSet())) {
+            @SuppressWarnings("unchecked")
+            List<String> expected = (List<String>) one.get("expected");
+            if (expected.isEmpty()) {
+                continue;
+            }
+            String docId = expected.get(0);
+            String row = corpus.get(docId);
+            if (row == null) {
+                problems.add(one.get("id") + " → 语料里没有 " + docId);
+                continue;
+            }
+            // corpusFrom 的 value 形如「title|content|source|category」⇒ 正文是第 2 段
+            String content = normalize(row.split("\\|", -1)[1]);
+            List<?> mustInclude = (List<?>) one.get("mustInclude");
+            if (mustInclude != null) {
+                for (Object phrase : mustInclude) {
+                    if (!content.contains(normalize(String.valueOf(phrase)))) {
+                        problems.add(one.get("id") + " → mustInclude「" + phrase + "」不在 "
+                                + docId + " 的原文里");
+                    }
+                }
+            }
+            List<?> mustMatchAny = (List<?>) one.get("mustMatchAny");
+            if (mustMatchAny != null && !mustMatchAny.isEmpty()) {
+                boolean any = false;
+                for (Object phrase : mustMatchAny) {
+                    if (content.contains(normalize(String.valueOf(phrase)))) {
+                        any = true;
+                        break;
+                    }
+                }
+                if (!any) {
+                    problems.add(one.get("id") + " → mustMatchAny 一条都不在 " + docId + " 的原文里");
+                }
+            }
+        }
+        assertTrue(problems.isEmpty(),
+                "答复判据与语料不同源（判据是「拿自己编的事实判自己」）：\n  "
+                        + String.join("\n  ", problems));
+    }
+
+    /** 站 34：相邻主题用例集（证据闸门专用）—— 必须是「无答案」用例，且 id 不与黄金集重复。 */
+    @Test
+    @DisplayName("站34-03：相邻主题用例集必须存在、全部无答案、id 不与黄金集重复")
+    void adjacentSetIsWellFormed() throws Exception {
+        Path path = Path.of("src", "test", "resources", "rag", "adjacent-set.json");
+        assertTrue(Files.exists(path), "找不到相邻主题用例集：" + path.toAbsolutePath());
+        Map<String, Object> root = new com.fasterxml.jackson.databind.ObjectMapper()
+                .readValue(Files.readString(path, StandardCharsets.UTF_8), Map.class);
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> adjacent = (List<Map<String, Object>>) root.get("cases");
+        assertFalse(adjacent.isEmpty(), "相邻主题用例集不能为空");
+        Set<String> goldenIds = new LinkedHashSet<>();
+        for (Map<String, Object> one : cases(goldenSet())) {
+            goldenIds.add(String.valueOf(one.get("id")));
+        }
+        for (Map<String, Object> one : adjacent) {
+            @SuppressWarnings("unchecked")
+            List<String> expected = (List<String>) one.get("expected");
+            assertTrue(expected.isEmpty(),
+                    "相邻主题用例 " + one.get("id") + " 必须是无答案用例（它的用途就是量闸门）");
+            assertFalse(goldenIds.contains(String.valueOf(one.get("id"))),
+                    "相邻用例 id 与黄金集重复：" + one.get("id"));
+        }
+    }
+
+    /** 归一化：去掉所有空白（中文语料里的空格不该影响判定）。 */
+    private static String normalize(String text) {
+        return text == null ? "" : text.replaceAll("\\s+", "");
+    }
 }
