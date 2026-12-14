@@ -50,8 +50,11 @@ import java.util.concurrent.atomic.AtomicReference;
  *   <li><b>正常收尾</b>：权威终稿 = 治理链改写后的最终结果事件
  *       （含站 14 的金额接地修正、站 3 的脱敏）；
  *       没有最终结果时退回逐片累积的内容；</li>
- *   <li><b>中途出错 / 客户端断开</b>：用户已经看到的就是那半截 ⇒ 落库与审计都记这半截，
+ *   <li><b>中途出错</b>（agent 自己失败）：用户已经看到的就是那半截 ⇒ 落库与审计都记这半截，
  *       并用 {@code finish_reason=ERROR} 与 {@code CHAT_REPLY_INTERRUPTED} 标出「没答完」。</li>
+ *   <li><b>★ 站 41：客户端断开（刷新 / 关标签页 / 切走）不再算「没答完」</b>——
+ *       那一轮照样跑完、照样落库<b>完整正文 + {@code COMPLETED}</b>；
+ *       用户刷新回来拉历史就能看到完整答复（实测：旧行为下库里只剩「我这」两个字）。</li>
  * </ul>
  *
  * <h3>三条纪律（站 6/站 7 已定）</h3>
@@ -143,6 +146,10 @@ public class ChatStreamController {
         //   没有它，done 帧只能带逐片累积的内容，而流里没有金额修正 ⇒ 用户看到的仍是错数字。
         AtomicReference<String> finalText = new AtomicReference<>();
 
+        // ★ 站 41：客户端是否已经走了（刷新 / 关标签页 / 切走）。
+        //   ★ 它【不是】「这一轮取消」—— 那一轮照样跑完、照样落库完整答复。
+        AtomicBoolean clientGone = new AtomicBoolean(false);
+
         // ★ 租约在这里拿，但【不能在方法返回时释放】—— 流还没结束。
         //   释放挂在下面三条收尾路径上（complete / error / 客户端断开）。
         ChatSessionService.Lease lease;
@@ -160,7 +167,10 @@ public class ChatStreamController {
         emitter.onTimeout(() -> handleTimeout(emitter, httpResponse, finished, accumulated, sessionId, lease, completed));
         emitter.onError(ex -> {
             log.debug("[sse] client error, sessionId={}: {}", sessionId, ex.getMessage());
-            lease.close();
+            // ★ 站 41：客户端断开【不关租约】—— 这一轮还在跑，
+            //   它占着的并发槽位与会话锁要等到它真正收尾（sendDone / sendError）才释放。
+            //   （提前释放 ⇒ 同一个会话的新请求会和它并发写状态 ⇒ 又是一轮「互相干扰」。）
+            clientGone.set(true);
         });
 
         try {
@@ -201,11 +211,11 @@ public class ChatStreamController {
                     .contextWrite(ctx -> ctx.put(CurrentUserContext.CONTEXT_KEY, userId))
                     .subscribe(
                             delta -> send(emitter, httpResponse, SseFrame.delta(delta), accumulated,
-                                    finished, sessionId, lease),
+                                    finished, sessionId, lease, clientGone),
                             error -> sendError(emitter, httpResponse, error, finished, sessionId, lease,
                                     accumulated, completed),
                             () -> sendDone(emitter, httpResponse, accumulated, finished, sessionId, lease,
-                                    finalText, completed));
+                                    finalText, completed, clientGone));
         } catch (Exception e) {
             // 装配阶段就失败（例如模型没配好）—— 也要把错误送出去并释放租约
             sendError(emitter, httpResponse, e, finished, sessionId, lease, accumulated, completed);
@@ -274,8 +284,8 @@ public class ChatStreamController {
     private void send(SseEmitter emitter, HttpServletResponse httpResponse, SseFrame frame,
                       StringBuffer accumulated,
                       AtomicBoolean finished, String sessionId,
-                      ChatSessionService.Lease lease) {
-        if (finished.get()) {
+                      ChatSessionService.Lease lease, AtomicBoolean clientGone) {
+        if (finished.get() || clientGone.get()) {
             return;
         }
         try {
@@ -289,13 +299,40 @@ public class ChatStreamController {
             }
         } catch (IOException | IllegalStateException e) {
             // IOException = 客户端断开；IllegalStateException = 连接已超时或已关闭
-            log.debug("[sse] send failed, stream closed: {}", e.getMessage());
-            finished.set(true);
-            // ★ 站 14：客户端断开也是「中途断」—— 用户已经看到了这半截，
-            //   它就是「用户实际看到的输出」⇒ 照常落库 + 审计，并标出「没答完」。
-            //   （已出网的字节无法撤回 —— 流式的固有性质；能做的只有如实留痕。）
-            persistAndAudit(lease, accumulated.toString(), FINISH_ERROR, AUDIT_INTERRUPTED);
+            log.debug("[sse] send failed, client gone: {}", e.getMessage());
+            // ★★ 站 41：【客户端断开 ≠ 这一轮取消】。
+            //   旧行为：finished.set(true) + 立刻把半截落库成 ERROR
+            //     ⇒ agent 其实还在跑，但输出被丢弃、完整答案永远拿不到
+            //     ⇒ 用户刷新一下就丢掉整轮回复（实测：库里只剩「我这」两个字）。
+            //   新行为：只停【推送】，让这一轮跑完
+            //     ⇒ 收尾路径（sendDone）照常落库【完整正文 + COMPLETED】
+            //     ⇒ 用户刷新回来拉历史，能看到完整答复。
+            //   ⚠️ 这里【不能】提前关租约：那一轮还在跑，占着的并发槽位与会话锁
+            //     要到它真正收尾时才释放（否则同会话的新请求会与它并发写状态）。
+            clientGone.set(true);
         }
+    }
+
+    /**
+     * ★ 站 41：<b>这一轮该怎么记账</b>。
+     *
+     * <p>【口径变化】客户端断开（用户刷新 / 关标签页 / 切走）<b>不再</b>意味着「没答完」——
+     * agent 该跑完还是跑完，答复该落库还是落库。
+     * 只有两种情况算「没答完」：</p>
+     * <ol>
+     *   <li>agent 自己出错（工具炸了 / 上游断了）；</li>
+     *   <li>终稿是空的（框架没给出任何正文）。</li>
+     * </ol>
+     *
+     * @param agentFailed 这一轮是不是【执行失败】（不是「客户端走了」）
+     * @param reply       权威终稿
+     * @return {@code finish_reason}
+     */
+    static String finishReasonOf(boolean agentFailed, String reply) {
+        if (agentFailed) {
+            return FINISH_ERROR;
+        }
+        return (reply == null || reply.isBlank()) ? FINISH_ERROR : FINISH_COMPLETED;
     }
 
     /**
@@ -336,7 +373,8 @@ public class ChatStreamController {
     private void sendDone(SseEmitter emitter, HttpServletResponse httpResponse, StringBuffer accumulated,
                           AtomicBoolean finished, String sessionId,
                           ChatSessionService.Lease lease,
-                          AtomicReference<String> finalText, AtomicBoolean completed) {
+                          AtomicReference<String> finalText, AtomicBoolean completed,
+                          AtomicBoolean clientGone) {
         if (!finished.compareAndSet(false, true)) {
             return;
         }
@@ -348,16 +386,19 @@ public class ChatStreamController {
         //   ⚠️ 这种情况下审计与消息表里看不出「这轮没答完」，
         //   合规复盘时会把空轮当成「用户问完我们答了空」。
         //   ⇒ 规则：**正常收尾必须有内容**。空终稿一律记成「没答完」。
+        // ★ 站 41：判定只看【agent 是不是真的失败】与【终稿有没有内容】——
+        //   「客户端断开」不再是「没答完」的理由（这一轮照样跑完、照样落库完整正文）。
         boolean answered = !reply.isBlank();
-        // 落库 + 审计：detail 必须是【用户实际看到的那份正文】。
+        // 落库 + 审计：detail 必须是【这一轮实际产出的那份正文】。
         // ★ userId 从租约里取 —— 回调跑在订阅线程上，拿不到 HttpServletRequest。
         // ★ 站 17：finish_reason 记「正常收尾」—— 之前一直传 null，
         //   结果库里分不清「正常答完」与「中途断了」。
         persistAndAudit(lease, reply,
-                answered ? FINISH_COMPLETED : FINISH_ERROR,
+                finishReasonOf(false, reply),
                 answered ? AUDIT_COMPLETED : AUDIT_INTERRUPTED);
         try {
             // done 帧照发：它带着【生效的会话号】，前端靠它回写会话号并刷新侧栏。
+            // ★ 站 41：客户端已经走了 ⇒ 这里会抛（被下面的 catch 吞掉）⇒ 不影响上面的落库。
             emitter.send(SseEmitter.event()
                     .name(SseFrame.EVENT_DONE)
                     .data(new SseFrame.DonePayload(sessionId, reply)));
@@ -376,6 +417,7 @@ public class ChatStreamController {
             // ⚠️ 必须 complete —— 否则连接一直挂着占资源（★ 站 32：只允许一次）
             completeOnce(emitter, completed);
             // ★ 释放租约（onCompletion 也会调，close 幂等）
+            //   ★ 站 41：这里才是释放的【正确时机】—— 这一轮真的收尾了。
             if (lease != null) {
                 lease.close();
             }
@@ -385,11 +427,14 @@ public class ChatStreamController {
     /**
      * 错误帧。
      *
-     * <p><b>★ 站 17：出错/中断时也要把【用户已经看到的那半截】落库</b>——
+     * <p><b>★ 站 17：出错时也要把【用户已经看到的那半截】落库</b>——
      * 否则库里没有这次对话的任何痕迹，回看与审计都缺一段。
      * 已出网的字节无法撤回（这是流式的固有性质），
      * 所以能做的只有：<b>如实留痕 + 标记结束原因</b>，
      * 让「这轮没答完」这件事在数据上可见。</p>
+     *
+     * <p>★ <b>站 41：这条路径是「agent 自己失败」</b>（工具炸了 / 上游断了），
+     * 与「客户端断开」是两回事 —— 客户端断开不走这里（那一轮照常跑完、照常落库）。</p>
      */
     private void sendError(SseEmitter emitter, HttpServletResponse httpResponse, Throwable error,
                            AtomicBoolean finished, String sessionId, ChatSessionService.Lease lease,
