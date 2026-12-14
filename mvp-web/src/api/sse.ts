@@ -26,10 +26,19 @@ import type { ChatStreamEvent, StreamDelta, StreamDone, StreamError } from '@/ty
  * {@link parseChunk} 按<b>字符偏移</b>推进，不受换行符形态影响。</p>
  */
 
-/** 解析出的原始帧：事件名 + data 文本。 */
+/**
+ * 解析出的原始帧：事件名 + data 文本 + <b>事件 id</b>。
+ *
+ * <p>★ 站 42：{@code id} 是 SSE 规范里的<b>续订游标</b> ——
+ * 服务端每帧带 {@code id:}，客户端记住最后一个，
+ * 断线重连时带上它（{@code Last-Event-ID}）⇒ 服务端重放它之后的帧。
+ * 没有 id 就没有续订（重连只能从头来）。</p>
+ */
 export interface RawFrame {
   event: string
   data: string
+  /** 事件 id（后端用 turn 内递增的 seq）。 */
+  id?: string
 }
 
 /** 增量解析的结果。 */
@@ -51,6 +60,8 @@ export function parseChunk(buffer: string): ParseResult {
 
   let event = ''
   let dataLines: string[] = []
+  // ★ 站 42：事件 id（SSE 规范字段）—— 续订的游标
+  let id: string | undefined
 
   // consumed：已构成完整帧的字符数（指向最后一个空行之后）
   let consumed = 0
@@ -68,10 +79,11 @@ export function parseChunk(buffer: string): ParseResult {
     if (line === '') {
       // 空行 = 一帧结束
       if (event !== '' || dataLines.length > 0) {
-        frames.push({ event, data: dataLines.join('\n') })
+        frames.push({ event, data: dataLines.join('\n'), id })
       }
       event = ''
       dataLines = []
+      id = undefined
       consumed = lineStart
       continue
     }
@@ -96,6 +108,9 @@ export function parseChunk(buffer: string): ParseResult {
       event = value
     } else if (field === 'data') {
       dataLines.push(value)
+    } else if (field === 'id') {
+      // ★ 站 42：SSE 规范的事件 id（续订游标）
+      id = value
     }
   }
 
@@ -129,6 +144,8 @@ export function toStreamEvent(frame: RawFrame): ChatStreamEvent | null {
         type: 'delta',
         text: payload.text,
         sessionId: typeof payload.sessionId === 'string' && payload.sessionId ? payload.sessionId : undefined,
+        id: frame.id,
+        turnId: typeof payload.turnId === 'string' && payload.turnId ? payload.turnId : undefined,
       }
     }
     case 'done': {
@@ -140,6 +157,7 @@ export function toStreamEvent(frame: RawFrame): ChatStreamEvent | null {
         type: 'done',
         sessionId: typeof payload.sessionId === 'string' ? payload.sessionId : '',
         reply: typeof payload.reply === 'string' ? payload.reply : '',
+        id: frame.id,
       }
     }
     case 'error': {
@@ -147,6 +165,7 @@ export function toStreamEvent(frame: RawFrame): ChatStreamEvent | null {
       return {
         type: 'error',
         message: payload && typeof payload.message === 'string' ? payload.message : '流式请求失败',
+        id: frame.id,
       }
     }
     default:

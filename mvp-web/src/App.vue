@@ -163,13 +163,21 @@ watch(
     }
     void loadAssembly()
     void chat.refreshSessions()
-    // ★ 阶段 B8：刷新后回到上次停留的会话。
-    //   ⚠️ 同样必须放在 watch 里而不是 onMounted —— 刷新时通常【还没登录】，
-    //   登录发生在挂载之后；写在 onMounted 里这段恢复逻辑永远不会执行。
-    const saved = chat.savedSessionId()
-    if (saved) {
-      void chat.openConversation(saved)
-    }
+    // ★ 站 42：刷新后先看有没有【正在进行的同一轮】⇒ 有就【续订】（接着流），
+    //   没有才回到上次停留的会话（拉历史）。
+    //   ⇒ 用户刷新页面后看到的还是那个会话、那条答复还在继续输出（业界的标准做法）。
+    void chat.restoreActiveTurn().then((resumed) => {
+      if (resumed) {
+        return
+      }
+      // ★ 阶段 B8：刷新后回到上次停留的会话。
+      //   ⚠️ 同样必须放在 watch 里而不是 onMounted —— 刷新时通常【还没登录】，
+      //   登录发生在挂载之后；写在 onMounted 里这段恢复逻辑永远不会执行。
+      const saved = chat.savedSessionId()
+      if (saved) {
+        void chat.openConversation(saved)
+      }
+    })
   },
   { immediate: true },
 )

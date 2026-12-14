@@ -1,0 +1,123 @@
+package com.example.mvp.chat;
+
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
+
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * ★ 站 42：<b>turn 事件日志 + 续订</b>的契约。
+ *
+ * <h3>钉住的行为（业界标准的 SSE 续订）</h3>
+ * <ol>
+ *   <li><b>一轮 = 一条只追加的事件日志</b>：帧按 seq 递增追加，顺序不变；</li>
+ *   <li><b>续订 = 重放 + 实时</b>：带 {@code lastSeq} 回来 ⇒ 只补它没收到的那几帧；</li>
+ *   <li><b>不重不漏</b>：每个订阅者记着自己的游标 ⇒ 重复的帧被去重；</li>
+ *   <li><b>跑完之后仍可续订</b>：刷新回来晚一点，也能拿到最后的 done 帧。</li>
+ * </ol>
+ */
+class ChatTurnRegistryTest {
+
+    @Test
+    @DisplayName("站42-01：★ 一轮 = 只追加的事件日志（seq 递增、顺序不变）")
+    void framesAreAppendOnlyWithIncreasingSeq() {
+        ChatTurnRegistry registry = new ChatTurnRegistry();
+        String turnId = registry.openTurn("u1", "s1");
+        ChatTurnRegistry.Turn turn = registry.turn(turnId);
+        assertNotNull(turn);
+
+        long s1 = registry.publish(turn, "delta", "第一段");
+        long s2 = registry.publish(turn, "delta", "第二段");
+        long s3 = registry.publish(turn, "done", "完整答复");
+
+        assertEquals(1L, s1);
+        assertEquals(2L, s2);
+        assertEquals(3L, s3);
+        assertEquals(3, turn.frameCount());
+    }
+
+    @Test
+    @DisplayName("站42-02：★ 续订只补【没收到的那几帧】（lastSeq 之后）")
+    void resumeReplaysOnlyMissedFrames() {
+        ChatTurnRegistry registry = new ChatTurnRegistry();
+        String turnId = registry.openTurn("u1", "s1");
+        ChatTurnRegistry.Turn turn = registry.turn(turnId);
+        registry.publish(turn, "delta", "第一段");
+        registry.publish(turn, "delta", "第二段");
+        registry.publish(turn, "done", "完整答复");
+
+        List<Long> replayed = registry.subscribe(turn, new SseEmitter(0L), 1L, () -> { }, () -> { });
+
+        assertEquals(List.of(2L, 3L), replayed, "只该补 seq>1 的两帧");
+    }
+
+    @Test
+    @DisplayName("站42-03：★ 实时推送与重放不重复（订阅者的游标去重）")
+    void livePublishIsNotDuplicatedForResumedSubscriber() {
+        ChatTurnRegistry registry = new ChatTurnRegistry();
+        String turnId = registry.openTurn("u1", "s1");
+        ChatTurnRegistry.Turn turn = registry.turn(turnId);
+        registry.publish(turn, "delta", "第一段");
+
+        // 先订阅（从头重放 ⇒ 收到第 1 帧），再实时来一帧 ⇒ 只应多这一帧
+        List<Long> replayed = registry.subscribe(turn, new SseEmitter(0L), 0L, () -> { }, () -> { });
+        assertEquals(List.of(1L), replayed);
+
+        long live = registry.publish(turn, "delta", "第二段");
+        assertEquals(2L, live, "实时帧的 seq 继续往后排");
+        assertEquals(2, turn.frameCount());
+    }
+
+    @Test
+    @DisplayName("站42-04：★ 这一轮跑完后仍可续订（拿到 done 帧）—— 刷新回来晚一点也能看到终稿")
+    void finishedTurnCanStillBeResumed() {
+        ChatTurnRegistry registry = new ChatTurnRegistry();
+        String turnId = registry.openTurn("u1", "s1");
+        ChatTurnRegistry.Turn turn = registry.turn(turnId);
+        registry.publish(turn, "delta", "正文");
+        registry.completeTurn(turnId, "完整答复");
+        assertTrue(turn.done());
+        assertEquals("完整答复", turn.reply());
+
+        boolean[] finished = { false };
+        List<Long> replayed = registry.subscribe(turn, new SseEmitter(0L), 0L,
+                () -> { }, () -> finished[0] = true);
+
+        assertEquals(List.of(1L), replayed, "跑完了也要把最后一帧重放给晚到的连接");
+        assertTrue(finished[0], "已经跑完 ⇒ 续订的连接要立刻收尾");
+    }
+
+    @Test
+    @DisplayName("站42-05：★ 归属校验 —— 别人的 turn 续订不到")
+    void turnBelongsToItsOwner() {
+        ChatTurnRegistry registry = new ChatTurnRegistry();
+        String turnId = registry.openTurn("u-alice", "s1");
+        ChatTurnRegistry.Turn turn = registry.turn(turnId);
+
+        assertEquals("u-alice", turn.userId());
+        assertNull(registry.turn("turn-不存在"));
+        assertFalse(registry.isRunning("turn-不存在"));
+        assertTrue(registry.isRunning(turnId));
+    }
+
+    @Test
+    @DisplayName("站42-06：★ framesSince 能取到游标之后的帧（排障/测试用）")
+    void framesSinceReturnsFramesAfterCursor() {
+        ChatTurnRegistry registry = new ChatTurnRegistry();
+        ChatTurnRegistry.Turn turn = registry.turn(registry.openTurn("u1", "s1"));
+        registry.publish(turn, "delta", "一");
+        registry.publish(turn, "delta", "二");
+
+        List<ChatTurnRegistry.Frame> after = turn.framesSince(1L);
+        assertEquals(1, after.size());
+        assertEquals(2L, after.get(0).seq());
+        assertEquals("delta", after.get(0).eventName());
+    }
+}

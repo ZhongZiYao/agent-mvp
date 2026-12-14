@@ -25,6 +25,8 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'pick', text: string): void
+  /** ★ 站 42：点消息旁的「重试」⇒ 把这条消息的 id 往上抛。 */
+  (e: 'retry', messageId: string): void
 }>()
 
 const scroller = ref<HTMLElement | null>(null)
@@ -113,6 +115,7 @@ watch(
       v-for="message in messages"
       :key="message.id"
       :message="message"
+      @retry="emit('retry', $event)"
     />
   </div>
 </template>

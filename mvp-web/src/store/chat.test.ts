@@ -5,16 +5,18 @@ import type { ChatStreamEvent } from '@/types/api'
 
 // vi.mock 会被提升到 import 之上，所以桩函数必须用 vi.hoisted 一起提升，
 // 否则工厂里引用它会撞 TDZ。
-const { chatStream, listConversations, conversationHistory, deleteConversation } = vi.hoisted(() => ({
-  chatStream: vi.fn(),
-  listConversations: vi.fn(),
-  conversationHistory: vi.fn(),
-  deleteConversation: vi.fn(),
-}))
-vi.mock('@/api/chatStream', () => ({ chatStream }))
+const { chatStream, resumeChatStream, listConversations, conversationHistory, deleteConversation } =
+  vi.hoisted(() => ({
+    chatStream: vi.fn(),
+    resumeChatStream: vi.fn(),
+    listConversations: vi.fn(),
+    conversationHistory: vi.fn(),
+    deleteConversation: vi.fn(),
+  }))
+vi.mock('@/api/chatStream', () => ({ chatStream, resumeChatStream }))
 vi.mock('@/api/conversation', () => ({ listConversations, conversationHistory, deleteConversation }))
 
-import { useChatStore, BUSY_HINT, PENDING_REPLY_HINT } from './chat'
+import { useChatStore, BUSY_HINT } from './chat'
 import { useAuthStore } from './auth'
 
 /** 造一个逐帧吐出事件的假流。 */
@@ -48,6 +50,7 @@ describe('chat store（流式一条路）', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     chatStream.mockReset()
+    resumeChatStream.mockReset()
     listConversations.mockReset()
     conversationHistory.mockReset()
     deleteConversation.mockReset()
@@ -252,7 +255,7 @@ describe('chat store（流式一条路）', () => {
     expect(chat.sessionId).toBeNull()
   })
 
-  it('★ 站40：流式进行中新建对话 ⇒ 【拒绝并提示】，不打断当前回复（不再 abort）', async () => {
+  it('★ 站42：★ 流式进行中新建对话 ⇒ 【允许换窗口】（那一轮在后台跑完，用户在这里发消息会被拒）', async () => {
     const { stream, release } = gatedStream({
       type: 'done',
       sessionId: 'NEW-SESSION',
@@ -267,20 +270,20 @@ describe('chat store（流式一条路）', () => {
 
     chat.newConversation()
 
-    // ★ 核心断言：窗口没换、消息没丢、给了一句提示
-    expect(chat.messages).toHaveLength(2)
-    expect(chat.messages[1].content).toContain('正在打字')
-    expect(chat.hint).toBe(BUSY_HINT)
+    // ★ 新语义：允许换窗口（不提示「有会话进行中」—— 那条提示只在【发消息被拒】时出现）
+    expect(chat.messages).toHaveLength(0)
+    expect(chat.sessionId).toBeNull()
+    expect(chat.hint).toBe('')
 
     release()
     await pending
 
-    // ★ 而且这条流【没有被掐断】—— done 帧照常被采纳（会话号写回）
-    expect(chat.sessionId).toBe('NEW-SESSION')
-    expect(chat.messages[1].status).toBe('done')
+    // ★ 旧流的帧属于旧窗口 ⇒ 不写进新窗口（代数守卫）
+    expect(chat.messages).toHaveLength(0)
+    expect(chat.sessionId).toBeNull()
   })
 
-  it('★ 站40：首条消息在飞时新建对话 ⇒ 拒绝（会话号仍是 null，不会串到别的窗口）', async () => {
+  it('★ 站42：首条消息在飞时新建对话 ⇒ 允许换窗口（会话号仍是 null）', async () => {
     const { stream, release } = gatedStream({
       type: 'done',
       sessionId: 'OLD-SESSION',
@@ -294,13 +297,14 @@ describe('chat store（流式一条路）', () => {
     expect(chat.sessionId).toBeNull()
 
     chat.newConversation()
-    expect(chat.hint).toBe(BUSY_HINT)
-    expect(chat.messages).toHaveLength(2)
+    // ★ 新语义：换窗口（不提示、不拦截）
+    expect(chat.hint).toBe('')
+    expect(chat.messages).toHaveLength(0)
 
     release()
     await pending
 
-    expect(chat.sessionId).toBe('OLD-SESSION')
+    expect(chat.sessionId).toBeNull()
   })
 
   it('★ 站40：流式进行中再发一条 ⇒ 拒绝（不追加第二个用户气泡）', async () => {
@@ -321,7 +325,7 @@ describe('chat store（流式一条路）', () => {
     await pending
   })
 
-  it('★ 站40：流式进行中切换会话 ⇒ 拒绝（不切窗口、不拉历史）', async () => {
+  it('★ 站42：流式进行中切换会话 ⇒ 允许切换（那一轮在后台跑完并落库）', async () => {
     const { stream, release } = gatedStream({ type: 'done', sessionId: 's-1', reply: '好' })
     chatStream.mockReturnValue(stream)
     const chat = useChatStore()
@@ -329,17 +333,23 @@ describe('chat store（流式一条路）', () => {
     const pending = chat.send('查询')
     await new Promise((r) => setTimeout(r, 0))
 
+    conversationHistory.mockResolvedValue({
+      sessionId: 's-other',
+      messages: [{ id: 9, messageId: 'm9', sessionId: 's-other', userId: 'u', role: 'USER', content: '别的话', createdAtMs: 1 }],
+      hasMore: false,
+      nextCursor: null,
+    })
     await chat.openConversation('s-other')
 
-    expect(chat.sessionId).toBeNull()
-    expect(conversationHistory).not.toHaveBeenCalled()
-    expect(chat.hint).toBe(BUSY_HINT)
+    // ★ 新语义：切过去了（不提示、不拦截）
+    expect(chat.sessionId).toBe('s-other')
+    expect(chat.hint).toBe('')
 
     release()
     await pending
   })
 
-  it('★ 站40：流式进行中新建对话被拒后，旧流的 error 帧仍归当前窗口', async () => {
+  it('★ 站42：不换窗口时，旧流的 error 帧仍归当前窗口', async () => {
     const { stream, release } = gatedStream({ type: 'error', message: '上游超时' })
     chatStream.mockReturnValue(stream)
     const chat = useChatStore()
@@ -347,7 +357,6 @@ describe('chat store（流式一条路）', () => {
     const pending = chat.send('查询')
     await new Promise((r) => setTimeout(r, 0))
 
-    chat.newConversation()
     release()
     await pending
 
@@ -472,46 +481,82 @@ describe('chat store（流式一条路）', () => {
     expect(chat.savedSessionId()).toBe('u-alice-s9')
   })
 
+  // ── ★ 站 42：并发拒绝时的「提示 + 重试」入口 ────────────────────────────
+
+  it('★ 站42：★ 后端拒绝（11003）⇒ 提示与【重试】落在用户发出的那条消息上', async () => {
+    chatStream.mockReturnValue(streamOf({
+      type: 'error',
+      message: '已有一个会话正在进行中，请等它回复完再发起新的会话',
+    }))
+    const chat = useChatStore()
+
+    await chat.send('我的订单到哪了')
+
+    expect(chat.messages).toHaveLength(1)
+    expect(chat.messages[0].role).toBe('user')
+    expect(chat.messages[0].retryable).toBe(true)
+    expect(chat.messages[0].retryHint).toContain('正在进行中')
+    expect(chat.hint).toContain('正在进行中')
+  })
+
+  it('★ 站42：点「重试」⇒ 把那条消息重新发一次', async () => {
+    chatStream.mockReturnValue(streamOf({ type: 'done', sessionId: 's-1', reply: '好' }))
+    const chat = useChatStore()
+
+    await chat.send('我的订单到哪了')
+    const first = chat.messages[0]
+    first.retryable = true
+
+    await chat.retry(first.id)
+
+    expect(chatStream).toHaveBeenCalledTimes(2)
+    // 重试后是一条新消息（内容相同）
+    expect(chat.messages[0].content).toBe('我的订单到哪了')
+    expect(chat.messages[0].retryable).toBeFalsy()
+  })
+
   // ── ★ 站 41：刷新回来时「上一轮还在跑」的补偿 ───────────────────────────
 
-  it('★ 站41：★ 刷新回来发现上一轮还在跑 ⇒ 提示 + 自动补拉到完整答复', async () => {
-    vi.useFakeTimers()
-    try {
-      // 第一次拉历史：只有用户消息（那一轮还没收尾落库）
-      conversationHistory.mockResolvedValueOnce({
-        sessionId: 's-1',
-        messages: [
-          { id: 1, messageId: 'm1', sessionId: 's-1', userId: 'u', role: 'USER', content: '问题', createdAtMs: 1 },
-        ],
-        hasMore: false,
-        nextCursor: null,
-      })
-      // 轮询时：assistant 消息出现了（那一轮跑完了）
-      conversationHistory.mockResolvedValue({
-        sessionId: 's-1',
-        messages: [
-          { id: 1, messageId: 'm1', sessionId: 's-1', userId: 'u', role: 'USER', content: '问题', createdAtMs: 1 },
-          { id: 2, messageId: 'm2', sessionId: 's-1', userId: 'u', role: 'ASSISTANT', content: '完整答复', createdAtMs: 2 },
-        ],
-        hasMore: false,
-        nextCursor: null,
-      })
+  it('★ 站42：★ 刷新后【续订】正在进行的同一轮 ⇒ 接着流，不是重新拉历史', async () => {
+    const auth = useAuthStore()
+    auth.user = { userId: 'u-alice', username: 'alice' }
+    // ★ 刷新前留下的记账：turn 号 + 游标 + 已经显示出来的正文
+    localStorage.setItem('mvp.activeTurn.u-alice', JSON.stringify({
+      turnId: 'turn-1',
+      sessionId: 's-1',
+      lastEventId: 7,
+      text: '已经显示的部分',
+    }))
+    // 续订：服务端把 lastEventId 之后的帧重放 + 接上实时推送
+    resumeChatStream.mockReturnValue(
+      streamOf(
+        { type: 'delta', text: '接着写的', id: '8', turnId: 'turn-1' } as ChatStreamEvent,
+        { type: 'done', sessionId: 's-1', reply: '已经显示的部分接着写的', id: '9' } as ChatStreamEvent,
+      ),
+    )
 
-      const chat = useChatStore()
-      await chat.openConversation('s-1')
+    const chat = useChatStore()
+    const restored = await chat.restoreActiveTurn()
 
-      expect(chat.hint).toBe(PENDING_REPLY_HINT)
-      expect(chat.messages).toHaveLength(1)
+    expect(restored).toBe(true)
+    expect(resumeChatStream).toHaveBeenCalledWith('turn-1', 7, expect.anything())
+    // ★ 已显示的正文 + 续订来的增量 = 完整内容
+    expect(chat.messages).toHaveLength(1)
+    expect(chat.messages[0].content).toBe('已经显示的部分接着写的')
+    expect(chat.messages[0].status).toBe('done')
+    // 这一轮结束了 ⇒ 记账清掉
+    expect(localStorage.getItem('mvp.activeTurn.u-alice')).toBeNull()
+  })
 
-      // 推进 2 秒 ⇒ 轮询一次 ⇒ 拿到完整答复
-      await vi.advanceTimersByTimeAsync(2100)
+  it('★ 站42：没有进行中的 turn ⇒ 刷新后不做任何续订（不打扰用户）', async () => {
+    const auth = useAuthStore()
+    auth.user = { userId: 'u-alice', username: 'alice' }
+    const chat = useChatStore()
 
-      expect(chat.messages).toHaveLength(2)
-      expect(chat.messages[1].content).toBe('完整答复')
-      expect(chat.hint).toBe('')
-    } finally {
-      vi.useRealTimers()
-    }
+    const restored = await chat.restoreActiveTurn()
+
+    expect(restored).toBe(false)
+    expect(resumeChatStream).not.toHaveBeenCalled()
   })
 
   it('★ 站41：★ 第一帧就带回会话号 ⇒ 立刻写回并落盘（刷新后能回到同一轮）', async () => {
