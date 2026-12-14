@@ -36,6 +36,11 @@ const props = defineProps<{
   message: ChatMessage
 }>()
 
+/**
+ * ★ 站 42：点「重试」时把这条消息的 id 抛给上层（store 负责重发）。
+ */
+const emit = defineEmits<{ (e: 'retry', messageId: string): void }>()
+
 const isUser = computed(() => props.message.role === 'user')
 const isStreaming = computed(() => props.message.status === 'streaming')
 const isError = computed(() => props.message.status === 'error')
@@ -106,6 +111,15 @@ async function copyContent(): Promise<void> {
           <span v-if="isStreaming" class="caret" aria-hidden="true"></span>
         </p>
         <MarkdownContent v-else :text="message.content" />
+      </div>
+
+      <!-- ★ 站 42：被拒绝的那条消息下方给「提示 + 重试」入口（业界的同款交互） -->
+      <div v-if="message.retryable" class="retry-row">
+        <span class="retry-hint">{{ message.retryHint || '有消息正在生成中，请稍后再试' }}</span>
+        <button class="retry-btn" type="button" title="重试这条消息" @click="emit('retry', message.id)">
+          <AppIcon name="refresh" :size="13" />
+          <span class="meta-text">重试</span>
+        </button>
       </div>
 
       <!-- 元信息行：状态 + 复制（放正文下方，而不是挤在右边） -->
@@ -226,6 +240,39 @@ async function copyContent(): Promise<void> {
   background: var(--c-accent);
   border-radius: 1px;
   animation: cursor-blink 1s ease-in-out infinite;
+}
+
+/* ★ 站 42：重试行（提示 + 重试按钮） */
+.retry-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 6px;
+  min-height: 20px;
+}
+
+.retry-hint {
+  font-size: 12px;
+  color: var(--c-text-dim);
+}
+
+.retry-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: var(--radius-sm);
+  font-size: 11px;
+  color: var(--c-text-faint);
+  transition:
+    opacity var(--t-fast) var(--ease),
+    background var(--t-fast) var(--ease);
+}
+
+.retry-btn:hover {
+  background: var(--c-surface-3);
+  color: var(--c-text-dim);
 }
 
 /* 元信息行 */

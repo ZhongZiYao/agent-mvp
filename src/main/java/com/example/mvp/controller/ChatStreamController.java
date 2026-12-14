@@ -2,6 +2,7 @@ package com.example.mvp.controller;
 
 import com.example.mvp.agent.MvpAgentFactory;
 import com.example.mvp.agent.stream.OutboundFilter;
+import com.example.mvp.chat.ChatTurnRegistry;
 import com.example.mvp.security.AuthInterceptor;
 import com.example.mvp.security.CurrentUserContext;
 import com.example.mvp.service.audit.AuditSink;
@@ -16,8 +17,11 @@ import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.MediaType;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import reactor.core.scheduler.Schedulers;
@@ -88,16 +92,22 @@ public class ChatStreamController {
     /** ★ 站 32：超时给用户的一句话。 */
     static final String SSE_TIMEOUT_MESSAGE = "响应超时，请重试";
 
+    /** ★ 站 42：续订时这一轮已经不在了（过期 / 不属于该用户）。 */
+    static final String TURN_EXPIRED_MESSAGE = "这次回复已经结束，请刷新页面查看";
+
     private final MvpAgentFactory agentFactory;
     private final ChatSessionService chatSessionService;
     /** ★ 站 14：审计写入方（可查询的留痕）。 */
     private final AuditSink auditSink;
+    /** ★ 站 42：turn 事件日志（续订用的底座）。 */
+    private final ChatTurnRegistry turnRegistry;
 
     public ChatStreamController(MvpAgentFactory agentFactory, ChatSessionService chatSessionService,
-                                AuditSink auditSink) {
+                                AuditSink auditSink, ChatTurnRegistry turnRegistry) {
         this.agentFactory = agentFactory;
         this.chatSessionService = chatSessionService;
         this.auditSink = auditSink;
+        this.turnRegistry = turnRegistry;
     }
 
     /**
@@ -132,7 +142,7 @@ public class ChatStreamController {
         try {
             sessionId = chatSessionService.resolveWritableSession(request.sessionId(), userId);
         } catch (RuntimeException e) {
-            sendError(emitter, httpResponse, e, finished, null, null, null, completed);
+            sendErrorDirect(emitter, httpResponse, e, finished, completed);
             return emitter;
         }
 
@@ -157,14 +167,23 @@ public class ChatStreamController {
             lease = chatSessionService.open(userId, sessionId);
         } catch (RuntimeException e) {
             // 并发超限 / 等锁超时 —— 直接把错误推给前端，不让它干等超时
-            sendError(emitter, httpResponse, e, finished, sessionId, null, null, completed);
+            sendErrorDirect(emitter, httpResponse, e, finished, completed);
             return emitter;
         }
+
+        // ★ 站 42：这一轮 = 一条【只追加的事件日志】（turn）。
+        //   首轮连接与后来的「续订」连接都是它的订阅者 ⇒ 同一个 turn 只有一份真相。
+        String turnId = turnRegistry.openTurn(userId, sessionId);
+        ChatTurnRegistry.Turn turn = turnRegistry.turn(turnId);
+        // ★ 先订阅、再产生事件（业界的顺序）：否则第一帧可能在订阅之前就 publish 了。
+        turnRegistry.subscribe(turn, emitter, 0L, () -> flush(httpResponse),
+                () -> completeOnce(emitter, completed));
 
         // ★ 客户端主动断开（关页面/切路由）时也要释放租约，
         //   否则槽位泄漏。这是「第四条收尾路径」，最容易漏。
         emitter.onCompletion(() -> lease.close());
-        emitter.onTimeout(() -> handleTimeout(emitter, httpResponse, finished, accumulated, sessionId, lease, completed));
+        emitter.onTimeout(() -> handleTimeout(turn, turnId, emitter, httpResponse, finished, accumulated,
+                sessionId, lease, completed));
         emitter.onError(ex -> {
             log.debug("[sse] client error, sessionId={}: {}", sessionId, ex.getMessage());
             // ★ 站 41：客户端断开【不关租约】—— 这一轮还在跑，
@@ -210,17 +229,60 @@ public class ChatStreamController {
                     //   contextWrite 写在链尾：它影响的是【上游】看到的 Context ⇒ 整条链都带着身份。
                     .contextWrite(ctx -> ctx.put(CurrentUserContext.CONTEXT_KEY, userId))
                     .subscribe(
-                            delta -> send(emitter, httpResponse, SseFrame.delta(delta, sessionId), accumulated,
-                                    finished, sessionId, lease, clientGone),
-                            error -> sendError(emitter, httpResponse, error, finished, sessionId, lease,
+                            delta -> send(turn, turnId, sessionId, delta, accumulated),
+                            error -> sendError(turn, turnId, emitter, httpResponse, error, finished, sessionId, lease,
                                     accumulated, completed),
-                            () -> sendDone(emitter, httpResponse, accumulated, finished, sessionId, lease,
-                                    finalText, completed, clientGone));
+                            () -> sendDone(turn, turnId, emitter, httpResponse, accumulated, finished, sessionId, lease,
+                                    finalText, completed));
         } catch (Exception e) {
             // 装配阶段就失败（例如模型没配好）—— 也要把错误送出去并释放租约
-            sendError(emitter, httpResponse, e, finished, sessionId, lease, accumulated, completed);
+            sendError(turn, turnId, emitter, httpResponse, e, finished, sessionId, lease, accumulated, completed);
         }
 
+        return emitter;
+    }
+
+    /**
+     * ★ 站 42：<b>续订</b> —— 刷新页面后接回【正在进行的同一轮】。
+     *
+     * <p>业界的标准做法（SSE 规范原生机制）：
+     * 客户端带着 {@code Last-Event-ID}（我们用 query 参数 {@code lastEventId}，
+     * 因为本项目用 fetch + ReadableStream 而不是 EventSource，带不了自定义头）回来，
+     * 服务端<b>先订阅、再重放</b> id 之后的帧 ⇒ 前端接着流式输出。</p>
+     *
+     * <p>★ 续订<b>不占用</b>并发槽位（那一轮已经在跑，槽位在它收尾时才释放）。</p>
+     *
+     * @param turnId     那一轮的 turn 号（前端从首帧里拿到）
+     * @param lastEventId 客户端已收到的最大 seq（0 = 从头重放）
+     */
+    @GetMapping(value = "/api/chat/stream/{turnId}", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public SseEmitter resume(@PathVariable String turnId,
+                             @RequestParam(value = "lastEventId", defaultValue = "0") long lastEventId,
+                             HttpServletRequest httpRequest,
+                             HttpServletResponse httpResponse) {
+        String userId = AuthInterceptor.currentUserId(httpRequest);
+        SseEmitter emitter = new SseEmitter(SSE_TIMEOUT_MILLIS);
+        AtomicBoolean completed = new AtomicBoolean(false);
+        ChatTurnRegistry.Turn turn = turnRegistry.turn(turnId);
+        if (turn == null || !userId.equals(turn.userId())) {
+            // ★ 业界的规矩：<b>不要用 5xx</b> —— EventSource 遇到非 200 会【永久停止重连】。
+            //   ⇒ 回一个 error 帧，让前端知道「这轮已经没了，重新拉历史」。
+            log.info("[sse] 续订失败（turn 不存在或不属于该用户）turnId={} userId={}", turnId, userId);
+            try {
+                emitter.send(SseEmitter.event()
+                        .name(SseFrame.EVENT_ERROR)
+                        .data(new SseFrame.ErrorPayload(TURN_EXPIRED_MESSAGE)));
+                flush(httpResponse);
+            } catch (IOException | IllegalStateException ignored) {
+                // 连接已经没了
+            }
+            completeOnce(emitter, completed);
+            return emitter;
+        }
+        log.info("[sse] 续订 turnId={} lastEventId={} 已产生帧数={}",
+                turnId, lastEventId, turn.frameCount());
+        turnRegistry.subscribe(turn, emitter, lastEventId, () -> flush(httpResponse),
+                () -> completeOnce(emitter, completed));
         return emitter;
     }
 
@@ -239,23 +301,19 @@ public class ChatStreamController {
      * 因为「Agent 推理时长不可预估」）。但它是「一旦有人把超时改成非 0 就会炸」的那种残缺
      * ⇒ 这里补齐，让它<b>配得上那个开关</b>。</p>
      */
-    void handleTimeout(SseEmitter emitter, HttpServletResponse httpResponse, AtomicBoolean finished,
+    void handleTimeout(ChatTurnRegistry.Turn turn, String turnId,
+                       SseEmitter emitter, HttpServletResponse httpResponse, AtomicBoolean finished,
                        StringBuffer accumulated, String sessionId,
                        ChatSessionService.Lease lease, AtomicBoolean completed) {
         log.warn("[sse] timeout, sessionId={}", sessionId);
         // ★ 与站 14 的 sendError 同一口径：HTTP 200 之后不能靠状态码报错，
         //   错误必须走流内事件 ⇒ 这里补一个 error 帧。
         if (finished.compareAndSet(false, true)) {
-            try {
-                emitter.send(SseEmitter.event()
-                        .name(SseFrame.EVENT_ERROR)
-                        .data(new SseFrame.ErrorPayload(SSE_TIMEOUT_MESSAGE)));
-                flush(httpResponse);
-            } catch (IOException | IllegalStateException e) {
-                // 响应已被容器关闭 ⇒ 帧发不出去。
-                //   此时连接会被断开 ⇒ 前端的 fetch 抛错 ⇒ 走它的 catch 分支（同样有交代）。
-                log.debug("[sse] send timeout frame failed: {}", e.getMessage());
-            }
+            // ★ 站 42：进事件日志 ⇒ 续订的连接也能知道「超时了」
+            turnRegistry.publish(turn, SseFrame.EVENT_ERROR,
+                    new SseFrame.ErrorPayload(SSE_TIMEOUT_MESSAGE));
+            // ★ 收尾责任只在 registry 一处
+            turnRegistry.completeTurn(turnId, "");
             // ★ 已出网的那半截照常落库 + 审计：这轮确实没答完（站 14 的口径）。
             persistAndAudit(lease, accumulated == null ? "" : accumulated.toString(),
                     FINISH_ERROR, AUDIT_INTERRUPTED);
@@ -263,7 +321,6 @@ public class ChatStreamController {
         if (lease != null) {
             lease.close();
         }
-        completeOnce(emitter, completed);
     }
 
     /**
@@ -280,37 +337,23 @@ public class ChatStreamController {
         }
     }
 
-    /** 把一帧推出去（并 flush，让它【立刻】出网）。 */
-    private void send(SseEmitter emitter, HttpServletResponse httpResponse, SseFrame frame,
-                      StringBuffer accumulated,
-                      AtomicBoolean finished, String sessionId,
-                      ChatSessionService.Lease lease, AtomicBoolean clientGone) {
-        if (finished.get() || clientGone.get()) {
+    /**
+     * ★ 站 42：把一段正文<b>追加到这一轮的事件日志</b>（并推给所有订阅者）。
+     *
+     * <p>【为什么不再直接往 emitter 写】首轮连接与后来的「续订」连接都是 turn 的订阅者
+     * ⇒ 只有一个写入口 ⇒ 续订者拿到的帧与首轮<b>完全一致</b>（含 id 与顺序）。</p>
+     *
+     * <p>★ 累积放在 publish <b>之前</b>：这一轮「产出了什么」与「客户端有没有收到」
+     * 是两件事（站 41：客户端断开不再掐断这一轮 ⇒ 落库要记的是这一轮的实际产出）。</p>
+     */
+    private void send(ChatTurnRegistry.Turn turn, String turnId, String sessionId, String delta,
+                      StringBuffer accumulated) {
+        if (delta == null || delta.isEmpty()) {
             return;
         }
-        try {
-            emitter.send(SseEmitter.event().name(frame.eventName()).data(frame.payload()));
-            // ★ 站 16：逐帧 flush —— 没有它，数据会卡在容器的响应缓冲里（默认 8KB），
-            //   答复只有 1~2KB ⇒ 永远填不满 ⇒ 只能在响应结束时一次性吐给浏览器（打字机效果消失）。
-            flush(httpResponse);
-            // ⚠️ 累积必须在 send 成功之后 —— 否则客户端已断开的流还会污染累积文本
-            if (frame.isDelta()) {
-                accumulated.append(frame.deltaText());
-            }
-        } catch (IOException | IllegalStateException e) {
-            // IOException = 客户端断开；IllegalStateException = 连接已超时或已关闭
-            log.debug("[sse] send failed, client gone: {}", e.getMessage());
-            // ★★ 站 41：【客户端断开 ≠ 这一轮取消】。
-            //   旧行为：finished.set(true) + 立刻把半截落库成 ERROR
-            //     ⇒ agent 其实还在跑，但输出被丢弃、完整答案永远拿不到
-            //     ⇒ 用户刷新一下就丢掉整轮回复（实测：库里只剩「我这」两个字）。
-            //   新行为：只停【推送】，让这一轮跑完
-            //     ⇒ 收尾路径（sendDone）照常落库【完整正文 + COMPLETED】
-            //     ⇒ 用户刷新回来拉历史，能看到完整答复。
-            //   ⚠️ 这里【不能】提前关租约：那一轮还在跑，占着的并发槽位与会话锁
-            //     要到它真正收尾时才释放（否则同会话的新请求会与它并发写状态）。
-            clientGone.set(true);
-        }
+        accumulated.append(delta);
+        turnRegistry.publish(turn, SseFrame.EVENT_DELTA,
+                new SseFrame.DeltaPayload(delta, sessionId, turnId));
     }
 
     /**
@@ -370,11 +413,12 @@ public class ChatStreamController {
     }
 
     /** 收尾帧：带完整答复与生效的会话号。 */
-    private void sendDone(SseEmitter emitter, HttpServletResponse httpResponse, StringBuffer accumulated,
+    private void sendDone(ChatTurnRegistry.Turn turn, String turnId,
+                          SseEmitter emitter, HttpServletResponse httpResponse,
+                          StringBuffer accumulated,
                           AtomicBoolean finished, String sessionId,
                           ChatSessionService.Lease lease,
-                          AtomicReference<String> finalText, AtomicBoolean completed,
-                          AtomicBoolean clientGone) {
+                          AtomicReference<String> finalText, AtomicBoolean completed) {
         if (!finished.compareAndSet(false, true)) {
             return;
         }
@@ -396,31 +440,22 @@ public class ChatStreamController {
         persistAndAudit(lease, reply,
                 finishReasonOf(false, reply),
                 answered ? AUDIT_COMPLETED : AUDIT_INTERRUPTED);
-        try {
-            // done 帧照发：它带着【生效的会话号】，前端靠它回写会话号并刷新侧栏。
-            // ★ 站 41：客户端已经走了 ⇒ 这里会抛（被下面的 catch 吞掉）⇒ 不影响上面的落库。
-            emitter.send(SseEmitter.event()
-                    .name(SseFrame.EVENT_DONE)
-                    .data(new SseFrame.DonePayload(sessionId, reply)));
-            flush(httpResponse);
-            // 空终稿 ⇒ 补一个错误帧：否则气泡是空的，用户什么都看不到。
-            // （错误已经在流内报了 ⇒ HTTP 状态码保持 200，这是 SSE 的正确姿势。）
-            if (!answered) {
-                emitter.send(SseEmitter.event()
-                        .name(SseFrame.EVENT_ERROR)
-                        .data(new SseFrame.ErrorPayload(EMPTY_REPLY_MESSAGE)));
-                flush(httpResponse);
-            }
-        } catch (IOException | IllegalStateException e) {
-            log.debug("[sse] send done failed: {}", e.getMessage());
-        } finally {
-            // ⚠️ 必须 complete —— 否则连接一直挂着占资源（★ 站 32：只允许一次）
-            completeOnce(emitter, completed);
-            // ★ 释放租约（onCompletion 也会调，close 幂等）
-            //   ★ 站 41：这里才是释放的【正确时机】—— 这一轮真的收尾了。
-            if (lease != null) {
-                lease.close();
-            }
+        // ★ 站 42：done 帧进事件日志 ⇒ 【续订的连接也会收到它】（前端据此结束这一轮）
+        turnRegistry.publish(turn, SseFrame.EVENT_DONE, new SseFrame.DonePayload(sessionId, reply));
+        // 空终稿 ⇒ 补一个错误帧：否则气泡是空的，用户什么都看不到。
+        // （错误已经在流内报了 ⇒ HTTP 状态码保持 200，这是 SSE 的正确姿势。）
+        if (!answered) {
+            turnRegistry.publish(turn, SseFrame.EVENT_ERROR,
+                    new SseFrame.ErrorPayload(EMPTY_REPLY_MESSAGE));
+        }
+        // ★ 这一轮落定 ⇒ 收掉所有还挂着的连接（首轮的 + 续订的）
+        //   ★ 收尾责任【只在 registry 一处】—— 它是唯一知道「谁订阅了这一轮」的地方；
+        //     controller 再 complete 一次就会重复（Spring 允许，但那是脏的）。
+        turnRegistry.completeTurn(turnId, reply);
+        // ★ 释放租约（onCompletion 也会调，close 幂等）
+        //   ★ 站 41：这里才是释放的【正确时机】—— 这一轮真的收尾了。
+        if (lease != null) {
+            lease.close();
         }
     }
 
@@ -436,7 +471,8 @@ public class ChatStreamController {
      * <p>★ <b>站 41：这条路径是「agent 自己失败」</b>（工具炸了 / 上游断了），
      * 与「客户端断开」是两回事 —— 客户端断开不走这里（那一轮照常跑完、照常落库）。</p>
      */
-    private void sendError(SseEmitter emitter, HttpServletResponse httpResponse, Throwable error,
+    private void sendError(ChatTurnRegistry.Turn turn, String turnId,
+                           SseEmitter emitter, HttpServletResponse httpResponse, Throwable error,
                            AtomicBoolean finished, String sessionId, ChatSessionService.Lease lease,
                            StringBuffer accumulated, AtomicBoolean completed) {
         log.error("[sse] stream failed, sessionId={}", sessionId, error);
@@ -447,28 +483,42 @@ public class ChatStreamController {
         //   审计动作标 INTERRUPTED ⇒ 审计能区分「答完了」与「没答完」。
         persistAndAudit(lease, accumulated == null ? "" : accumulated.toString(),
                 FINISH_ERROR, AUDIT_INTERRUPTED);
+        // ★ 站 42：error 帧也进事件日志 ⇒ 续订的连接同样知道「这一轮出错了」
+        turnRegistry.publish(turn, SseFrame.EVENT_ERROR,
+                new SseFrame.ErrorPayload(userFacingMessage(error)));
+        // ★ 收尾责任只在 registry 一处（见 sendDone 的同款说明）
+        turnRegistry.completeTurn(turnId, "");
+        // ⚠️ 站 14：这里用 complete() 而不是 completeWithError(error)。
+        //   原因：错误【已经在流内报过了】（error 帧），HTTP 响应早已是 200 且已提交 ——
+        //   再让 MVC 的异步错误分发去渲染响应体，只会出现
+        //   「No converter for LinkedHashMap with preset Content-Type 'text/event-stream'」
+        //   这种「响应已提交还试图写 body」的噪声（实测 8093）。
+        //   这正是业界那条共识：**HTTP 200 之后不能靠状态码报错，错误必须走流内事件**。
+        if (lease != null) {
+            lease.close();
+        }
+    }
+
+    /**
+     * ★ 站 42：<b>还没有 turn</b> 时的错误帧（并发超限 / 等锁超时 / 会话号非法）。
+     *
+     * <p>这几条路径发生在 turn 创建之前 ⇒ 只能直接往这条连接写。</p>
+     */
+    private void sendErrorDirect(SseEmitter emitter, HttpServletResponse httpResponse, Throwable error,
+                                 AtomicBoolean finished, AtomicBoolean completed) {
+        log.error("[sse] request rejected: {}", error.getMessage());
+        if (!finished.compareAndSet(false, true)) {
+            return;
+        }
         try {
-            // ★ 站 17：流式错误对用户只给一句话，技术细节只进日志。
-            //   （同步出口的 GlobalExceptionHandler 早就是这么做的，SSE 路径此前是漏的。）
-            String message = userFacingMessage(error);
             emitter.send(SseEmitter.event()
                     .name(SseFrame.EVENT_ERROR)
-                    .data(new SseFrame.ErrorPayload(message)));
+                    .data(new SseFrame.ErrorPayload(userFacingMessage(error))));
             flush(httpResponse);
         } catch (IOException | IllegalStateException e) {
             log.debug("[sse] send error failed: {}", e.getMessage());
         } finally {
-            // ⚠️ 站 14：这里用 complete() 而不是 completeWithError(error)。
-            //   原因：错误【已经在流内报过了】（error 帧），HTTP 响应早已是 200 且已提交 ——
-            //   再让 MVC 的异步错误分发去渲染响应体，只会出现
-            //   「No converter for LinkedHashMap with preset Content-Type 'text/event-stream」
-            //   这种「响应已提交还试图写 body」的噪声（实测 8093）。
-            //   这正是业界那条共识：**HTTP 200 之后不能靠状态码报错，错误必须走流内事件**。
-            // ★ 站 32：只允许一次（见 completeOnce）。
             completeOnce(emitter, completed);
-            if (lease != null) {
-                lease.close();
-            }
         }
     }
 

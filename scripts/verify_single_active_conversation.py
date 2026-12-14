@@ -74,6 +74,14 @@ def stream_chat(token, message, out, index):
     out[index] = frames
 
 
+def event_of(frame):
+    """取帧的事件名（帧的第一行可能是 id:，不能靠 split 取）。"""
+    for line in frame.split("\n"):
+        if line.startswith("event:"):
+            return line[6:].strip()
+    return "?"
+
+
 def main():
     global BASE
     ap = argparse.ArgumentParser()
@@ -105,17 +113,18 @@ def main():
     print("② 两个并发请求都结束，用时 %.1fs" % (time.time() - t0))
 
     for i, frames in enumerate(out):
-        kinds = [f.split("\n")[0] for f in (frames or [])]
+        # ★ 帧头第一行现在是 id:（站 42 加的续订游标）⇒ 不能用 split("\n")[0] 当帧名
+        kinds = [event_of(f) for f in (frames or [])]
         text = "\n".join(frames or [])
         print("── 第 %d 个请求：%d 帧 %s" % (i + 1, len(frames or []), kinds))
-        if "event:error" in text:
-            err = [f for f in frames if f.startswith("event:error")]
+        if any(event_of(x) == "error" for x in frames):
+            err = [f for f in frames if event_of(f) == "error"]
             print("   ⇒ 被拒：%s" % err[0].replace("\n", " ")[:220])
-        elif "event:done" in text:
+        elif any(event_of(x) == "done" for x in frames):
             print("   ⇒ 正常完成（完整答复）")
 
-    rejected = sum(1 for f in out if f and any(x.startswith("event:error") for x in f))
-    completed = sum(1 for f in out if f and any(x.startswith("event:done") for x in f))
+    rejected = sum(1 for f in out if f and any(event_of(x) == "error" for x in f))
+    completed = sum(1 for f in out if f and any(event_of(x) == "done" for x in f))
     print("③ 结论：正常完成 %d 个 / 被拒 %d 个" % (completed, rejected))
     if completed == 1 and rejected == 1:
         print("   ⇒ ★ 符合预期：同一用户同时只有一个对话在跑，另一个被明确拒绝（而不是互相打断）")

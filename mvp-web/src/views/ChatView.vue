@@ -16,6 +16,16 @@ function onSend(text: string): void {
   // send 内部自己 catch 了错误并落到气泡上，这里不需要再处理。
   void chat.send(text)
 }
+
+/**
+ * ★ 站 42：点消息旁的「重试」⇒ 把那条消息重新发一次。
+ *
+ * <p>场景：另开一个会话发消息时，上一轮还在生成 ⇒ 后端拒绝（11003）
+ * ⇒ 那条消息上出现「提示 + 重试」⇒ 那一轮结束后点一下即可再发。</p>
+ */
+function onRetry(messageId: string): void {
+  void chat.retry(messageId)
+}
 </script>
 
 <template>
@@ -26,7 +36,7 @@ function onSend(text: string): void {
       {{ chat.hint }}
     </div>
 
-    <MessageList :messages="chat.messages" @pick="onSend" />
+    <MessageList :messages="chat.messages" @pick="onSend" @retry="onRetry" />
 
     <ChatInput :disabled="chat.sending" @send="onSend" />
   </div>

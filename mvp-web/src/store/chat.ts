@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
-import { chatStream } from '@/api/chatStream'
+import { chatStream, resumeChatStream } from '@/api/chatStream'
 import {
   conversationHistory,
   deleteConversation,
@@ -35,8 +35,16 @@ import { useAuthStore } from './auth'
  * <h3>★ 站 40：一次只允许一个对话在进行中</h3>
  * <p>用户实测：<b>连续快速新建多个对话再提问</b>，只有最后一个完整，
  * 其余对话的回复都停在半截 ⇒ 旧行为是「新建对话 / 切会话时把在飞的流 abort 掉」。</p>
- * <p>现在改成：<b>有会话在回复时，不新建、不切换、不发送</b>，直接给一句提示；
+ * <p>现在改成：<b>同一个对话里不并发发第二条</b>（直接给一句提示）；
  * 跨标签页/多端的情形由<b>后端的单用户并发上限 = 1</b>兜底（后来的请求被拒）。</p>
+ *
+ * <h3>★ 站 42：刷新后接回「正在进行的同一轮」（业界的标准做法）</h3>
+ * <p>后端把每一轮问答记成<b>一条只追加的事件日志（turn）</b>，每帧带 SSE 的 {@code id:}；
+ * 前端记住 {@code (turnId, lastEventId, 已显示的正文)}，刷新后凭它
+ * <b>续订</b>（服务端重放它之后的帧 + 接上实时推送）⇒ 用户看到的是「接着流」，
+ * 而不是「重新拉历史看到最终答复」。</p>
+ * <p>而「另开一个会话去发消息」是允许的：那一轮还在跑 ⇒ 后端拒绝（11003）
+ * ⇒ 前端在<b>那条已发出的消息</b>上给提示 + <b>重试按钮</b>（业界同款交互）。</p>
  */
 /**
  * ★ 站 40：会话正在回复时的统一提示。
@@ -118,6 +126,95 @@ export const useChatStore = defineStore('chat', () => {
     return key ? localStorage.getItem(key) : null
   }
 
+  // ── ★ 站 42：进行中的 turn 记账（刷新后接回用的）────────────────────────
+  /** 进行中的那一轮：turn 号 + 会话号 + 已收到的最大事件 id + 已显示的正文。 */
+  interface ActiveTurn {
+    turnId: string
+    sessionId: string
+    lastEventId: number
+    text: string
+  }
+
+  /** 进行中的 turn（内存态）。 */
+  let activeTurn: ActiveTurn | null = null
+  /** 上次写 localStorage 的时刻（节流用：流式期间每帧都写太频繁）。 */
+  let lastTurnPersistAt = 0
+
+  /** activeTurn 的 storage key（按用户分键 ⇒ 换人登录不串）。 */
+  function activeTurnKey(): string | null {
+    const userId = useAuthStore().user?.userId
+    return userId ? 'mvp.activeTurn.' + userId : null
+  }
+
+  /** 记录进行中的 turn（收到带 turnId 的帧时）。 */
+  function rememberTurn(turnId: string, sessionId: string, eventId: number, text: string): void {
+    activeTurn = { turnId, sessionId, lastEventId: eventId, text }
+    const key = activeTurnKey()
+    if (!key) {
+      return
+    }
+    const now = Date.now()
+    if (now - lastTurnPersistAt < 300) {
+      return // 节流：流式期间每帧都写 localStorage 太频繁
+    }
+    lastTurnPersistAt = now
+    try {
+      localStorage.setItem(key, JSON.stringify(activeTurn))
+    } catch {
+      // 写不进去（隐私模式/配额）⇒ 不阻断对话
+    }
+  }
+
+  /** 记下最后收到的事件 id（续订游标）。 */
+  function touchTurnCursor(eventId: number, text: string): void {
+    if (!activeTurn) {
+      return
+    }
+    activeTurn.lastEventId = eventId
+    activeTurn.text = text
+    const key = activeTurnKey()
+    if (!key) {
+      return
+    }
+    try {
+      localStorage.setItem(key, JSON.stringify(activeTurn))
+    } catch {
+      // 忽略
+    }
+  }
+
+  /** 这一轮结束了 ⇒ 清掉记账。 */
+  function forgetTurn(): void {
+    activeTurn = null
+    lastTurnPersistAt = 0
+    const key = activeTurnKey()
+    if (key) {
+      try {
+        localStorage.removeItem(key)
+      } catch {
+        // 忽略
+      }
+    }
+  }
+
+  /** 读回记账（刷新后用）。 */
+  function readActiveTurn(): ActiveTurn | null {
+    const key = activeTurnKey()
+    if (!key) {
+      return null
+    }
+    try {
+      const raw = localStorage.getItem(key)
+      if (!raw) {
+        return null
+      }
+      const parsed = JSON.parse(raw) as ActiveTurn
+      return parsed && parsed.turnId ? parsed : null
+    } catch {
+      return null
+    }
+  }
+
   // 会话号一变就落盘（新建对话 ⇒ null ⇒ 清掉）。
   // ⚠️ flush 必须同步：默认的 'pre' 要等下一个 tick 才跑，
   //    用户「改完会话立刻关标签页」就会丢 —— 持久化必须【当场】生效。
@@ -166,7 +263,7 @@ export const useChatStore = defineStore('chat', () => {
     const controller = new AbortController()
     inflight = controller
 
-    append('user', content, 'done')
+    const userMessageId = append('user', content, 'done').id
     const placeholder = append('assistant', '', 'pending')
 
     try {
@@ -190,6 +287,16 @@ export const useChatStore = defineStore('chat', () => {
             target.content += event.text
             target.status = 'streaming'
           }
+          // ★ 站 42：记下 turn 号与游标 ⇒ 刷新后能【续订】接着流
+          if (event.turnId) {
+            const current = findById(placeholder.id)?.content ?? ''
+            const seq = Number(event.id ?? 0)
+            if (!activeTurn || activeTurn.turnId !== event.turnId) {
+              rememberTurn(event.turnId, sessionId.value ?? '', seq, current)
+            } else {
+              touchTurnCursor(seq, current)
+            }
+          }
         } else if (event.type === 'done') {
           // ★ 后端回话里带着生效的会话号（首条消息时后端生成的），以后续用它
           if (event.sessionId) {
@@ -207,16 +314,39 @@ export const useChatStore = defineStore('chat', () => {
               target.content = event.reply
             }
           }
+          // ★ 站 42：这一轮结束了 ⇒ 清掉续订记账
+          forgetTurn()
           // 会话行是首条消息时创建的 ⇒ 刷新侧栏列表
           void refreshSessions()
         } else if (event.type === 'error') {
-          const target = findById(placeholder.id)
-          if (target) {
-            target.status = 'error'
-            // ⚠️ 保留已收到的内容 —— 用户已经看到半截了，清空会闪回空白
-            target.content += (target.content ? '\n' : '') + `[流式错误] ${event.message}`
+          // ★ 站 42：后端拒绝（11003「有消息正在生成中」）时，
+          //   把提示与【重试入口】落在【用户发出的那条消息】上
+          //   （业界的同款交互：消息下方一行提示 + 旁边一个重试图标）
+          //   ⇒ 用户等那一轮结束后点一下就能再发。
+          const sent = findById(userMessageId)
+          const rejected = event.message.includes('正在进行中') || event.message.includes('稍后再试')
+          if (sent && rejected) {
+            sent.retryable = true
+            sent.retryHint = event.message
+            // 助手占位气泡没有内容 ⇒ 删掉（留个空气泡会让用户以为还在生成）
+            const empty = findById(placeholder.id)
+            if (empty && !empty.content) {
+              const index = messages.value.findIndex((m) => m.id === placeholder.id)
+              if (index >= 0) {
+                messages.value.splice(index, 1)
+              }
+            }
+            hint.value = event.message
+            forgetTurn()
+          } else {
+            const target = findById(placeholder.id)
+            if (target) {
+              target.status = 'error'
+              // ⚠️ 保留已收到的内容 —— 用户已经看到半截了，清空会闪回空白
+              target.content += (target.content ? '\n' : '') + `[流式错误] ${event.message}`
+            }
+            hint.value = '请求失败，见上方气泡'
           }
-          hint.value = '请求失败，见上方气泡'
         }
       }
     } catch (e) {
@@ -257,11 +387,11 @@ export const useChatStore = defineStore('chat', () => {
       hint.value = ''
       return
     }
-    // ★ 站 40：当前会话还在回复 ⇒ 不打断它，也不换窗口（详见 openConversation 的同名守卫）
-    if (sending.value) {
-      hint.value = BUSY_HINT
-      return
-    }
+    // ★ 站 42：**允许**在别的会话还在生成时另开会话（业界的同款交互）。
+    //   那一轮照常在后台跑完并落库（站 41）；这一轮如果用户在这里发消息，
+    //   后端会拒绝（11003）⇒ 那条消息上出现「提示 + 重试」（见 send 的 error 分支）。
+    //   ⚠️ 这里【不打断】在飞的流：abort 只是断掉前端的显示，
+    //   后端那一轮会继续跑完（站 41 的语义）。
     resetWindow()
   }
 
@@ -329,11 +459,8 @@ export const useChatStore = defineStore('chat', () => {
     if (id === sessionId.value) {
       return
     }
-    // ★ 站 40：当前会话还在回复 ⇒ 拒绝切换（否则切换会 abort 掉那条流 ⇒ 留下半截回复）
-    if (sending.value) {
-      hint.value = BUSY_HINT
-      return
-    }
+    // ★ 站 42：切换会话【不打断】正在跑的流（那一轮在后台跑完并落库）。
+    //   想看它跑完的样子？切回去即可（或者刷新后自动接回，见 restoreActiveTurn）。
     // ★ 本次切换的代数：拉取期间用户可能又切走 / 新建了对话
     const myGeneration = ++generation
     inflight?.abort()
@@ -348,11 +475,13 @@ export const useChatStore = defineStore('chat', () => {
         return
       }
       messages.value = page.messages.map(toChatMessage)
-      // ★ 站 41：历史里【最后一条是用户消息】⇒ 那一轮还没收尾
-      //   （assistant 消息是在轮次收尾时才落库的）⇒ 说明它还在跑。
-      //   典型场景：用户发完消息就刷新了页面 ⇒ 那条流还在后端跑（站 41 之后不会被掐断），
-      //   ⇒ 这里守着它跑完，跑完自动把完整答复显示出来。
-      if (looksStillRunning(messages.value)) {
+      // ★ 站 42：只有【确实有一轮在跑】（有 turn 记账且就是这个会话）才提示 + 补拉。
+      //   ⚠️ 不要再靠「历史最后一条是用户消息」去猜（站 41 的做法有假阳性：
+      //   上一轮失败时 assistant 消息没落库，历史里也会只剩一条 user 消息
+      //   ⇒ 会被误判成「还在跑」⇒ 白白提示 30 秒）。
+      //   真正的判据是【turn 记账】：那是后端告诉我们「这一轮确实在跑」的凭据。
+      const pending = readActiveTurn()
+      if (pending && pending.sessionId === id) {
         hint.value = PENDING_REPLY_HINT
         void watchPendingReply(id, myGeneration)
       }
@@ -361,6 +490,105 @@ export const useChatStore = defineStore('chat', () => {
         hint.value = `加载会话失败：${e instanceof Error ? e.message : String(e)}`
       }
     }
+  }
+
+  /**
+   * ★ 站 42：<b>刷新后接回「正在进行的同一轮」</b>（业界的标准做法）。
+   *
+   * <p>流程：读 localStorage 里的记账（turn 号 + 游标 + 已显示的正文）
+   * → 恢复那个会话窗口 → 把已显示的正文放回气泡 → 调续订端点
+   * ⇒ 服务端把这一轮<b>还没发出去的帧重放一遍</b>、再接上实时推送
+   * ⇒ 用户看到的是「接着流」，而不是「重新拉历史看到最终答复」。</p>
+   *
+   * @returns 是否有正在进行的轮次被接回
+   */
+  async function restoreActiveTurn(): Promise<boolean> {
+    const saved = readActiveTurn()
+    if (!saved) {
+      return false
+    }
+    const myGeneration = ++generation
+    messages.value = []
+    hint.value = ''
+    sessionId.value = saved.sessionId
+    // 已显示的那部分先放回气泡（用户刷新前已经看到的内容不能丢）
+    const bubble = append('assistant', saved.text, 'streaming')
+    activeTurn = saved
+
+    const controller = new AbortController()
+    inflight = controller
+    try {
+      for await (const event of resumeChatStream(saved.turnId, saved.lastEventId, controller.signal)) {
+        if (generation !== myGeneration) {
+          return false
+        }
+        if (event.type === 'delta') {
+          const target = findById(bubble.id)
+          if (target) {
+            target.content += event.text
+            target.status = 'streaming'
+          }
+          if (event.id) {
+            touchTurnCursor(Number(event.id), findById(bubble.id)?.content ?? saved.text)
+          }
+        } else if (event.type === 'done') {
+          const target = findById(bubble.id)
+          if (target) {
+            target.status = 'done'
+            if (event.reply) {
+              target.content = event.reply
+            }
+          }
+          forgetTurn()
+          void refreshSessions()
+        } else if (event.type === 'error') {
+          const target = findById(bubble.id)
+          if (target) {
+            target.status = 'error'
+            target.content += (target.content ? '\n' : '') + `[流式错误] ${event.message}`
+          }
+          forgetTurn()
+        }
+      }
+    } catch (e) {
+      // 续订失败 ⇒ 这一轮已经结束（或过期）⇒ 回退到「拉历史」，至少拿到最终答复
+      // eslint-disable-next-line no-console
+      console.warn('[chat] 续订失败，回退到拉历史：', e)
+      try {
+        const page = await conversationHistory(saved.sessionId)
+        if (generation === myGeneration) {
+          messages.value = page.messages.map(toChatMessage)
+        }
+      } catch {
+        // 拉不到就放弃（界面保持原样）
+      }
+      forgetTurn()
+    } finally {
+      if (inflight === controller) {
+        inflight = null
+      }
+    }
+    return true
+  }
+
+  /**
+   * ★ 站 42：<b>重试</b>一条被拒绝的消息。
+   *
+   * <p>场景：另开一个会话发消息时，上一轮还在生成 ⇒ 后端拒绝（11003）
+   * ⇒ 那条消息上出现「提示 + 重试」⇒ 那一轮结束后点一下即可再发。</p>
+   */
+  async function retry(messageId: string): Promise<void> {
+    const target = findById(messageId)
+    if (!target || target.role !== 'user') {
+      return
+    }
+    const content = target.content
+    // 把这条消息与它后面的气泡清掉（重试 = 重发这一轮）
+    const index = messages.value.findIndex((m) => m.id === messageId)
+    if (index >= 0) {
+      messages.value.splice(index, messages.value.length - index)
+    }
+    await send(content)
   }
 
   /** ★ 阶段 B：刷新侧栏会话列表。 */
@@ -400,6 +628,8 @@ export const useChatStore = defineStore('chat', () => {
     hint.value = ''
     sessionId.value = null
     sessions.value = []
+    // ★ 站 42：换人登录 ⇒ 上一人的 turn 记账不能留着
+    forgetTurn()
   }
 
   /** 按 id 从响应式数组里取 —— <b>拿到的是代理</b>，改它才触发重渲染。 */
@@ -435,6 +665,9 @@ export const useChatStore = defineStore('chat', () => {
     reset,
     // ★ 阶段 B8：刷新后恢复当前会话
     savedSessionId,
+    // ★ 站 42：刷新后接回正在进行的同一轮 / 重试被拒绝的消息
+    restoreActiveTurn,
+    retry,
     // 导出给测试用：状态机是纯逻辑，测它比测整条链路精确得多
     findById,
   }

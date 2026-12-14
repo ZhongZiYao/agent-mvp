@@ -216,7 +216,7 @@ class AuditConsistencyTest {
         RecordingAuditSink sink = new RecordingAuditSink();
         String text = "您好，您的订单已发货。";
         ChatStreamController controller = new ChatStreamController(
-                factory(new TextModel(text)), chatSessionService(), sink);
+                factory(new TextModel(text)), chatSessionService(), sink, new com.example.mvp.chat.ChatTurnRegistry());
 
         controller.stream(new ChatStreamController.ChatRequest(null, "我的订单到哪了"),
                 mockRequest("demo"), mockResponse());
@@ -236,7 +236,7 @@ class AuditConsistencyTest {
         // 这段正文足够长 ⇒ 脱敏件的「尾部保持」会留下一段没出网的尾巴
         String text = "您好，我正在为您查询订单信息，请稍等";
         ChatStreamController controller = new ChatStreamController(
-                factory(new FailingModel(text)), chatSessionService(), sink);
+                factory(new FailingModel(text)), chatSessionService(), sink, new com.example.mvp.chat.ChatTurnRegistry());
 
         controller.stream(new ChatStreamController.ChatRequest(null, "我的订单到哪了"),
                 mockRequest("demo"), mockResponse());
@@ -260,7 +260,7 @@ class AuditConsistencyTest {
         // 就把流当结束 ⇒ 框架「正常收尾」出一个空答复。
         // 这时审计若还记 CHAT_REPLY，合规复盘就看不出「这轮没答完」。
         ChatStreamController controller = new ChatStreamController(
-                factory(new TextModel("")), chatSessionService(), sink);
+                factory(new TextModel("")), chatSessionService(), sink, new com.example.mvp.chat.ChatTurnRegistry());
 
         controller.stream(new ChatStreamController.ChatRequest(null, "我的订单到哪了"),
                 mockRequest("demo"), mockResponse());

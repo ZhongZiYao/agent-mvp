@@ -52,11 +52,58 @@ export async function* chatStream(
   if (!body) {
     throw new Error('流式聊天失败：响应没有 body')
   }
+  yield* readEvents(body)
+}
 
+/**
+ * ★ 站 42：<b>续订</b> —— 接回「刷新前正在进行的同一轮」。
+ *
+ * <p>业界的标准做法：客户端带着<b>最后收到的事件 id</b>（SSE 规范里的
+ * {@code Last-Event-ID}）重连，服务端把 id 之后的帧<b>重放</b>一遍、
+ * 再接上实时推送 ⇒ 页面看起来就是「接着流」。</p>
+ *
+ * <p>本项目用 fetch（{@code EventSource} 不能带 Authorization 头）⇒
+ * 规范里的请求头带不了 ⇒ 改用 query 参数传同一个值（服务端等价的实现）。</p>
+ *
+ * @param turnId      那一轮的 turn 号（首帧里拿到）
+ * @param lastEventId 已收到的最大事件 id（0 = 从头重放）
+ */
+export async function* resumeChatStream(
+  turnId: string,
+  lastEventId: number,
+  signal?: AbortSignal,
+): AsyncGenerator<ChatStreamEvent> {
+  const url = `/api/chat/stream/${encodeURIComponent(turnId)}?lastEventId=${lastEventId}`
+  const response = await fetch(url, {
+    method: 'GET',
+    headers: authHeaders({ Accept: 'text/event-stream' }),
+    signal,
+  })
+
+  if (response.status === 401) {
+    clearAuth()
+    window.dispatchEvent(new CustomEvent(EVENT_UNAUTHORIZED))
+    throw new UnauthorizedError('登录已过期，请重新登录')
+  }
+  if (!response.ok) {
+    throw new Error(`续订失败：${await describeFailure(response)}`)
+  }
+  const body = response.body
+  if (!body) {
+    throw new Error('续订失败：响应没有 body')
+  }
+  yield* readEvents(body)
+}
+
+/**
+ * 读一段 SSE 流并逐帧吐出强类型事件（首轮与续订共用）。
+ *
+ * <p>⚠️ 必须保留「上一段没解析完的残余」—— 一个 chunk 可能切在帧中间，
+ * 丢残余就会丢帧。</p>
+ */
+async function* readEvents(body: ReadableStream<Uint8Array>): AsyncGenerator<ChatStreamEvent> {
   const reader = body.getReader()
   const decoder = new TextDecoder('utf-8')
-  // ⚠️ 必须保留「上一段没解析完的残余」——
-  //    一个 chunk 可能切在帧中间，丢残余就会丢帧。
   let buffer = ''
 
   try {

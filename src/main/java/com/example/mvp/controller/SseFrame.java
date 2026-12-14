@@ -47,7 +47,7 @@ public record SseFrame(String eventName, Object payload) {
 
     /** 正文增量帧。 */
     public static SseFrame delta(String text) {
-        return new SseFrame(EVENT_DELTA, new DeltaPayload(text, null));
+        return new SseFrame(EVENT_DELTA, new DeltaPayload(text, null, null));
     }
 
     /**
@@ -60,7 +60,18 @@ public record SseFrame(String eventName, Object payload) {
      * <p>⇒ 第一帧就带上 ⇒ 前端立刻落盘 ⇒ 刷新后能回到同一轮。</p>
      */
     public static SseFrame delta(String text, String sessionId) {
-        return new SseFrame(EVENT_DELTA, new DeltaPayload(text, sessionId));
+        return new SseFrame(EVENT_DELTA, new DeltaPayload(text, sessionId, null));
+    }
+
+    /**
+     * ★ 站 42：正文增量帧（<b>带会话号 + turn 号</b>）。
+     *
+     * <p>turn 号是续订的钥匙：刷新后前端凭 {@code (turnId, lastEventId)}
+     * 调续订端点，服务端把这一轮<b>已经产生的帧重放一遍</b>、再接上实时推送
+     * ⇒ 用户看到的是「接着流」，而不是「重新拉历史看到最终答复」。</p>
+     */
+    public static SseFrame delta(String text, String sessionId, String turnId) {
+        return new SseFrame(EVENT_DELTA, new DeltaPayload(text, sessionId, turnId));
     }
 
     /** 正常收尾帧。 */
@@ -99,12 +110,13 @@ public record SseFrame(String eventName, Object payload) {
     }
 
     /**
-     * 正文增量帧的负载。
+     * 正文增量帧。
      *
      * @param text      正文增量
      * @param sessionId 生效的会话号（★ 站 41：可以提前带 ⇒ 刷新后能回到同一轮；旧帧没有 ⇒ null）
+     * @param turnId    这一轮的 turn 号（★ 站 42：续订用 —— 刷新后凭它 + lastEventId 接回同一条流）
      */
-    public record DeltaPayload(String text, String sessionId) {
+    public record DeltaPayload(String text, String sessionId, String turnId) {
     }
 
     /** 收尾帧的负载。 */

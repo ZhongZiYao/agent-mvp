@@ -78,6 +78,10 @@ export interface StreamDelta {
    * ⇒ 第一帧就带 ⇒ 前端立刻落盘 ⇒ 刷新后能回到同一轮。</p>
    */
   sessionId?: string
+  /**
+   * ★ 站 42：这一轮的 turn 号（续订的钥匙 —— 刷新后凭它 + 事件 id 接回同一轮）。
+   */
+  turnId?: string
 }
 
 /** done 帧的负载。 */
@@ -93,9 +97,9 @@ export interface StreamError {
 
 /** 解析后的流式事件（前端内部模型）。 */
 export type ChatStreamEvent =
-  | { type: 'delta'; text: string; sessionId?: string }
-  | { type: 'done'; sessionId: string; reply: string }
-  | { type: 'error'; message: string }
+  | { type: 'delta'; text: string; sessionId?: string; id?: string; turnId?: string }
+  | { type: 'done'; sessionId: string; reply: string; id?: string }
+  | { type: 'error'; message: string; id?: string }
 
 // ────────────────────────────── 前端内部模型 ──────────────────────────────
 
@@ -122,4 +126,14 @@ export interface ChatMessage {
   status: MessageStatus
   /** 创建时间戳。 */
   createdAt: number
+  /**
+   * ★ 站 42：这条消息<b>可以重试</b>（旁边显示重试按钮）。
+   *
+   * <p>场景：用户在一个会话还在生成时，另开一个会话发了消息 ⇒ 后端拒绝
+   * （11003「有消息正在生成中」）⇒ 这条消息没被处理 ⇒ 给一个重试入口，
+   * 等那一轮结束之后点一下就能再发（业界的常规做法）。</p>
+   */
+  retryable?: boolean
+  /** ★ 站 42：重试时展示给用户的那句话（如「有消息正在生成中，请稍后再试」）。 */
+  retryHint?: string
 }

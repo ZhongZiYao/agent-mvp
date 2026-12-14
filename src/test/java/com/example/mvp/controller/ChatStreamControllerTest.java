@@ -151,7 +151,8 @@ class ChatStreamControllerTest {
     @DisplayName("站7-04：SSE 端点返回 SseEmitter（不是 Flux）—— MVC 的形态")
     void endpointReturnsSseEmitter() {
         ChatStreamController controller = new ChatStreamController(
-                factory(new DripModel("您好")), chatSessionService(), new LoggingAuditSink());
+                factory(new DripModel("您好")), chatSessionService(), new LoggingAuditSink(),
+                new com.example.mvp.chat.ChatTurnRegistry());
 
         Object result = controller.stream(
                 new ChatStreamController.ChatRequest("s-1", "你好"),
@@ -245,7 +246,7 @@ class ChatStreamControllerTest {
     void sessionIdIsGeneratedWhenAbsent() {
         MvpAgentFactory factory = factory(new DripModel("答复"));
         ChatStreamController controller = new ChatStreamController(factory, chatSessionService(),
-                new LoggingAuditSink());
+                new LoggingAuditSink(), new com.example.mvp.chat.ChatTurnRegistry());
 
         // 端点方法本身不抛异常，且返回的 emitter 非空 —— 证明「缺省会话号」这条路是通的。
         SseEmitter emitter = controller.stream(

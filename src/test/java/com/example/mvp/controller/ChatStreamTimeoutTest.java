@@ -1,5 +1,6 @@
 package com.example.mvp.controller;
 
+import com.example.mvp.chat.ChatTurnRegistry;
 import com.example.mvp.service.audit.AuditSink;
 import com.example.mvp.service.chatlog.ChatSessionService;
 import org.junit.jupiter.api.DisplayName;
@@ -54,9 +55,14 @@ class ChatStreamTimeoutTest {
         SseEmitter emitter = mock(SseEmitter.class);
         ChatSessionService sessionService = mock(ChatSessionService.class);
         AuditSink auditSink = mock(AuditSink.class);
-        ChatStreamController controller = new ChatStreamController(null, sessionService, auditSink);
+        ChatTurnRegistry registry = new ChatTurnRegistry();
+        ChatStreamController controller = new ChatStreamController(null, sessionService, auditSink, registry);
 
-        controller.handleTimeout(emitter, null, new AtomicBoolean(false),
+        String turnId = registry.openTurn(USER, SESSION);
+        ChatTurnRegistry.Turn turn = registry.turn(turnId);
+        registry.subscribe(turn, emitter, 0L, () -> { }, () -> { });
+
+        controller.handleTimeout(turn, turnId, emitter, null, new AtomicBoolean(false),
                 new StringBuffer("用户已经看到的半截"), SESSION, lease(), new AtomicBoolean(false));
 
         ArgumentCaptor<SseEmitter.SseEventBuilder> sent = frameCaptor();
@@ -86,10 +92,15 @@ class ChatStreamTimeoutTest {
         SseEmitter emitter = mock(SseEmitter.class);
         ChatSessionService sessionService = mock(ChatSessionService.class);
         AuditSink auditSink = mock(AuditSink.class);
-        ChatStreamController controller = new ChatStreamController(null, sessionService, auditSink);
+        ChatTurnRegistry registry = new ChatTurnRegistry();
+        ChatStreamController controller = new ChatStreamController(null, sessionService, auditSink, registry);
         ChatSessionService.Lease lease = lease();
 
-        controller.handleTimeout(emitter, null, new AtomicBoolean(false),
+        String turnId = registry.openTurn(USER, SESSION);
+        ChatTurnRegistry.Turn turn = registry.turn(turnId);
+        registry.subscribe(turn, emitter, 0L, () -> { }, () -> { });
+
+        controller.handleTimeout(turn, turnId, emitter, null, new AtomicBoolean(false),
                 new StringBuffer("半截"), SESSION, lease, new AtomicBoolean(false));
 
         verify(sessionService).recordAssistant(SESSION, USER, "半截", ChatStreamController.FINISH_ERROR);
@@ -104,14 +115,19 @@ class ChatStreamTimeoutTest {
         SseEmitter emitter = mock(SseEmitter.class);
         ChatSessionService sessionService = mock(ChatSessionService.class);
         AuditSink auditSink = mock(AuditSink.class);
-        ChatStreamController controller = new ChatStreamController(null, sessionService, auditSink);
+        ChatTurnRegistry registry = new ChatTurnRegistry();
+        ChatStreamController controller = new ChatStreamController(null, sessionService, auditSink, registry);
 
         AtomicBoolean finished = new AtomicBoolean(false);
         AtomicBoolean completed = new AtomicBoolean(false);
 
-        controller.handleTimeout(emitter, null, finished, new StringBuffer("半截"),
+        String turnId = registry.openTurn(USER, SESSION);
+        ChatTurnRegistry.Turn turn = registry.turn(turnId);
+        registry.subscribe(turn, emitter, 0L, () -> { }, () -> { });
+
+        controller.handleTimeout(turn, turnId, emitter, null, finished, new StringBuffer("半截"),
                 SESSION, lease(), completed);
-        controller.handleTimeout(emitter, null, finished, new StringBuffer("半截"),
+        controller.handleTimeout(turn, turnId, emitter, null, finished, new StringBuffer("半截"),
                 SESSION, lease(), completed);
 
         verify(emitter, times(1)).complete();
