@@ -87,6 +87,35 @@ describe('知识状态帧 → 事件', () => {
     expect(toKnowledgeEvent({ event: 'ready', data: 'ok' })).toEqual({ type: 'ready' })
   })
 
+  // ★ 站 39：snapshot 帧（连接建立时的全量快照）
+  it('snapshot 帧解析出文档数组', () => {
+    const event = toKnowledgeEvent({
+      event: 'snapshot',
+      data: '[{"docId":"doc-1","docName":"a.md","status":"READY"}]',
+    })
+
+    expect(event?.type).toBe('snapshot')
+    if (event?.type === 'snapshot') {
+      expect(event.documents).toHaveLength(1)
+      expect(event.documents[0].docId).toBe('doc-1')
+    }
+  })
+
+  it('snapshot 帧数据不是数组 ⇒ 忽略（不崩）', () => {
+    expect(toKnowledgeEvent({ event: 'snapshot', data: '{"docId":"x"}' })).toBeNull()
+  })
+
+  it('snapshot 帧里缺 docId 的项被过滤掉', () => {
+    const event = toKnowledgeEvent({
+      event: 'snapshot',
+      data: '[{"docId":"doc-1"},{"nope":1}]',
+    })
+
+    if (event?.type === 'snapshot') {
+      expect(event.documents).toHaveLength(1)
+    }
+  })
+
   it('document 帧解析出文档对象', () => {
     const event = toKnowledgeEvent({
       event: 'document',

@@ -20,6 +20,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -44,6 +45,12 @@ class MinerUTasksDocumentParserTest {
     /** 记录 PUT 是否真的发生过。 */
     private final java.util.concurrent.atomic.AtomicBoolean uploaded =
             new java.util.concurrent.atomic.AtomicBoolean(false);
+    /** ★ 站 39：在第几次轮询之后打断客户端线程（-1 = 不打断）。 */
+    private int interruptAfterPoll = -1;
+    /** ★ 站 39：连续打断几次（每次轮询之后各一次）。 */
+    private int interruptTimes = 1;
+    /** ★ 站 39：被打断的客户端线程。 */
+    private volatile Thread clientThread;
 
     @BeforeEach
     void startFakeServer() throws IOException {
@@ -94,6 +101,20 @@ class MinerUTasksDocumentParserTest {
                     + "\"progress\":{\"completed\":" + ("completed".equals(state) ? 1 : 0) + ",\"failed\":0,\"total\":1},"
                     + "\"files\":[{\"file_id\":\"f-1\",\"file_name\":\"policy.pdf\",\"status\":\"" + state + "\""
                     + resultUrl + error + "}]}");
+            // ★ 站 39：轮询之后打断客户端线程（模拟「消费线程被 RocketMQ 取消」）
+            if (index >= interruptAfterPoll && index < interruptAfterPoll + interruptTimes) {
+                Thread target = clientThread;
+                new Thread(() -> {
+                    try {
+                        Thread.sleep(150);
+                    } catch (InterruptedException ignored) {
+                        Thread.currentThread().interrupt();
+                    }
+                    if (target != null) {
+                        target.interrupt();
+                    }
+                }, "interruptor").start();
+            }
         });
         // ④ 下载结果
         server.createContext("/v1/files/f-1/content", exchange -> {
@@ -189,8 +210,7 @@ class MinerUTasksDocumentParserTest {
 
     @Test
     @DisplayName("站30-43：★ 自建与 SaaS 是两条实现 —— 认领同一批 MIME（只能启用一条）")
-    void claimsTheSameLayoutMimeTypes() {
-        assertEquals(
+    void claimsTheSameLayoutMimeTypes() {        assertEquals(
                 new com.example.mvp.knowledge.parser.mineru.MinerUDocumentParser(
                         new com.example.mvp.knowledge.parser.mineru.MinerUClient(new MinerUProperties()),
                         new com.example.mvp.knowledge.parser.mineru.MinerUPollingExecutor(
@@ -201,5 +221,65 @@ class MinerUTasksDocumentParserTest {
                 parser(properties()).supportedMimeTypes()
                         .get(com.example.mvp.knowledge.parser.registry.ParseProfile.FAST),
                 "两条实现认领的 MIME 必须一致（否则注册表自检会红）");
+    }
+
+    /**
+     * ★ 站 39：<b>轮询被中断不再判死</b>。
+     *
+     * <p>【实测】20 份批量上传里有 3 份报「轮询被中断」⇒ 文档被标 FAILED ⇒
+     * 界面先闪一下「失败」，还白白多一次 MQ 重投（同一份文件再解析一遍）。
+     * 根因：中断来自<b>消费线程被取消</b>（rebalance / 消费者重启），
+     * 与远端那个 MinerU 任务无关 —— 远端还在跑、还在出结果。</p>
+     */
+    @Test
+    @DisplayName("站39-07：★ 轮询期间被中断 ⇒ 继续等远端出结果（不把文档判成 FAILED）")
+    void interruptDuringPollingDoesNotFailTheDocument() throws Exception {
+        interruptAfterPoll = 0;
+        java.util.concurrent.atomic.AtomicReference<ParsedDocument> parsedRef =
+                new java.util.concurrent.atomic.AtomicReference<>();
+        java.util.concurrent.atomic.AtomicReference<Throwable> errorRef =
+                new java.util.concurrent.atomic.AtomicReference<>();
+
+        Thread worker = new Thread(() -> {
+            try {
+                parsedRef.set(parser(properties()).parseStructured(
+                        "x".getBytes(StandardCharsets.UTF_8), "application/pdf",
+                        Map.of("sourceFile", "a.pdf")));
+            } catch (Throwable t) {
+                errorRef.set(t);
+            }
+        }, "client");
+        clientThread = worker;
+        worker.start();
+        worker.join(30_000);
+
+        assertNull(errorRef.get(), "★ 中断不该让解析失败：" + errorRef.get());
+        assertNotNull(parsedRef.get(), "应当照常解析出块");
+        assertTrue(polls.get() >= 2, "中断后应当继续轮询：" + polls.get());
+    }
+
+    @Test
+    @DisplayName("站39-08：★ 连续两次中断 ⇒ 才认定线程真被取消了（不无限等）")
+    void twoConsecutiveInterruptsGiveUp() throws Exception {
+        interruptAfterPoll = 0;
+        interruptTimes = 2;
+        java.util.concurrent.atomic.AtomicReference<Throwable> errorRef =
+                new java.util.concurrent.atomic.AtomicReference<>();
+        Thread worker = new Thread(() -> {
+            try {
+                parser(properties()).parseStructured(
+                        "x".getBytes(StandardCharsets.UTF_8), "application/pdf",
+                        Map.of("sourceFile", "a.pdf"));
+            } catch (Throwable t) {
+                errorRef.set(t);
+            }
+        }, "client");
+        clientThread = worker;
+        worker.start();
+        worker.join(30_000);
+
+        Throwable error = errorRef.get();
+        assertNotNull(error, "★ 连续两次中断 ⇒ 应当放弃（不能无限等远端）");
+        assertTrue(error.getMessage().contains("轮询被中断"), "错误信息要说清是中断：" + error.getMessage());
     }
 }

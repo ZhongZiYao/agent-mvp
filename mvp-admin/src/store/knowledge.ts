@@ -87,6 +87,31 @@ export const useKnowledgeStore = defineStore('knowledge', () => {
     documents.value = next
   }
 
+  /**
+   * ★ 站 39：整表替换（收到【全量快照】时调用）。
+   *
+   * <p>为什么要有它：批量上传时 SSE 可能被打断（并发 send 把连接写坏），
+   * 断线窗口内的状态变化就丢了 ⇒ 「数据库里 READY、界面还显示待处理」。
+   * ⇒ 快照一帧 ⇒ 真相一次到位 ⇒ 不用手动刷新。</p>
+   */
+  function replaceDocuments(docs: KnowledgeDocumentVO[]): void {
+    documents.value = [...docs]
+  }
+
+  /**
+   * ★ 站 39：静默对账（不转 loading、不清错误）。
+   *
+   * <p>用在「流刚连上」的时刻：快照帧可能因为竞态早于/晚于某些事件到达，
+   * 再主动拉一次列表 ⇒ 兜底。</p>
+   */
+  async function syncDocuments(): Promise<void> {
+    try {
+      documents.value = await knowledgeApi.listDocuments(50)
+    } catch {
+      // 静默失败：SSE 的快照帧已经是权威值，这里只是兜底
+    }
+  }
+
   /** 移除一个文档（删除成功后调用）。 */
   function removeDocument(docId: string): void {
     documents.value = documents.value.filter((item) => item.docId !== docId)
@@ -109,11 +134,18 @@ export const useKnowledgeStore = defineStore('knowledge', () => {
         onEvent: (event) => {
           if (event.type === 'document') {
             mergeDocument(event.document)
+          } else if (event.type === 'snapshot') {
+            // ★ 站 39：快照 ⇒ 整表替换（把断线期间丢的事件补回来）
+            replaceDocuments(event.documents)
           }
         },
         onStatus: (status, detail) => {
           streamStatus.value = status
           streamDetail.value = detail ?? ''
+          // ★ 站 39：流刚连上 ⇒ 静默对一次账（兜底：快照帧与事件到达有竞态时也不怕）
+          if (status === 'open') {
+            void syncDocuments()
+          }
         },
       })
     } catch {
@@ -148,7 +180,9 @@ export const useKnowledgeStore = defineStore('knowledge', () => {
     streamStatus,
     streamDetail,
     loadDocuments,
+    syncDocuments,
     mergeDocument,
+    replaceDocuments,
     removeDocument,
     startStream,
     stopStream,

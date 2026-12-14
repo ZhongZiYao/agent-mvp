@@ -134,6 +134,18 @@ export function toKnowledgeEvent(frame: RawFrame): KnowledgeStreamEvent | null {
       }
       return { type: 'document', document: payload }
     }
+    case 'snapshot': {
+      // ★ 站 39：全量快照（连接建立时推的）⇒ 丢了的事件在这一帧里补回来
+      const payload = safeParse(frame.data) as unknown
+      if (!Array.isArray(payload)) {
+        return null
+      }
+      const documents = payload.filter(
+        (item): item is KnowledgeDocumentVO =>
+          !!item && typeof (item as KnowledgeDocumentVO).docId === 'string',
+      )
+      return { type: 'snapshot', documents }
+    }
     default:
       // 未知事件名 —— 忽略（向前兼容）
       return null

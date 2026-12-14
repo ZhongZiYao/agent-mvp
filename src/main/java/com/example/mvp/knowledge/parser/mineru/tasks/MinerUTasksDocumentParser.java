@@ -56,6 +56,12 @@ public class MinerUTasksDocumentParser implements StructuredDocumentParser {
     /** metadata 字段：任务 id（排障用）。 */
     public static final String META_TASK_ID = "minerU.taskId";
 
+    /** ★ 站 39：两次中断间隔小于这个值 ⇒ 算「连续中断」。 */
+    private static final long INTERRUPT_GRACE_MILLIS = 10_000L;
+
+    /** ★ 站 39：连续中断到这个次数 ⇒ 认定线程真被取消了 ⇒ 放弃（远端任务随之作废）。 */
+    private static final int MAX_CONSECUTIVE_INTERRUPTS = 2;
+
     private final MinerUTasksClient client;
     private final MinerUResultUnpacker unpacker;
     private final MinerUProperties properties;
@@ -122,6 +128,17 @@ public class MinerUTasksDocumentParser implements StructuredDocumentParser {
         long timeoutMillis = Math.max(1, properties.getTimeoutSeconds()) * 1000L;
         long intervalMillis = Math.max(200L, properties.getPollIntervalSeconds() * 1000L);
         long deadline = System.currentTimeMillis() + timeoutMillis;
+        // ★ 站 39：轮询期间被【中断】不再直接判死。
+        //   【实测】20 份批量上传里有 3 份报「轮询被中断」⇒ 文档被标成 FAILED ⇒
+        //   虽然 RocketMQ 之后重试又救回了 READY，但中间那次失败会：
+        //     ① 让界面先闪一下「失败」；
+        //     ② 触发一次无谓的 MQ 重投（同一份文件再解析一遍）。
+        //   中断的来源是消费线程被 RocketMQ 取消（rebalance / 消费者重启），
+        //   【与远端任务无关】—— 远端那个 MinerU 任务还在跑、还在出结果。
+        //   ⇒ 中断只影响【本线程的等待】⇒ 记一笔、继续轮询，直到总超时。
+        //   ★ 连续两次中断（间隔很短）才认定「这个线程真的被取消了」⇒ 退出。
+        long lastInterruptAt = 0L;
+        int interrupts = 0;
         while (true) {
             MinerUTasksClient.FileState state = client.queryTask(taskId);
             if (state.completed()) {
@@ -138,8 +155,17 @@ public class MinerUTasksDocumentParser implements StructuredDocumentParser {
             try {
                 Thread.sleep(intervalMillis);
             } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                throw new IllegalStateException("MinerU 自建解析轮询被中断 taskId=" + taskId, e);
+                long now = System.currentTimeMillis();
+                interrupts = (now - lastInterruptAt < INTERRUPT_GRACE_MILLIS) ? interrupts + 1 : 1;
+                lastInterruptAt = now;
+                if (interrupts >= MAX_CONSECUTIVE_INTERRUPTS) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException("MinerU 自建解析轮询被中断 taskId=" + taskId, e);
+                }
+                log.warn("[knowledge] MinerU 轮询被中断（继续等待，远端任务仍在跑）taskId={} 第 {} 次",
+                        taskId, interrupts);
+                // ★ 不重新置位中断标记：置位会让下一次 Thread.sleep 立刻再抛 ⇒ 变成空转。
+                //   （异常抛出时中断标记已被 JVM 清掉，这里什么都不做即可。）
             }
         }
     }

@@ -1,24 +1,40 @@
-# ★ 站 38：自建 MinerU 的【GPU 版】镜像 —— 让 ONNX 小模型与 VLM 都跑在 NVIDIA GPU 上。
+# ★ 站 39：自建 MinerU 的【GPU 版】镜像 —— 把 CUDA 运行时 + onnxruntime-gpu 装齐。
 #
-# 【为什么需要这个】
-# 站 37 实测：PDF 里的**公式没被识别**（变成图片引用），根因是
-#   —— basic 档只有 ONNX 小模型（ocr_det / ocr_rec / layout），**没有公式识别模型**；
-#   —— 公式识别在 **standard 档的 VLM**（`MinerU2.5-Pro-2605-1.2B-GGUF`，llama.cpp 引擎）。
-# 而 basic 档之所以只能跑 CPU：
-#   —— ONNX 用的是 CPU 版 onnxruntime（日志：ONNX device selection failed; using CPU）；
-#   —— VLM 的 llama.cpp 也只有 CPU 版。
+# 【先说结论：实测下来，主链路【一件都没落到 GPU 上】——三条硬约束】
+#   ① VLM（standard 档的 `MinerU2.5-Pro-2605-1.2B-GGUF`）**无法上 GPU**：
+#      mineru 用 `mineru-llama-cpp` 包**自带的 llama-server 二进制**，包内只有
+#      libggml-vulkan.so / libggml-cpu.so，**没有 CUDA 版**（实测 ls）；
+#      PyPI 上 mineru-llama-cpp 只有 0.2.3 一个版本，无 CUDA 变体；
+#      `MINERU_LLAMA_CPP_BACKEND` 枚举也只有 auto/cpu/vulkan/metal —— 没有 cuda。
+#      ⇒ standard 档在本机只能 CPU 跑。
+#   ② 通用 ONNX 小模型（layout / ocr_det / ocr_rec）**被钉死在 CPU**：
+#      `mineru/model/runtime/onnx.py` 的 `ort_providers()` 注释原文——
+#      「通用 ONNX 模型固定使用 CPU；表格工厂独立选择 CUDA provider」；
+#      Linux 侧的 GPU 通道只有 WebGPU（需 Vulkan 设备）。
+#   ③ ★ 连【表格模型】也上不去（**4.4.0 与 4.4.6 都一样**）：
+#      `table_ort_session()` 里有一句 `if onnx_backend: device = "cpu"`
+#      ⇒ 小模型后端是 ONNX 时，MINERU_TABLE_DEVICE=cuda 会被这句改回 cpu。
+#      实测日志：`Table ONNX ready: ..., requested=cpu, providers=['CPUExecutionProvider']`。
+#   ④ Vulkan 通道在本机不可达：`docker run --gpus all` 只挂 compute/utility 库，
+#      容器内**没有 /usr/share/vulkan/icd.d、没有 /dev/dri**；
+#      WSL 侧（docker-desktop / Ubuntu-22.04）也没有 Vulkan loader 与 NVIDIA ICD。
+#
+# 【那这个镜像还有意义吗】
+#   有，但意义变了：它是**「CUDA 就绪」的底座**（onnxruntime-gpu 装好了、
+#   providers 里有 CUDAExecutionProvider），等 MinerU 放开 Linux 的 CUDA 选型
+#   （或换成自建 llama.cpp CUDA 版做 --vlm-server-url）**直接就能用**，不用重来一遍环境。
+#   ★ 现在它的真实身份其实是「【standard 档】服务」：standard 档的 VLM 在本机只能 CPU 跑。
 #
 # 【这个镜像装了什么】
 #   ① CUDA 12.8 运行时 + cuDNN 9（RTX 5070 是 Blackwell sm_120 ⇒ 需要 CUDA 12.8+）
-#   ② onnxruntime-gpu（替换 CPU 版 ⇒ layout/ocr 走 CUDA EP）
-#   ③ llama-cpp-python 的 CUDA wheel（⇒ VLM 走 GPU）
-#   ★ 不装 torch / vllm —— 基础包自带 llama.cpp，1.2B 的 GGUF 用 llama.cpp 就够，
-#     省掉 8~15 GB 的 vllm 镜像（官方 compose 的 api 服务就是这么重）。
+#   ② onnxruntime-gpu（覆盖 CPU 版 onnxruntime ⇒ providers 里有 CUDAExecutionProvider）
+#   ★ 不装 torch / vllm / llama-cpp-python：前者大且用不上，
+#     后者 mineru 根本不 import（VLM 走自带二进制），装它只会把构建拖进源码编译。
 #
 # 【构建】（在仓库根执行）
 #   docker build -t mvp-mineru:4-gpu -f deploy/mineru/Dockerfile.gpu deploy/mineru
 #
-# 【模型下载】（两档都要）
+# 【模型下载】（standard 档的 VLM 模型 CPU 也用得上）
 #   docker run --rm -e MINERU_MODEL_SOURCE=modelscope \
 #     -v mvp-mineru-home:/root/.mineru mvp-mineru:4-gpu \
 #     mineru-kit models download --tier standard --vlm-engine llama-cpp
@@ -35,7 +51,10 @@
 #
 # 【许可】MinerU 4.x 是 Apache-2.0 + 附加条款：对外提供在线服务须标明「使用了 MinerU」。
 
-FROM python:3.12-slim
+# ★ 必须钉 bookworm（Debian 12）：NVIDIA 官方 apt 源只有 repos/debian12 跟它匹配。
+#   实测坑：python:3.12-slim 现在是 trixie(13)，用它装 repos/debian12 的 keyring 会报
+#   "The repository ... is not signed"（apt exit 100）。
+FROM python:3.12-slim-bookworm
 
 # 中文字体（中文文档解析必需）+ libGL / glib（OpenCV 依赖）+ CUDA 运行时（GPU 版需要）
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -53,36 +72,43 @@ RUN curl -fsSL https://developer.download.nvidia.com/compute/cuda/repos/debian12
     && rm -rf /var/lib/apt/lists/*
 
 ENV CUDA_HOME=/usr/local/cuda
-ENV LD_LIBRARY_PATH=/usr/local/cuda/lib64:${LD_LIBRARY_PATH}
+# ★ 不能写成 /usr/local/cuda/lib64:${LD_LIBRARY_PATH} —— LD_LIBRARY_PATH 此刻未定义，
+#   docker build 会报 "UndefinedVar" 告警并把字面量 ${LD_LIBRARY_PATH} 写进环境变量。
+ENV LD_LIBRARY_PATH=/usr/local/cuda/lib64
 ENV NVIDIA_VISIBLE_DEVICES=all
 ENV NVIDIA_DRIVER_CAPABILITIES=compute,utility
 
-# MinerU 4.x 基础包（自带 ONNX 小模型运行时 + llama.cpp）
+# ★ MinerU 4.x 基础包（自带 ONNX 小模型运行时 + llama.cpp）
+#   ★ 钉 4.4.0：与 CPU 版镜像、模型卷（mvp-mineru-home）里的模型同版本，
+#     免得两边模型目录不一致、还得重新下 1~2 GB。
 RUN --mount=type=cache,target=/root/.cache/pip \
-    pip install -U "mineru>=4.0,<5" \
+    pip install -U "mineru==4.4.0" \
       -i https://pypi.tuna.tsinghua.edu.cn/simple \
       --retries 5 --timeout 60
 
 # ★ ONNX 走 CUDA EP（把 CPU 版 onnxruntime 换掉）
-#   ⚠️ 版本要和上面的 CUDA 12.8 对得上（onnxruntime-gpu 1.20+ 支持 sm_120）。
+#   ⚠️ onnxruntime 与 onnxruntime-gpu 是两个发行包，但装到**同一个** onnxruntime/ 目录 ⇒
+#      必须 --force-reinstall 让 GPU 的 .so 覆盖 CPU 的，不能只 pip install（会被判 target exists）。
+#   ⚠️ --no-deps：mineru 依赖清单里写的是 onnxruntime，gpu 包名不同，
+#      让 pip 去解依赖会报 "Cannot install onnxruntime-gpu ... requires onnxruntime" 而回滚。
 RUN --mount=type=cache,target=/root/.cache/pip \
-    pip install -U "onnxruntime-gpu>=1.20" \
+    pip install -U --force-reinstall --no-deps "onnxruntime-gpu==1.32.0" \
       -i https://pypi.tuna.tsinghua.edu.cn/simple \
-      --extra-index-url https://pypi.nvidia.com \
-      --retries 5 --timeout 60
-
-# ★ VLM（llama.cpp）走 CUDA
-RUN --mount=type=cache,target=/root/.cache/pip \
-    pip install -U "llama-cpp-python" \
-      --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cu128 \
-      --no-cache-dir --verbose \
-    && python -c "import llama_cpp; print('llama-cpp ok', llama_cpp.__version__)"
+      --retries 5 --timeout 60 \
+    && python -c "import onnxruntime as ort; print('providers:', ort.get_available_providers())"
 
 # ★ 关掉 Doclib 的遥测（默认开启）—— 文档内容/文件名/路径不在采集范围，但我们不想有任何外发
 ENV MINERU_TELEMETRY_DISABLED=1
 
-# ★ 强制走 CUDA（而不是 auto —— auto 会先试 Vulkan，本机 NVIDIA 卡没有 Vulkan ⇒ 回落 CPU）
-ENV MINERU_ONNX_DEVICE=cuda
+# ★ 表格结构模型的 CUDA 开关（留着的意图，不是「现在就生效」）
+#   ⚠️【实测】MinerU 4.4.0 / 4.4.6 的 table_ort_session() 里有
+#      `if onnx_backend: device = "cpu"` ⇒ 小模型后端是 ONNX 时这句会把 cuda 改回 cpu
+#      ⇒ 日志里仍然是 requested=cpu ⇒ 这个开关目前**不生效**（保留是为了将来 MinerU 放开时不用改镜像）。
+ENV MINERU_TABLE_DEVICE=cuda
+
+# ★ VLM 明写 cpu：mineru 自带的 llama-server 只有 CPU/Vulkan 后端，
+#   auto 会先花时间探测 Vulkan（本机必然失败），直接写 cpu 省掉这段等待。
+ENV MINERU_LLAMA_CPP_BACKEND=cpu
 
 EXPOSE 8000
 
