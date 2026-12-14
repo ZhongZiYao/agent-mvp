@@ -126,6 +126,25 @@ class ChatStreamControllerTest {
         assertThrows(NullPointerException.class, () -> new SseFrame("delta", null));
     }
 
+    @Test
+    @DisplayName("站41-02：★ delta 帧带上会话号 —— 刷新后能回到【同一轮】")
+    void deltaFrameCarriesSessionId() {
+        // ★ 站 41 的第二个缺口：会话号原先只在 done 帧回传
+        //   ⇒ 用户在回复生成中刷新页面，前端永远拿不到它
+        //   ⇒ 刷新回来恢复的是「上一个成功会话」，刚才那一轮根本找不到。
+        SseFrame withId = SseFrame.delta("正文", "u-alice-sess1");
+        assertTrue(withId.payload() instanceof SseFrame.DeltaPayload);
+        SseFrame.DeltaPayload d = (SseFrame.DeltaPayload) withId.payload();
+        assertEquals("正文", d.text());
+        assertEquals("u-alice-sess1", d.sessionId());
+
+        // 旧的一参工厂仍可用（没有会话号）
+        SseFrame legacy = SseFrame.delta("正文");
+        assertTrue(legacy.payload() instanceof SseFrame.DeltaPayload);
+        SseFrame.DeltaPayload d2 = (SseFrame.DeltaPayload) legacy.payload();
+        assertNull(d2.sessionId());
+    }
+
     // ─────────────────────── 端点契约 ───────────────────────
 
     @Test

@@ -514,8 +514,31 @@ describe('chat store（流式一条路）', () => {
     }
   })
 
-  it('★ 站41：历史已经完整（最后一条是 assistant）⇒ 不启动轮询、不给提示', async () => {
-    conversationHistory.mockResolvedValue({
+  it('★ 站41：★ 第一帧就带回会话号 ⇒ 立刻写回并落盘（刷新后能回到同一轮）', async () => {
+    // ★ 站 41 的第二个缺口：会话号原先只在 done 帧回传
+    //   ⇒ 用户在回复生成中刷新页面，前端永远拿不到它
+    //   ⇒ 刷新回来恢复的是「上一个成功会话」，刚才那一轮根本找不到。
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    const stream = (async function* () {
+      yield { type: 'delta', text: '正在打字', sessionId: 'sess-1' } as ChatStreamEvent
+      await gate
+      yield { type: 'done', sessionId: 'sess-1', reply: '好' } as ChatStreamEvent
+    })()
+    chatStream.mockReturnValue(stream)
+
+    const chat = useChatStore()
+    const pending = chat.send('一句')
+    await new Promise((r) => setTimeout(r, 0))
+
+    // ★ 只收到第一帧（还没 done）⇒ 会话号已经写回
+    expect(chat.sessionId).toBe('sess-1')
+
+    release()
+    await pending
+  })
+
+  it('★ 站41：历史已经完整（最后一条是 assistant）⇒ 不启动轮询、不给提示', async () => {    conversationHistory.mockResolvedValue({
       sessionId: 's-1',
       messages: [
         { id: 1, messageId: 'm1', sessionId: 's-1', userId: 'u', role: 'USER', content: '问题', createdAtMs: 1 },

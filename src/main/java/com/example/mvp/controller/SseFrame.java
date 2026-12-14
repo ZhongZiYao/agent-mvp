@@ -47,7 +47,20 @@ public record SseFrame(String eventName, Object payload) {
 
     /** 正文增量帧。 */
     public static SseFrame delta(String text) {
-        return new SseFrame(EVENT_DELTA, new DeltaPayload(text));
+        return new SseFrame(EVENT_DELTA, new DeltaPayload(text, null));
+    }
+
+    /**
+     * ★ 站 41：正文增量帧（<b>带上生效的会话号</b>）。
+     *
+     * <p>【为什么要提前带】会话号是服务端在【第一条消息】时生成的，
+     * 而它原先只在 {@code done} 帧里回传 ⇒ 用户在回复生成中刷新页面，
+     * 前端就<b>永远拿不到</b>这个会话号 ⇒ 刷新回来恢复的是「上一个成功会话」，
+     * 刚才那一轮根本看不到（实测：库里那一轮是完整的，界面上却找不到）。</p>
+     * <p>⇒ 第一帧就带上 ⇒ 前端立刻落盘 ⇒ 刷新后能回到同一轮。</p>
+     */
+    public static SseFrame delta(String text, String sessionId) {
+        return new SseFrame(EVENT_DELTA, new DeltaPayload(text, sessionId));
     }
 
     /** 正常收尾帧。 */
@@ -85,8 +98,13 @@ public record SseFrame(String eventName, Object payload) {
         return payload instanceof DonePayload d ? d.reply() : null;
     }
 
-    /** 正文增量帧的负载。 */
-    public record DeltaPayload(String text) {
+    /**
+     * 正文增量帧的负载。
+     *
+     * @param text      正文增量
+     * @param sessionId 生效的会话号（★ 站 41：可以提前带 ⇒ 刷新后能回到同一轮；旧帧没有 ⇒ null）
+     */
+    public record DeltaPayload(String text, String sessionId) {
     }
 
     /** 收尾帧的负载。 */

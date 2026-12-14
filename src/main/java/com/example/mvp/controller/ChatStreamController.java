@@ -210,7 +210,7 @@ public class ChatStreamController {
                     //   contextWrite 写在链尾：它影响的是【上游】看到的 Context ⇒ 整条链都带着身份。
                     .contextWrite(ctx -> ctx.put(CurrentUserContext.CONTEXT_KEY, userId))
                     .subscribe(
-                            delta -> send(emitter, httpResponse, SseFrame.delta(delta), accumulated,
+                            delta -> send(emitter, httpResponse, SseFrame.delta(delta, sessionId), accumulated,
                                     finished, sessionId, lease, clientGone),
                             error -> sendError(emitter, httpResponse, error, finished, sessionId, lease,
                                     accumulated, completed),

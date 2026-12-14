@@ -179,6 +179,11 @@ export const useChatStore = defineStore('chat', () => {
           continue // 窗口已被换掉 ⇒ 这条流属于旧窗口，整帧丢弃
         }
         if (event.type === 'delta') {
+          // ★ 站 41：首帧就带回会话号 ⇒ 立刻写回（⇒ localStorage 落盘）
+          //   用户在回复生成中刷新页面，也能回到【同一轮】而不是「上一个成功会话」。
+          if (event.sessionId && !sessionId.value) {
+            sessionId.value = event.sessionId
+          }
           const target = findById(placeholder.id)
           if (target) {
             // 逐片拼接 —— 这就是打字机效果的来源
