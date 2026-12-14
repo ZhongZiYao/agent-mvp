@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
-import { chatStream, resumeChatStream } from '@/api/chatStream'
+import { chatStream, fetchActiveTurn, resumeChatStream } from '@/api/chatStream'
 import {
   conversationHistory,
   deleteConversation,
@@ -197,6 +197,65 @@ export const useChatStore = defineStore('chat', () => {
     }
   }
 
+  // ── ★ 站 43：刚发出、还没收到第一帧时的「我在等一个回复」记账 ─────────────
+  /**
+   * 发出请求、但【还没收到第一帧】时的记账。
+   *
+   * <p>【为什么需要】会话号与 turn 记账都要等第一帧 ⇒ 模型慢时刷新页面就没有凭据。
+   * 而这一条是<b>发出请求那一刻</b>就写下的 ⇒ 刷新后至少知道「我刚才在等一个回复」
+   * ⇒ 可以去问后端「那一轮还在吗」。</p>
+   */
+  interface PendingRequest {
+    startedAt: number
+    text: string
+  }
+
+  function pendingRequestKey(): string | null {
+    const userId = useAuthStore().user?.userId
+    return userId ? 'mvp.pendingRequest.' + userId : null
+  }
+
+  function rememberPendingRequest(text: string): void {
+    const key = pendingRequestKey()
+    if (!key) {
+      return
+    }
+    try {
+      localStorage.setItem(key, JSON.stringify({ startedAt: Date.now(), text } satisfies PendingRequest))
+    } catch {
+      // 写不进去也不阻断
+    }
+  }
+
+  function readPendingRequest(): PendingRequest | null {
+    const key = pendingRequestKey()
+    if (!key) {
+      return null
+    }
+    try {
+      const raw = localStorage.getItem(key)
+      if (!raw) {
+        return null
+      }
+      const parsed = JSON.parse(raw) as PendingRequest
+      // ★ 太久的（比如 30 分钟前）就不认了 —— 那一轮早该结束了
+      return parsed && Date.now() - (parsed.startedAt ?? 0) < 30 * 60 * 1000 ? parsed : null
+    } catch {
+      return null
+    }
+  }
+
+  function forgetPendingRequest(): void {
+    const key = pendingRequestKey()
+    if (key) {
+      try {
+        localStorage.removeItem(key)
+      } catch {
+        // 忽略
+      }
+    }
+  }
+
   /** 读回记账（刷新后用）。 */
   function readActiveTurn(): ActiveTurn | null {
     const key = activeTurnKey()
@@ -265,6 +324,8 @@ export const useChatStore = defineStore('chat', () => {
 
     const userMessageId = append('user', content, 'done').id
     const placeholder = append('assistant', '', 'pending')
+    // ★ 站 43：发出请求【那一刻】就记一笔 ⇒ 模型慢、首帧还没来时刷新也有凭据
+    rememberPendingRequest(content)
 
     try {
       // ★ 首条消息不带 sessionId（null ⇒ 后端生成），后续消息带上一轮回写的服务端 id
@@ -296,6 +357,8 @@ export const useChatStore = defineStore('chat', () => {
             } else {
               touchTurnCursor(seq, current)
             }
+            // ★ 已经有 turn 账了 ⇒ pendingRequest 的使命完成
+            forgetPendingRequest()
           }
         } else if (event.type === 'done') {
           // ★ 后端回话里带着生效的会话号（首条消息时后端生成的），以后续用它
@@ -316,6 +379,7 @@ export const useChatStore = defineStore('chat', () => {
           }
           // ★ 站 42：这一轮结束了 ⇒ 清掉续订记账
           forgetTurn()
+          forgetPendingRequest()
           // 会话行是首条消息时创建的 ⇒ 刷新侧栏列表
           void refreshSessions()
         } else if (event.type === 'error') {
@@ -338,6 +402,7 @@ export const useChatStore = defineStore('chat', () => {
             }
             hint.value = event.message
             forgetTurn()
+            forgetPendingRequest()
           } else {
             const target = findById(placeholder.id)
             if (target) {
@@ -505,20 +570,69 @@ export const useChatStore = defineStore('chat', () => {
   async function restoreActiveTurn(): Promise<boolean> {
     const saved = readActiveTurn()
     if (!saved) {
+      // ★ 站 43：还没有 turn 账（多半是【第一帧还没来】就刷新了）
+      //   ⇒ 问后端「我这一轮还在跑吗」⇒ 在 ⇒ 从头续订（重放这一轮的全部帧）。
+      const pending = readPendingRequest()
+      if (!pending) {
+        return false
+      }
+      let active: { turnId: string; sessionId: string } | null = null
+      try {
+        active = await fetchActiveTurn()
+      } catch {
+        active = null
+      }
+      if (!active) {
+        // 后端说没有在跑的 ⇒ 那一轮已经结束（或从没跑起来）⇒ 清掉记账
+        forgetPendingRequest()
+        return false
+      }
+      // ★ 从头续订（lastEventId = 0 ⇒ 服务端重放这一轮的全部帧）
+      //   ⇒ 用户看到的是「从头接着打字」（ChatGPT 的行为）
+      //   ⚠️ 此时【还没显示过任何回复】⇒ 气泡初始是空的
+      return await resumeTurn(active.turnId, active.sessionId, 0, '')
+    }
+    // 路径一：已经有 turn 账（第一帧到过了）⇒ 带着游标与已显示的正文续订
+    return await resumeTurn(saved.turnId, saved.sessionId, saved.lastEventId, saved.text)
+  }
+
+  /**
+   * ★ 站 42/43：<b>续订某一轮</b> —— 服务端重放 {@code lastEventId} 之后的帧 + 接上实时推送。
+   *
+   * @param turnId      那一轮的 turn 号
+   * @param sessionId   会话号（用来把历史拉回来 ⇒ 用户那条消息不会消失）
+   * @param lastEventId 已收到的最大事件 id（0 = 从头重放）
+   * @param text        已经显示出来的正文（刷新前看到的部分）
+   */
+  async function resumeTurn(
+    turnId: string,
+    sid: string,
+    lastEventId: number,
+    text: string,
+  ): Promise<boolean> {
+    const myGeneration = ++generation
+    // ★ 先把历史拉回来：用户那条消息早就落库了（recordUser 是同步的）⇒ 别让它消失
+    try {
+      const page = await conversationHistory(sid)
+      if (generation === myGeneration) {
+        messages.value = page.messages.map(toChatMessage)
+      }
+    } catch {
+      // 拉不到就先空着（下面的气泡照样能显示）
+    }
+    if (generation !== myGeneration) {
       return false
     }
-    const myGeneration = ++generation
-    messages.value = []
     hint.value = ''
-    sessionId.value = saved.sessionId
-    // 已显示的那部分先放回气泡（用户刷新前已经看到的内容不能丢）
-    const bubble = append('assistant', saved.text, 'streaming')
-    activeTurn = saved
+    sessionId.value = sid
+    // 已显示的那部分放回气泡（刷新前已经看到的内容不能丢）
+    const bubble = append('assistant', text, 'streaming')
+    activeTurn = { turnId, sessionId: sid, lastEventId, text }
 
     const controller = new AbortController()
     inflight = controller
     try {
-      for await (const event of resumeChatStream(saved.turnId, saved.lastEventId, controller.signal)) {
+      for await (const event of resumeChatStream(turnId, lastEventId, controller.signal)) {
         if (generation !== myGeneration) {
           return false
         }
@@ -529,7 +643,7 @@ export const useChatStore = defineStore('chat', () => {
             target.status = 'streaming'
           }
           if (event.id) {
-            touchTurnCursor(Number(event.id), findById(bubble.id)?.content ?? saved.text)
+            touchTurnCursor(Number(event.id), findById(bubble.id)?.content ?? text)
           }
         } else if (event.type === 'done') {
           const target = findById(bubble.id)
@@ -540,6 +654,7 @@ export const useChatStore = defineStore('chat', () => {
             }
           }
           forgetTurn()
+          forgetPendingRequest()
           void refreshSessions()
         } else if (event.type === 'error') {
           const target = findById(bubble.id)
@@ -548,14 +663,14 @@ export const useChatStore = defineStore('chat', () => {
             target.content += (target.content ? '\n' : '') + `[流式错误] ${event.message}`
           }
           forgetTurn()
+          forgetPendingRequest()
         }
       }
     } catch (e) {
       // 续订失败 ⇒ 这一轮已经结束（或过期）⇒ 回退到「拉历史」，至少拿到最终答复
-      // eslint-disable-next-line no-console
       console.warn('[chat] 续订失败，回退到拉历史：', e)
       try {
-        const page = await conversationHistory(saved.sessionId)
+        const page = await conversationHistory(sid)
         if (generation === myGeneration) {
           messages.value = page.messages.map(toChatMessage)
         }
@@ -563,6 +678,7 @@ export const useChatStore = defineStore('chat', () => {
         // 拉不到就放弃（界面保持原样）
       }
       forgetTurn()
+      forgetPendingRequest()
     } finally {
       if (inflight === controller) {
         inflight = null

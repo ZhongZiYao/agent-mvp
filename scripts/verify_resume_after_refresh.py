@@ -96,6 +96,9 @@ def main():
     global BASE
     ap = argparse.ArgumentParser()
     ap.add_argument("--base", default=BASE)
+    ap.add_argument("--mode", choices=["after-frames", "immediate"], default="after-frames",
+                    help="after-frames=读到几帧再断开（第一帧已到）；"
+                         "immediate=发出后立刻断开（第一帧还没来 ⇒ 走「问后端」那条路）")
     args = ap.parse_args()
     BASE = args.base.rstrip("/")
 
@@ -106,25 +109,42 @@ def main():
     token = reg["data"]["token"]
     print("① 探针用户 %s" % uid)
 
-    # ── ① 发一条，读到 2 帧就断开（= 刷新页面）────────────────────────
+    # ── ① 发一条（按模式：读到几帧就断开 / 发出后立刻断开）──────────────
     resp = open_stream("/api/chat/stream", "POST", {"message": "我的订单 SO202611250001 到哪了?"}, token)
-    frames_a = read_frames(resp, max_frames=2)
-    resp.close()
-    if not frames_a:
-        print("✘ 没有读到任何帧")
-        return 1
-    ev, fid, payload = parse(frames_a[0])
-    turn_id = payload.get("turnId") if isinstance(payload, dict) else None
-    session_id = payload.get("sessionId") if isinstance(payload, dict) else None
-    print("② 请求 A：读了 %d 帧就断开（模拟刷新）" % len(frames_a))
-    print("   首帧：event=%s id=%s turnId=%s text=%r"
-          % (ev, fid, turn_id, payload.get("text") if isinstance(payload, dict) else payload))
-    if not turn_id:
-        print("   ✘ 首帧没有 turnId ⇒ 没法续订")
-        return 1
+    if args.mode == "immediate":
+        # ★ 连第一帧都没等就断开（= 刚点发送就刷新）⇒ 前端手里没有任何凭据
+        resp.close()
+        frames_a = []
+    else:
+        frames_a = read_frames(resp, max_frames=2)
+        resp.close()
+    if args.mode == "immediate":
+        # ★ 走「问后端」那条路：刷新后前端拿不到 turnId ⇒ 去问「我这一轮还在吗」
+        print("② 请求 A：发出后【立刻断开】（模拟刚点发送就刷新，第一帧还没来）")
+        active = json.loads(req("GET", "/api/chat/turns/active", None, token))
+        turn_id = active.get("turnId")
+        session_id = active.get("sessionId")
+        print("   问后端「我这一轮还在吗」⇒ %s" % active)
+        if not turn_id:
+            print("   ✘ 后端说没有在跑的 ⇒ 这一轮已经结束（或没跑起来）")
+            return 1
+        last_id = "0"
+    else:
+        if not frames_a:
+            print("✘ 没有读到任何帧")
+            return 1
+        ev, fid, payload = parse(frames_a[0])
+        turn_id = payload.get("turnId") if isinstance(payload, dict) else None
+        session_id = payload.get("sessionId") if isinstance(payload, dict) else None
+        print("② 请求 A：读了 %d 帧就断开（模拟刷新）" % len(frames_a))
+        print("   首帧：event=%s id=%s turnId=%s text=%r"
+              % (ev, fid, turn_id, payload.get("text") if isinstance(payload, dict) else payload))
+        if not turn_id:
+            print("   ✘ 首帧没有 turnId ⇒ 没法续订")
+            return 1
+        last_id = parse(frames_a[-1])[1] or "0"
 
     # ── ② 续订（带游标）──────────────────────────────────────────────
-    last_id = parse(frames_a[-1])[1] or "0"
     time.sleep(0.5)
     resp2 = open_stream("/api/chat/stream/%s?lastEventId=%s" % (turn_id, last_id), "GET", None, token)
     frames_b = read_frames(resp2)
@@ -143,7 +163,8 @@ def main():
     print("   续订收到的：%r" % text_b)
     print("   done 帧的最终答复：%r" % reply[:80])
 
-    ok_continues = bool(text_b) and (reply.startswith(text_a[:10]) or text_a.startswith(text_b[:10]))
+    ok_continues = bool(text_b) and (reply.startswith(text_a[:10]) or text_a.startswith(text_b[:10])
+                                 or (not text_a and bool(reply)))
     print("   ⇒ %s" % ("★ 续订接上了（刷新后接着流）" if ok_continues else "✘ 续订内容接不上"))
 
     out = subprocess.run(["docker", "exec", "mvp-postgres", "psql", "-U", "postgres",

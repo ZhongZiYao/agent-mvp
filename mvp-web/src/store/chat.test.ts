@@ -5,15 +5,16 @@ import type { ChatStreamEvent } from '@/types/api'
 
 // vi.mock 会被提升到 import 之上，所以桩函数必须用 vi.hoisted 一起提升，
 // 否则工厂里引用它会撞 TDZ。
-const { chatStream, resumeChatStream, listConversations, conversationHistory, deleteConversation } =
+const { chatStream, resumeChatStream, fetchActiveTurn, listConversations, conversationHistory, deleteConversation } =
   vi.hoisted(() => ({
     chatStream: vi.fn(),
     resumeChatStream: vi.fn(),
+    fetchActiveTurn: vi.fn(),
     listConversations: vi.fn(),
     conversationHistory: vi.fn(),
     deleteConversation: vi.fn(),
   }))
-vi.mock('@/api/chatStream', () => ({ chatStream, resumeChatStream }))
+vi.mock('@/api/chatStream', () => ({ chatStream, resumeChatStream, fetchActiveTurn }))
 vi.mock('@/api/conversation', () => ({ listConversations, conversationHistory, deleteConversation }))
 
 import { useChatStore, BUSY_HINT } from './chat'
@@ -51,6 +52,7 @@ describe('chat store（流式一条路）', () => {
     setActivePinia(createPinia())
     chatStream.mockReset()
     resumeChatStream.mockReset()
+    fetchActiveTurn.mockReset()
     listConversations.mockReset()
     conversationHistory.mockReset()
     deleteConversation.mockReset()
@@ -546,6 +548,61 @@ describe('chat store（流式一条路）', () => {
     expect(chat.messages[0].status).toBe('done')
     // 这一轮结束了 ⇒ 记账清掉
     expect(localStorage.getItem('mvp.activeTurn.u-alice')).toBeNull()
+  })
+
+  it('★ 站43：★ 第一帧还没来就刷新 ⇒ 问后端「那一轮还在吗」⇒ 在 ⇒ 从头续订', async () => {
+    const auth = useAuthStore()
+    auth.user = { userId: 'u-alice', username: 'alice' }
+    // ★ 只有「我刚发了一条」的记账（第一帧还没来 ⇒ 没有 turn 账）
+    localStorage.setItem('mvp.pendingRequest.u-alice', JSON.stringify({
+      startedAt: Date.now(),
+      text: '我的订单到哪了',
+    }))
+    // 后端说：这一轮还在跑
+    fetchActiveTurn.mockResolvedValue({ turnId: 'turn-9', sessionId: 's-9' })
+    conversationHistory.mockResolvedValue({
+      sessionId: 's-9',
+      messages: [
+        { id: 1, messageId: 'm1', sessionId: 's-9', userId: 'u', role: 'USER', content: '我的订单到哪了', createdAtMs: 1 },
+      ],
+      hasMore: false,
+      nextCursor: null,
+    })
+    // 续订：从头重放（lastEventId = 0）
+    resumeChatStream.mockReturnValue(
+      streamOf(
+        { type: 'delta', text: '正在查', id: '1', turnId: 'turn-9' } as ChatStreamEvent,
+        { type: 'done', sessionId: 's-9', reply: '正在查', id: '2' } as ChatStreamEvent,
+      ),
+    )
+
+    const chat = useChatStore()
+    const restored = await chat.restoreActiveTurn()
+
+    expect(restored).toBe(true)
+    expect(fetchActiveTurn).toHaveBeenCalled()
+    expect(resumeChatStream).toHaveBeenCalledWith('turn-9', 0, expect.anything())
+    // ★ 用户那条消息（已落库）没丢
+    expect(chat.messages[0].content).toBe('我的订单到哪了')
+    expect(chat.messages[1].content).toBe('正在查')
+    expect(chat.sessionId).toBe('s-9')
+  })
+
+  it('★ 站43：后端说没有在跑 ⇒ 清掉记账、不打扰用户', async () => {
+    const auth = useAuthStore()
+    auth.user = { userId: 'u-alice', username: 'alice' }
+    localStorage.setItem('mvp.pendingRequest.u-alice', JSON.stringify({
+      startedAt: Date.now(),
+      text: '我的订单到哪了',
+    }))
+    fetchActiveTurn.mockResolvedValue(null)
+
+    const chat = useChatStore()
+    const restored = await chat.restoreActiveTurn()
+
+    expect(restored).toBe(false)
+    expect(resumeChatStream).not.toHaveBeenCalled()
+    expect(localStorage.getItem('mvp.pendingRequest.u-alice')).toBeNull()
   })
 
   it('★ 站42：没有进行中的 turn ⇒ 刷新后不做任何续订（不打扰用户）', async () => {

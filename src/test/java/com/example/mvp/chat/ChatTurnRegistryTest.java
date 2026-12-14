@@ -108,6 +108,36 @@ class ChatTurnRegistryTest {
     }
 
     @Test
+    @DisplayName("站43-01：★ 刷新后能问出「这个用户当前在跑哪一轮」（第一帧还没来也要能答）")
+    void activeTurnIsDiscoverableBeforeFirstFrame() {
+        ChatTurnRegistry registry = new ChatTurnRegistry();
+        // ★ 这一轮才刚开（= 请求刚进来、第一帧还没产生）
+        String turnId = registry.openTurn("u-alice", "s-1");
+        ChatTurnRegistry.Turn turn = registry.turn(turnId);
+
+        assertNotNull(registry.activeTurnFor("u-alice"),
+                "★ 请求进来就登记了 ⇒ 第一帧还没来也问得到（本地模型慢时的救命稻草）");
+        assertNull(registry.activeTurnFor("u-bob"), "别人的用户问不到");
+
+        // 这一轮跑完了 ⇒ 撤下登记（但 turn 本体留着供晚到的续订重放）
+        registry.completeTurn(turnId, "完整答复");
+        assertNull(registry.activeTurnFor("u-alice"), "跑完了就不该再有「进行中」");
+        assertNotNull(registry.turn(turnId), "但 turn 本体还在（晚到的续订还要能重放 done 帧）");
+    }
+
+    @Test
+    @DisplayName("站43-02：★ 同一用户开新的一轮 ⇒ 登记指向最新那轮")
+    void latestTurnWinsForSameUser() {
+        ChatTurnRegistry registry = new ChatTurnRegistry();
+        String first = registry.openTurn("u-alice", "s-1");
+        registry.completeTurn(first, "第一轮");
+        String second = registry.openTurn("u-alice", "s-2");
+
+        assertEquals(second, registry.activeTurnFor("u-alice").turnId());
+        assertNull(registry.activeTurnFor("u-alice").reply(), "新一轮还没跑完");
+    }
+
+    @Test
     @DisplayName("站42-06：★ framesSince 能取到游标之后的帧（排障/测试用）")
     void framesSinceReturnsFramesAfterCursor() {
         ChatTurnRegistry registry = new ChatTurnRegistry();
