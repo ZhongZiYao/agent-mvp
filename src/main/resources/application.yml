@@ -412,7 +412,10 @@ mvp:
     self-hosted-api-url: ${MVP_MINERU_SELF_HOSTED_API_URL:http://127.0.0.1:8000}
     self-hosted-api-key: ${MVP_MINERU_SELF_HOSTED_API_KEY:}
     # 解析档位：flash / basic / standard / advanced；页范围与输出格式
-    tier: ${MVP_MINERU_TIER:standard}
+    # ★ 站 39：默认 basic —— 公式识别是版面分析的能力（站 38 的 2×2 对照已证），
+    #   standard 档的 VLM 在本机只能 CPU 跑 ⇒ 慢 2.8 倍（13.1s/份 vs 4.7s/份），
+    #   质量收益只有「公式更规整」⇒ 性价比为负（站 39 实测，已撤回 GPU/standard 方案）。
+    tier: ${MVP_MINERU_TIER:basic}
     page-range: ${MVP_MINERU_PAGE_RANGE:}
     output-formats: ${MVP_MINERU_OUTPUT_FORMATS:default}
 
