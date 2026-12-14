@@ -96,6 +96,36 @@ export async function* resumeChatStream(
 }
 
 /**
+ * ★ 站 43：问后端「我当前那一轮还在跑吗」（刷新后用来找回正在进行的会话）。
+ *
+ * <p>【为什么需要】会话号与 turn 记账都要等【第一帧】才有 ⇒ 模型慢时
+ * （本地 qwen3:8b 首 token 5~10 秒），用户在第一帧到达前刷新页面
+ * ⇒ 前端没有任何凭据 ⇒ 只能回空页面。而 turn 是请求进来就建好的
+ * ⇒ 这里能立刻问到。</p>
+ *
+ * @returns 有在跑的那一轮就返回 {@code {turnId, sessionId}}；没有 ⇒ null
+ */
+export async function fetchActiveTurn(): Promise<{ turnId: string; sessionId: string } | null> {
+  const response = await fetch('/api/chat/turns/active', {
+    method: 'GET',
+    headers: authHeaders({ Accept: 'application/json' }),
+  })
+  if (response.status === 401) {
+    clearAuth()
+    window.dispatchEvent(new CustomEvent(EVENT_UNAUTHORIZED))
+    throw new UnauthorizedError('登录已过期，请重新登录')
+  }
+  if (!response.ok) {
+    return null
+  }
+  const payload = (await response.json()) as { turnId?: string; sessionId?: string }
+  if (!payload || typeof payload.turnId !== 'string' || typeof payload.sessionId !== 'string') {
+    return null
+  }
+  return { turnId: payload.turnId, sessionId: payload.sessionId }
+}
+
+/**
  * 读一段 SSE 流并逐帧吐出强类型事件（首轮与续订共用）。
  *
  * <p>⚠️ 必须保留「上一段没解析完的残余」—— 一个 chunk 可能切在帧中间，

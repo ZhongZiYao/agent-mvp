@@ -67,6 +67,19 @@ public class ChatTurnRegistry {
     private final Map<String, Turn> turns = new ConcurrentHashMap<>();
 
     /**
+     * ★ 站 43：每个用户【当前进行中】的那一轮（userId → turnId）。
+     *
+     * <p>【为什么需要】会话号与 turn 记账都是「收到第一帧之后」才有的 ⇒
+     * 模型慢（本地 qwen3:8b 首 token 要 5~10 秒）时，用户在第一帧到达前就刷新页面
+     * ⇒ 前端手里没有任何凭据 ⇒ 只能回空页面（实测：等 5~6 秒再刷新就对了）。</p>
+     *
+     * <p>⇒ 而 turn 是<b>请求进来时就建好</b>的（早于第一帧）⇒
+     * 前端刷新后可以直接问后端「我这一轮还在跑吗」⇒ 拿到 turnId + sessionId
+     * ⇒ 从头续订（重放全部帧）⇒ 用户看到的是「从头接着打字」。</p>
+     */
+    private final Map<String, String> activeTurnsByUser = new ConcurrentHashMap<>();
+
+    /**
      * 创建一个 turn（= 一条新的事件日志）。
      *
      * @param userId    归属用户
@@ -77,6 +90,8 @@ public class ChatTurnRegistry {
         String turnId = "turn-" + java.util.UUID.randomUUID();
         Turn turn = new Turn(turnId, userId, sessionId);
         turns.put(turnId, turn);
+        // ★ 站 43：登记「这个用户当前在跑哪一轮」（刷新后来问）
+        activeTurnsByUser.put(userId, turnId);
         pruneExpired();
         log.debug("[turn] 开启 turnId={} sessionId={}", turnId, sessionId);
         return turnId;
@@ -96,6 +111,8 @@ public class ChatTurnRegistry {
         turn.done = true;
         turn.reply = reply;
         turn.lastActiveAt = System.currentTimeMillis();
+        // ★ 这一轮结束了 ⇒ 撤下「进行中」的登记（但 turn 本体还留着，供晚到的续订重放）
+        activeTurnsByUser.remove(turn.userId(), turnId);
         // ★ 这一轮结束了 ⇒ 收掉所有还挂着的连接（前端收到 done 帧就该结束这一轮）
         for (Subscriber subscriber : turn.subscribers) {
             try {
@@ -197,6 +214,24 @@ public class ChatTurnRegistry {
             log.debug("[turn] 推送失败（客户端已断开）seq={}", frame.seq());
             return false;
         }
+    }
+
+    /**
+     * ★ 站 43：这个用户【当前进行中】的那一轮（没有就返回 null）。
+     *
+     * <p>前端刷新后用它回答「我刚才那一轮还在跑吗」——
+     * 答「在」⇒ 拿 turnId 去续订 ⇒ 接着流。</p>
+     */
+    public Turn activeTurnFor(String userId) {
+        String turnId = activeTurnsByUser.get(userId);
+        if (turnId == null) {
+            return null;
+        }
+        Turn turn = turns.get(turnId);
+        if (turn == null || turn.done) {
+            return null;
+        }
+        return turn;
     }
 
     /** 某个 turn 是否还在跑（未完成）。 */

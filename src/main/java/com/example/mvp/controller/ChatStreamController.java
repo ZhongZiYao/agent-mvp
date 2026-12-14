@@ -17,6 +17,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -27,6 +28,7 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import reactor.core.scheduler.Schedulers;
 
 import java.io.IOException;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -240,6 +242,30 @@ public class ChatStreamController {
         }
 
         return emitter;
+    }
+
+    /**
+     * ★ 站 43：<b>「我这一轮还在跑吗？」</b> —— 刷新后前端主动问后端。
+     *
+     * <p>【为什么需要它】会话号与 turn 记账都要等【第一帧】才拿得到 ⇒
+     * 模型慢（本地 qwen3:8b 首 token 5~10 秒）时，用户在第一帧到达前刷新页面 ⇒
+     * 前端手里没有任何凭据 ⇒ 只能回空页面（实测：等 5~6 秒再刷新就对了）。
+     * 而 turn 是<b>请求进来就建好</b>的（早于第一帧）⇒ 这里能立刻回答。</p>
+     *
+     * <p>⇒ 前端拿到 {@code turnId + sessionId} ⇒ 从头续订（重放全部帧）⇒
+     * 用户看到「从头接着打字」（ChatGPT 的行为）。</p>
+     *
+     * <p>响应：{@code {"turnId":"…","sessionId":"…"}}；没有在跑的那一轮 ⇒ <b>204</b>。</p>
+     */
+    @GetMapping(value = "/api/chat/turns/active", produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<Map<String, String>> activeTurn(HttpServletRequest httpRequest) {
+        String userId = AuthInterceptor.currentUserId(httpRequest);
+        ChatTurnRegistry.Turn turn = turnRegistry.activeTurnFor(userId);
+        if (turn == null) {
+            // ★ 204 = 「没有在跑的」（不是 404：这不是「资源不存在」，而是「当前无此状态」）
+            return ResponseEntity.noContent().build();
+        }
+        return ResponseEntity.ok(Map.of("turnId", turn.turnId(), "sessionId", turn.sessionId()));
     }
 
     /**

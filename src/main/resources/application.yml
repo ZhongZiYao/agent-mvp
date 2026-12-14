@@ -124,10 +124,11 @@ mvp:
     # ★ 站 24：base-url / model 可用 env 覆盖 ⇒ 不改文件就能切到【本地模型】：
     #   MVP_MODEL_BASE_URL=http://127.0.0.1:11434/v1 MVP_MODEL_MODEL=qwen3:8b
     #   （本地模型服务不鉴权 ⇒ 连 MINIMAX_API_KEY 都可以不填）
-    base-url: ${MVP_MODEL_BASE_URL:https://api.minimaxi.com/v1}
+#    base-url: ${MVP_MODEL_BASE_URL:https://api.minimaxi.com/v1}
+    base-url: ${MVP_MODEL_BASE_URL:http://127.0.0.1:11434/v1}
     # 模型 ID —— 以「你账号实际可用」为准，一键自查：
     #   powershell -ExecutionPolicy Bypass -File scripts\check-minimax.ps1
-    model: ${MVP_MODEL_MODEL:MiniMax-M3.1-Flash}
+    model: ${MVP_MODEL_MODEL:qwen3:8b}
     stream: true
     temperature: 0.3
     # 注意字段名：MiniMax 已弃用 max_tokens，要求用 max_completion_tokens
