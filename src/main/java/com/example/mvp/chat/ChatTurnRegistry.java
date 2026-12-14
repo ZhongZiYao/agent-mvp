@@ -172,7 +172,7 @@ public class ChatTurnRegistry {
             }
             List<Long> replayed = new ArrayList<>();
             for (Frame frame : replay) {
-                if (!send(subscriber, frame)) {
+                if (!send(turn, subscriber, frame)) {
                     break;
                 }
                 replayed.add(frame.seq());
@@ -206,13 +206,13 @@ public class ChatTurnRegistry {
             turn.lastActiveAt = System.currentTimeMillis();
         }
         for (Subscriber subscriber : turn.subscribers) {
-            send(subscriber, frame);
+            send(turn, subscriber, frame);
         }
         return frame.seq();
     }
 
     /** 推一帧（带 SSE 的 {@code id:}）给某个订阅者。 */
-    private boolean send(Subscriber subscriber, Frame frame) {
+    private boolean send(Turn turn, Subscriber subscriber, Frame frame) {
         if (frame.seq() <= subscriber.lastSeq) {
             return true; // 已发过（去重）
         }
@@ -228,8 +228,17 @@ public class ChatTurnRegistry {
             }
             return true;
         } catch (IOException | IllegalStateException e) {
-            // 客户端走了 ⇒ 退订（这一轮照常在后台跑完，站 41）
-            log.debug("[turn] 推送失败（客户端已断开）seq={}", frame.seq());
+            // ★★ 站 45/46：客户端走了 ⇒ **立刻退订**。
+            //   【为什么必须退订】用户狂点刷新 ⇒ 每次刷新都新建一条续订连接
+            //   ⇒ 旧连接全成了【死订阅者】。不退订的话：
+            //     · 每一帧都要对着 N-1 个死连接发一次（每次都抛异常）⇒ O(N) 的无效工作；
+            //     · 刷新得越多越慢 ⇒ 变成「自己把服务打慢」的坑。
+            //   ★ 正常的断开路径【不走这里】—— 浏览器一刷新，容器立刻断开连接 ⇒
+            //     Spring 触发 emitter 的 onError/onCompletion ⇒ controller 调 detach（站 46）
+            //     ⇒ 这里只是【兜底】（连接半死、但回调还没到的边缘情况）。
+            //   ★ 所以这里【不逐帧打日志】：否则狂刷时控制台会被刷屏
+            //     （实测见过 seq=287~291 连着报「推送失败」，每帧一条）。
+            turn.subscribers.remove(subscriber);
             return false;
         }
     }
@@ -250,6 +259,23 @@ public class ChatTurnRegistry {
             return null;
         }
         return turn;
+    }
+
+    /**
+     * ★ 站 46：<b>连接断开的立刻退订</b>（浏览器一刷新，容器就断了 ⇒ 立刻退订）。
+     *
+     * <p>【为什么不能只靠「推帧失败才退订」】那样要等<b>下一帧</b>才发现连接已死
+     * ⇒ 狂点刷新时，每一帧都要先撞一遍那些旧连接（⇒ 日志刷屏 + 无效工作）。
+     * 改成「连接一断就退订」⇒ 死连接在下一帧到来之前就已经不在名单里了。</p>
+     *
+     * @param turn    这一轮
+     * @param emitter 断开的连接
+     */
+    public void detach(Turn turn, SseEmitter emitter) {
+        boolean removed = turn.subscribers.removeIf(s -> s.emitter == emitter);
+        if (removed) {
+            log.info("[turn] 订阅者断开，已退订 turnId={}（剩余订阅者 {}）", turn.turnId, turn.subscribers.size());
+        }
     }
 
     /** 某个 turn 是否还在跑（未完成）。 */

@@ -158,10 +158,6 @@ public class ChatStreamController {
         //   没有它，done 帧只能带逐片累积的内容，而流里没有金额修正 ⇒ 用户看到的仍是错数字。
         AtomicReference<String> finalText = new AtomicReference<>();
 
-        // ★ 站 41：客户端是否已经走了（刷新 / 关标签页 / 切走）。
-        //   ★ 它【不是】「这一轮取消」—— 那一轮照样跑完、照样落库完整答复。
-        AtomicBoolean clientGone = new AtomicBoolean(false);
-
         // ★ 租约在这里拿，但【不能在方法返回时释放】—— 流还没结束。
         //   释放挂在下面三条收尾路径上（complete / error / 客户端断开）。
         ChatSessionService.Lease lease;
@@ -183,15 +179,21 @@ public class ChatStreamController {
 
         // ★ 客户端主动断开（关页面/切路由）时也要释放租约，
         //   否则槽位泄漏。这是「第四条收尾路径」，最容易漏。
-        emitter.onCompletion(() -> lease.close());
+        emitter.onCompletion(() -> {
+            // ★ 站 46：连接一断就退订（浏览器一刷新，容器立刻断 ⇒ 立刻退订）
+            //   ⇒ 不用等「下一帧推失败才发现」⇒ 狂点刷新时不会刷屏、也不会堆积无效工作
+            turnRegistry.detach(turn, emitter);
+            lease.close();
+        });
         emitter.onTimeout(() -> handleTimeout(turn, turnId, emitter, httpResponse, finished, accumulated,
                 sessionId, lease, completed));
         emitter.onError(ex -> {
             log.debug("[sse] client error, sessionId={}: {}", sessionId, ex.getMessage());
+            // ★ 站 46：同 onCompletion —— 连接一断就退订
+            turnRegistry.detach(turn, emitter);
             // ★ 站 41：客户端断开【不关租约】—— 这一轮还在跑，
             //   它占着的并发槽位与会话锁要等到它真正收尾（sendDone / sendError）才释放。
             //   （提前释放 ⇒ 同一个会话的新请求会和它并发写状态 ⇒ 又是一轮「互相干扰」。）
-            clientGone.set(true);
         });
 
         try {
