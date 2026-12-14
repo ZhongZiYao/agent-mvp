@@ -63,6 +63,16 @@ public class ChatTurnRegistry {
     /** 单个 turn 最多保留多少帧（长回答不至于把内存吃满）。 */
     private static final int MAX_FRAMES = 4096;
 
+    /**
+     * ★ 站 45：同一轮最多允许几个订阅者（= 几个标签页/几次刷新在盯着它）。
+     *
+     * <p>【为什么要上限】正常情况下死订阅者会被「推帧失败即退订」清掉（见 {@link #send}），
+     * 所以这个上限只针对【极端情况】：脚本狂刷、或连接迟迟没被察觉。
+     * 超出 ⇒ <b>拒绝新的续订</b>（前端收到 error 帧 ⇒ 回退到「拉历史」）
+     * ⇒ 宁可少一个实时视图，也不要把这一轮的推送拖成 O(N)。</p>
+     */
+    private static final int MAX_SUBSCRIBERS = 32;
+
     /** 活着的 turn（按 turnId 索引）。 */
     private final Map<String, Turn> turns = new ConcurrentHashMap<>();
 
@@ -121,6 +131,8 @@ public class ChatTurnRegistry {
                 // 连接早就断了（刷新/关页）⇒ 忽略
             }
         }
+        // ★ 站 45：已完成的 turn 不该再挂着一堆连接（狂点刷新会堆很多）⇒ 清空
+        turn.subscribers.clear();
     }
 
     /**
@@ -137,6 +149,12 @@ public class ChatTurnRegistry {
      * @param onFinish  重放完成后的回调（用于收尾）
      */
     public List<Long> subscribe(Turn turn, SseEmitter emitter, long lastSeq, Runnable flusher, Runnable onFinish) {
+        // ★ 站 45：订阅者有上限（狂点刷新的硬保险）
+        if (turn.subscribers.size() >= MAX_SUBSCRIBERS) {
+            log.warn("[turn] 订阅者已达上限（{}），拒绝本次续订 turnId={}", MAX_SUBSCRIBERS, turn.turnId);
+            onFinish.run();
+            return List.of();
+        }
         Subscriber subscriber = new Subscriber(emitter, Math.max(0L, lastSeq), flusher);
         turn.subscribers.add(subscriber);
         try {
@@ -259,6 +277,12 @@ public class ChatTurnRegistry {
     /** 当前保留的 turn 数（观测用）。 */
     public int size() {
         return turns.size();
+    }
+
+    /** 某个 turn 当前挂了几个订阅者（观测用：狂点刷新会让它涨，退订后回落）。 */
+    public int subscriberCount(String turnId) {
+        Turn turn = turns.get(turnId);
+        return turn == null ? 0 : turn.subscribers.size();
     }
 
     /**
