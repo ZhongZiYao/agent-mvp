@@ -14,7 +14,7 @@ const { chatStream, listConversations, conversationHistory, deleteConversation }
 vi.mock('@/api/chatStream', () => ({ chatStream }))
 vi.mock('@/api/conversation', () => ({ listConversations, conversationHistory, deleteConversation }))
 
-import { useChatStore } from './chat'
+import { useChatStore, BUSY_HINT } from './chat'
 import { useAuthStore } from './auth'
 
 /** 造一个逐帧吐出事件的假流。 */
@@ -252,10 +252,10 @@ describe('chat store（流式一条路）', () => {
     expect(chat.sessionId).toBeNull()
   })
 
-  it('★ 流式进行中新建对话：旧 done 帧不得把会话号写回新窗口（代数守卫）', async () => {
+  it('★ 站40：流式进行中新建对话 ⇒ 【拒绝并提示】，不打断当前回复（不再 abort）', async () => {
     const { stream, release } = gatedStream({
       type: 'done',
-      sessionId: 'OLD-SESSION',
+      sessionId: 'NEW-SESSION',
       reply: '正在打字',
     })
     chatStream.mockReturnValue(stream)
@@ -266,22 +266,21 @@ describe('chat store（流式一条路）', () => {
     expect(chat.sending).toBe(true)
 
     chat.newConversation()
-    expect(chat.sessionId).toBeNull()
-    expect(chat.messages).toHaveLength(0)
+
+    // ★ 核心断言：窗口没换、消息没丢、给了一句提示
+    expect(chat.messages).toHaveLength(2)
+    expect(chat.messages[1].content).toContain('正在打字')
+    expect(chat.hint).toBe(BUSY_HINT)
 
     release()
     await pending
 
-    // ★ 核心断言：会话号必须还是空（这条流属于旧窗口）
-    expect(chat.sessionId).toBeNull()
-    expect(chat.messages).toHaveLength(0)
-    expect(chat.hint).toBe('')
+    // ★ 而且这条流【没有被掐断】—— done 帧照常被采纳（会话号写回）
+    expect(chat.sessionId).toBe('NEW-SESSION')
+    expect(chat.messages[1].status).toBe('done')
   })
 
-  it('★ 首条消息在飞时新建对话：会话号两边都是 null，靠代数而不是会话号判定', async () => {
-    // ⚠️ 这条是「为什么守卫必须用代数」的证明：
-    //    首条消息时 sessionId 是 null，新建对话后它还是 null ——
-    //    用会话号比对会误判成「窗口没换」，旧 done 帧就会把会话号写进新窗口。
+  it('★ 站40：首条消息在飞时新建对话 ⇒ 拒绝（会话号仍是 null，不会串到别的窗口）', async () => {
     const { stream, release } = gatedStream({
       type: 'done',
       sessionId: 'OLD-SESSION',
@@ -295,13 +294,52 @@ describe('chat store（流式一条路）', () => {
     expect(chat.sessionId).toBeNull()
 
     chat.newConversation()
+    expect(chat.hint).toBe(BUSY_HINT)
+    expect(chat.messages).toHaveLength(2)
+
     release()
     await pending
 
-    expect(chat.sessionId).toBeNull()
+    expect(chat.sessionId).toBe('OLD-SESSION')
   })
 
-  it('★ 流式进行中新建对话：旧流的 error 帧不得污染新窗口的提示条', async () => {
+  it('★ 站40：流式进行中再发一条 ⇒ 拒绝（不追加第二个用户气泡）', async () => {
+    const { stream, release } = gatedStream({ type: 'done', sessionId: 's-1', reply: '好' })
+    chatStream.mockReturnValue(stream)
+    const chat = useChatStore()
+
+    const pending = chat.send('第一句')
+    await new Promise((r) => setTimeout(r, 0))
+
+    await chat.send('第二句')
+
+    expect(chat.messages).toHaveLength(2)
+    expect(chat.messages[0].content).toBe('第一句')
+    expect(chat.hint).toBe(BUSY_HINT)
+
+    release()
+    await pending
+  })
+
+  it('★ 站40：流式进行中切换会话 ⇒ 拒绝（不切窗口、不拉历史）', async () => {
+    const { stream, release } = gatedStream({ type: 'done', sessionId: 's-1', reply: '好' })
+    chatStream.mockReturnValue(stream)
+    const chat = useChatStore()
+
+    const pending = chat.send('查询')
+    await new Promise((r) => setTimeout(r, 0))
+
+    await chat.openConversation('s-other')
+
+    expect(chat.sessionId).toBeNull()
+    expect(conversationHistory).not.toHaveBeenCalled()
+    expect(chat.hint).toBe(BUSY_HINT)
+
+    release()
+    await pending
+  })
+
+  it('★ 站40：流式进行中新建对话被拒后，旧流的 error 帧仍归当前窗口', async () => {
     const { stream, release } = gatedStream({ type: 'error', message: '上游超时' })
     chatStream.mockReturnValue(stream)
     const chat = useChatStore()
@@ -313,8 +351,9 @@ describe('chat store（流式一条路）', () => {
     release()
     await pending
 
-    expect(chat.hint).toBe('')
-    expect(chat.messages).toHaveLength(0)
+    // 窗口没换过 ⇒ 错误照常显示在这个窗口里
+    expect(chat.messages).toHaveLength(2)
+    expect(chat.messages[1].status).toBe('error')
   })
 
   it('正常收尾仍然沿用后端回的会话号（守卫不能误伤）', async () => {

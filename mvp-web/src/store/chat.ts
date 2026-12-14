@@ -31,7 +31,22 @@ import { useAuthStore } from './auth'
  *   <li><b>竞态守卫用代数（generation）而不是会话号</b>：首条消息时两者都是 null，
  *       比会话号会误判成「没变」⇒ 旧流的 done 帧会把会话号写回这个空窗口。</li>
  * </ul>
+ *
+ * <h3>★ 站 40：一次只允许一个对话在进行中</h3>
+ * <p>用户实测：<b>连续快速新建多个对话再提问</b>，只有最后一个完整，
+ * 其余对话的回复都停在半截 ⇒ 旧行为是「新建对话 / 切会话时把在飞的流 abort 掉」。</p>
+ * <p>现在改成：<b>有会话在回复时，不新建、不切换、不发送</b>，直接给一句提示；
+ * 跨标签页/多端的情形由<b>后端的单用户并发上限 = 1</b>兜底（后来的请求被拒）。</p>
  */
+/**
+ * ★ 站 40：会话正在回复时的统一提示。
+ *
+ * <p>为什么是「拒绝」而不是「打断」：旧行为（abort 在飞的流）会让上一条回复
+ * <b>停在半截</b>（用户实测截图：三个对话里两个半截）⇒ 用户以为是系统抽风。
+ * 现在明说「等它回复完」，交互就符合直觉了。</p>
+ */
+export const BUSY_HINT = '当前会话正在回复中，请等它回复完再继续'
+
 export const useChatStore = defineStore('chat', () => {
   const messages = ref<ChatMessage[]>([])
   /** 顶部提示条：放「整轮请求失败」这类需要被看见、但不属于某一条消息的事实。 */
@@ -131,6 +146,11 @@ export const useChatStore = defineStore('chat', () => {
     if (!content) {
       return
     }
+    // ★ 站 40：一次只允许一个对话在进行中 —— 已在回复时直接拒绝（UI 层输入框已禁用，这里是防御）
+    if (sending.value) {
+      hint.value = BUSY_HINT
+      return
+    }
     hint.value = ''
 
     // ★ 本轮代数在发起那刻定死；之后任何「换窗口」的操作都会让它失效
@@ -211,7 +231,10 @@ export const useChatStore = defineStore('chat', () => {
    * <ol>
    *   <li>已经在空窗口（没有消息、也没有会话号）⇒ <b>什么都不做</b>，
    *       不会产生第二个空窗口（ragent 的 {@code createSession} 就是这么写的）；</li>
-   *   <li>有在飞的流 ⇒ 先 abort（顺带让后端早点释放并发槽位）；</li>
+   *   <li>★ <b>站 40：有在飞的流 ⇒ 拒绝并提示</b>（<b>不再 abort</b>）——
+   *       旧行为是把在飞的流掐掉，界面上就留下一条<b>半截回复</b>
+   *       （用户实测：连续快速新建几个对话再提问，只有最后一个完整，其余全被截断）。
+   *       现在改成「一次只允许一个对话在进行中」⇒ 直接拒绝、说明原因；</li>
    *   <li>否则 ⇒ 清空消息与提示条，会话号置 null（= 进入新的空对话窗口）。</li>
    * </ol>
    */
@@ -221,6 +244,21 @@ export const useChatStore = defineStore('chat', () => {
       hint.value = ''
       return
     }
+    // ★ 站 40：当前会话还在回复 ⇒ 不打断它，也不换窗口（详见 openConversation 的同名守卫）
+    if (sending.value) {
+      hint.value = BUSY_HINT
+      return
+    }
+    resetWindow()
+  }
+
+  /**
+   * ★ 站 40：<b>强制</b>切到新的空窗口（无视「正在回复」）。
+   *
+   * <p>只有「删除当前会话」这种明确的破坏性操作才走它 ——
+   * 会话都被删了，继续留着那个窗口只会让下一次请求打在一个不存在的会话上。</p>
+   */
+  function resetWindow(): void {
     generation += 1 // 作废在飞的流
     inflight?.abort()
     inflight = null
@@ -232,6 +270,11 @@ export const useChatStore = defineStore('chat', () => {
   /** ★ 阶段 B：切换到某个已有会话（拉历史）。 */
   async function openConversation(id: string): Promise<void> {
     if (id === sessionId.value) {
+      return
+    }
+    // ★ 站 40：当前会话还在回复 ⇒ 拒绝切换（否则切换会 abort 掉那条流 ⇒ 留下半截回复）
+    if (sending.value) {
+      hint.value = BUSY_HINT
       return
     }
     // ★ 本次切换的代数：拉取期间用户可能又切走 / 新建了对话
@@ -272,7 +315,8 @@ export const useChatStore = defineStore('chat', () => {
   async function removeConversation(id: string): Promise<void> {
     await deleteConversation(id)
     if (sessionId.value === id) {
-      newConversation()
+      // ★ 站 40：删除当前会话属于明确的破坏性操作 ⇒ 强制切窗口（不等回复结束）
+      resetWindow()
     }
     await refreshSessions()
   }
