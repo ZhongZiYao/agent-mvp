@@ -138,6 +138,74 @@ class ChatTurnRegistryTest {
     }
 
     @Test
+    @DisplayName("站45-01：★ 推送失败的订阅者【立刻退订】—— 狂点刷新不会堆死连接")
+    void deadSubscriberIsRemovedOnSendFailure() {
+        ChatTurnRegistry registry = new ChatTurnRegistry();
+        String turnId = registry.openTurn("u1", "s1");
+        ChatTurnRegistry.Turn turn = registry.turn(turnId);
+
+        // 一个已经关闭的 emitter（= 刷新之后旧连接已死）
+        SseEmitter dead = new SseEmitter(0L);
+        dead.complete();
+        registry.subscribe(turn, dead, 0L, () -> { }, () -> { });
+        assertEquals(1, registry.subscriberCount(turnId));
+
+        // 再推一帧 ⇒ 推给死连接 ⇒ 失败 ⇒ 必须退订
+        registry.publish(turn, "delta", "正文");
+
+        assertEquals(0, registry.subscriberCount(turnId),
+                "★ 死订阅者必须被退订 —— 否则狂点刷新会让每一帧都对着 N-1 个死连接发（越刷越慢）");
+    }
+
+    @Test
+    @DisplayName("站45-02：★ 这一轮结束后清空订阅者（别让死连接挂在完成的 turn 上）")
+    void completedTurnClearsSubscribers() {
+        ChatTurnRegistry registry = new ChatTurnRegistry();
+        String turnId = registry.openTurn("u1", "s1");
+        ChatTurnRegistry.Turn turn = registry.turn(turnId);
+        registry.subscribe(turn, new SseEmitter(0L), 0L, () -> { }, () -> { });
+        assertEquals(1, registry.subscriberCount(turnId));
+
+        registry.completeTurn(turnId, "答复");
+
+        assertEquals(0, registry.subscriberCount(turnId));
+        assertNotNull(registry.turn(turnId), "但 turn 本体还要留着（晚到的续订要能重放 done 帧）");
+    }
+
+    @Test
+    @DisplayName("站45-03：★ 订阅者有上限（狂点刷新的硬保险）")
+    void subscriberCountIsCapped() {
+        ChatTurnRegistry registry = new ChatTurnRegistry();
+        String turnId = registry.openTurn("u1", "s1");
+        ChatTurnRegistry.Turn turn = registry.turn(turnId);
+
+        for (int i = 0; i < 40; i++) {
+            registry.subscribe(turn, new SseEmitter(0L), 0L, () -> { }, () -> { });
+        }
+
+        assertTrue(registry.subscriberCount(turnId) <= 32,
+                "订阅者必须有上限（当前 " + registry.subscriberCount(turnId) + "）");
+    }
+
+    @Test
+    @DisplayName("站46-01：★ 连接一断就 detach（不用等下一帧才发现死连接）")
+    void detachRemovesSubscriberImmediately() {
+        ChatTurnRegistry registry = new ChatTurnRegistry();
+        String turnId = registry.openTurn("u1", "s1");
+        ChatTurnRegistry.Turn turn = registry.turn(turnId);
+
+        SseEmitter emitter = new SseEmitter(0L);
+        registry.subscribe(turn, emitter, 0L, () -> { }, () -> { });
+        assertEquals(1, registry.subscriberCount(turnId));
+
+        // ★ 模拟「浏览器刷新」：容器断开 ⇒ controller 调 detach
+        registry.detach(turn, emitter);
+
+        assertEquals(0, registry.subscriberCount(turnId),
+                "★ 连接一断就要退订 —— 否则下一帧还要先撞一遍这个死连接");
+    }
+
+    @Test
     @DisplayName("站42-06：★ framesSince 能取到游标之后的帧（排障/测试用）")
     void framesSinceReturnsFramesAfterCursor() {
         ChatTurnRegistry registry = new ChatTurnRegistry();
