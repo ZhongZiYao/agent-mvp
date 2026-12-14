@@ -550,6 +550,62 @@ describe('chat store（流式一条路）', () => {
     expect(localStorage.getItem('mvp.activeTurn.u-alice')).toBeNull()
   })
 
+  it('★ 站44：★ 终稿与流式内容一致 ⇒ 不整块替换（避免「像输出了两遍」）', async () => {
+    chatStream.mockReturnValue(streamOf(
+      { type: 'delta', text: '完整答复' } as ChatStreamEvent,
+      { type: 'done', sessionId: 's-1', reply: '完整答复' } as ChatStreamEvent,
+    ))
+    const chat = useChatStore()
+
+    await chat.send('问题')
+
+    // ★ 气泡内容就是流式累积的那份（没有被终稿整块重写）
+    expect(chat.messages).toHaveLength(2)
+    expect(chat.messages[1].content).toBe('完整答复')
+  })
+
+  it('★ 站44：★ 终稿与流式内容【不一致】⇒ 以终稿为准（站 14 的立意：用户所见 == 落库）', async () => {
+    chatStream.mockReturnValue(streamOf(
+      { type: 'delta', text: '金额 0.00' } as ChatStreamEvent,
+      { type: 'done', sessionId: 's-1', reply: '金额 299.00' } as ChatStreamEvent,
+    ))
+    const chat = useChatStore()
+
+    await chat.send('多少钱')
+
+    expect(chat.messages[1].content).toBe('金额 299.00')
+  })
+
+  it('★ 站44：★ 这一轮【已经跑完并落库】⇒ 刷新后只显示历史那一份（不再补一个续订气泡）', async () => {
+    const auth = useAuthStore()
+    auth.user = { userId: 'u-alice', username: 'alice' }
+    // 有 turn 账（第一帧到过了）
+    localStorage.setItem('mvp.activeTurn.u-alice', JSON.stringify({
+      turnId: 'turn-1',
+      sessionId: 's-1',
+      lastEventId: 7,
+      text: '已经显示的部分',
+    }))
+    // ★ 历史里【已经有这一轮的完整答复】⇒ 这一轮已经跑完并落库了
+    conversationHistory.mockResolvedValue({
+      sessionId: 's-1',
+      messages: [
+        { id: 1, messageId: 'm1', sessionId: 's-1', userId: 'u', role: 'USER', content: '问题', createdAtMs: 1 },
+        { id: 2, messageId: 'm2', sessionId: 's-1', userId: 'u', role: 'ASSISTANT', content: '完整答复', createdAtMs: 2 },
+      ],
+      hasMore: false,
+      nextCursor: null,
+    })
+
+    const chat = useChatStore()
+    await chat.restoreActiveTurn()
+
+    // ★ 只剩历史里那一份（不是两份）
+    expect(chat.messages).toHaveLength(2)
+    expect(chat.messages[1].content).toBe('完整答复')
+    expect(resumeChatStream).not.toHaveBeenCalled()
+  })
+
   it('★ 站43：★ 第一帧还没来就刷新 ⇒ 问后端「那一轮还在吗」⇒ 在 ⇒ 从头续订', async () => {
     const auth = useAuthStore()
     auth.user = { userId: 'u-alice', username: 'alice' }

@@ -373,7 +373,12 @@ export const useChatStore = defineStore('chat', () => {
             //   工具返回 299.00，模型写成 0.00），而终稿里已经按工具真值修正 ⇒ 以终稿为准。
             //   这样「用户最终看到的 == 落库的 == 审计记录的」是同一份字符串。
             //   没拿到终稿（reply 为空）时保留已收到的内容 —— 用户已经看到了它。
-            if (event.reply) {
+            // ★ 站 44：终稿与【已经显示的流式内容】一致时【不要整块替换】
+            //   —— 整块替换会让整段文字重排，视觉上像「又输出了一遍」
+            //   （实测：本地模型慢 ⇒ 流式很长 ⇒ 跳变很明显）。
+            //   只有终稿真的【不一样】时才替换（那是要修正数字，必须以终稿为准，站 14 的立意）。
+            if (event.reply && event.reply !== target.content
+                && event.reply.trim() !== target.content.trim()) {
               target.content = event.reply
             }
           }
@@ -612,16 +617,30 @@ export const useChatStore = defineStore('chat', () => {
   ): Promise<boolean> {
     const myGeneration = ++generation
     // ★ 先把历史拉回来：用户那条消息早就落库了（recordUser 是同步的）⇒ 别让它消失
+    let alreadyAnswered = false
     try {
       const page = await conversationHistory(sid)
       if (generation === myGeneration) {
         messages.value = page.messages.map(toChatMessage)
+        // ★★ 站 44：这一轮若【已经跑完并落库】⇒ 历史里已经有它的完整答复
+        //   （assistant 消息只在轮次收尾时落库 ⇒ 看到它就说明这一轮结束了）
+        //   ⇒ 此时【不能再补一个续订气泡】—— 否则屏幕上会出现【两份回答】：
+        //   历史里一份（完整）+ 续订重放一份 ⇒ 用户看到「流式一遍、整块又一遍」。
+        //   （实测：刷新发生在那一轮跑完之后时就是这个现象。）
+        const last = messages.value[messages.value.length - 1]
+        alreadyAnswered = !!last && last.role === 'assistant'
       }
     } catch {
       // 拉不到就先空着（下面的气泡照样能显示）
     }
     if (generation !== myGeneration) {
       return false
+    }
+    if (alreadyAnswered) {
+      // 已经有完整答复了 ⇒ 收工（清记账），【不要】再续订
+      forgetTurn()
+      forgetPendingRequest()
+      return true
     }
     hint.value = ''
     sessionId.value = sid
@@ -649,7 +668,12 @@ export const useChatStore = defineStore('chat', () => {
           const target = findById(bubble.id)
           if (target) {
             target.status = 'done'
-            if (event.reply) {
+            // ★ 站 44：终稿与【已经显示的流式内容】一致时【不要整块替换】
+            //   —— 整块替换会让整段文字重排，视觉上像「又输出了一遍」
+            //   （实测：本地模型慢 ⇒ 流式很长 ⇒ 跳变很明显）。
+            //   只有终稿真的【不一样】时才替换（那是要修正数字，必须以终稿为准，站 14 的立意）。
+            if (event.reply && event.reply !== target.content
+                && event.reply.trim() !== target.content.trim()) {
               target.content = event.reply
             }
           }
