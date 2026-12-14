@@ -124,7 +124,12 @@ export function toStreamEvent(frame: RawFrame): ChatStreamEvent | null {
       if (!payload || typeof payload.text !== 'string') {
         return null
       }
-      return { type: 'delta', text: payload.text }
+      // ★ 站 41：第一帧就可能带会话号 ⇒ 传上去（store 会立刻落盘 ⇒ 刷新后能回到同一轮）
+      return {
+        type: 'delta',
+        text: payload.text,
+        sessionId: typeof payload.sessionId === 'string' && payload.sessionId ? payload.sessionId : undefined,
+      }
     }
     case 'done': {
       const payload = safeParse(frame.data) as StreamDone | null

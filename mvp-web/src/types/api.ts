@@ -69,6 +69,15 @@ export interface Result<T> {
 /** delta 帧的负载。 */
 export interface StreamDelta {
   text: string
+  /**
+   * ★ 站 41：生效的会话号（<b>第一帧就带</b>）。
+   *
+   * <p>会话号是服务端在第一条消息时生成的；原先只在 done 帧回传 ⇒
+   * 用户在回复生成中刷新页面，前端就永远拿不到它 ⇒ 刷新回来恢复的是
+   * 「上一个成功会话」，刚才那一轮根本找不到。
+   * ⇒ 第一帧就带 ⇒ 前端立刻落盘 ⇒ 刷新后能回到同一轮。</p>
+   */
+  sessionId?: string
 }
 
 /** done 帧的负载。 */
@@ -84,7 +93,7 @@ export interface StreamError {
 
 /** 解析后的流式事件（前端内部模型）。 */
 export type ChatStreamEvent =
-  | { type: 'delta'; text: string }
+  | { type: 'delta'; text: string; sessionId?: string }
   | { type: 'done'; sessionId: string; reply: string }
   | { type: 'error'; message: string }
 

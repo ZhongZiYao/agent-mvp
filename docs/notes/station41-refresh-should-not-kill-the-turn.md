@@ -96,6 +96,29 @@ id | session_id            | role      | finish_reason | content
   并**每 2 秒补拉一次历史**（最多 30 秒），assistant 消息出现就自动显示；
 - 最后一条是 assistant ⇒ 不轮询、不提示。
 
+### 4.3 ★ 第二个缺口：**刷新后要能回到【那一轮】**，光「不掐断」还不够
+
+★ 用户第一次反馈「还是不行」时挖出来的：**光让后端跑完是不够的**——
+会话号是服务端在第一条消息时生成的，而它原先**只在 `done` 帧里回传**：
+
+- 用户在回复生成中刷新 ⇒ 前端**永远拿不到**这个会话号；
+- ⇒ `localStorage` 里的「当前会话」仍指向**上一个成功会话**；
+- ⇒ 刷新回来恢复的是那个老会话 ⇒ **刚才那一轮根本不在界面上**
+  （库里它是完整的，界面上却找不到 ⇒ 用户当然还是说「不吐字」）。
+
+⇒ 修法：**第一帧就带上会话号**（`delta` 帧的 payload 加 `sessionId`）
+⇒ 前端收到就写回 `sessionId.value`（`watch` 立刻落盘）
+⇒ 刷新回来恢复的就是**刚才那一轮** ⇒ 历史里最后一条是 user ⇒ 触发轮询 ⇒ 完整答复出现。
+
+实测（复现脚本的断言）：
+
+```
+② 请求 A：读到 1 帧就断连（模拟刷新）
+   A 的首帧：event:delta
+   data:{"text":"查","sessionId":"u-308a5f5ddd384ad5-967d190b"}
+   ★ 首帧是否带会话号：是 → u-308a5f5ddd384ad5-967d190b
+```
+
 ---
 
 ## 五、★ 实测（同一个脚本，改完之后）
@@ -116,13 +139,15 @@ id | session_id            | role      | finish_reason | content
 
 ## 六、测试
 
-- 后端 `ChatStreamControllerTest` **+1**：`finishReasonOf` 的四种组合
-  （agent 失败 ⇒ ERROR；终稿为空 ⇒ ERROR；正常跑完 ⇒ COMPLETED）；
-- 后端全量 **506 条 0 失败 0 错误**；
-- 前端 `chat.test.ts` **+2**：
+- 后端 `ChatStreamControllerTest` **+2**：
+  - `finishReasonOf` 的四种组合（agent 失败 ⇒ ERROR；终稿为空 ⇒ ERROR；正常跑完 ⇒ COMPLETED）；
+  - `delta` 帧带会话号（旧的一参工厂仍可用 ⇒ 兼容）；
+- 后端全量 **507 条 0 失败 0 错误**；
+- 前端 `chat.test.ts` **+3**：
   - 刷新回来发现「上一轮还在跑」⇒ 提示 + 补拉到完整答复（用 fake timers 推进 2 秒）；
   - 历史已经完整 ⇒ 不轮询、不提示；
-  ⇒ H5 **64 条全绿**、`vue-tsc` 通过。
+  - 首帧带回会话号 ⇒ 立刻写回（还没 done 就已经能落盘）；
+  ⇒ H5 **65 条全绿**、`vue-tsc` 通过；管理台 32 条全绿。
 
 ---
 

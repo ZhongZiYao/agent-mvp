@@ -90,6 +90,16 @@ def main():
     print("② 请求 A：读到 %d 帧就断连（模拟刷新）" % len(frames_a))
     print("   A 的首帧：%s" % (frames_a[0][:120] if frames_a else "(无)"))
 
+    # ★ 站 41 的第二个缺口：首帧必须带会话号 ⇒ 前端立刻落盘 ⇒ 刷新后能回到【同一轮】
+    first_payload = {}
+    if frames_a:
+        try:
+            first_payload = json.loads(frames_a[0].split("data:", 1)[1])
+        except Exception:  # noqa: BLE001
+            first_payload = {}
+    print("   ★ 首帧是否带会话号：%s" % ("是 → %s" % first_payload.get("sessionId")
+                                       if first_payload.get("sessionId") else "否 ★ 刷新后回不到这一轮"))
+
     time.sleep(6)  # 给后端一点时间落库
 
     # ── 步骤 2：刷新后再发一条（用户视角的「刷新后新发的那条」）──────────
