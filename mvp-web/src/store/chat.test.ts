@@ -14,7 +14,7 @@ const { chatStream, listConversations, conversationHistory, deleteConversation }
 vi.mock('@/api/chatStream', () => ({ chatStream }))
 vi.mock('@/api/conversation', () => ({ listConversations, conversationHistory, deleteConversation }))
 
-import { useChatStore, BUSY_HINT } from './chat'
+import { useChatStore, BUSY_HINT, PENDING_REPLY_HINT } from './chat'
 import { useAuthStore } from './auth'
 
 /** 造一个逐帧吐出事件的假流。 */
@@ -470,6 +470,66 @@ describe('chat store（流式一条路）', () => {
     const chat = useChatStore()
 
     expect(chat.savedSessionId()).toBe('u-alice-s9')
+  })
+
+  // ── ★ 站 41：刷新回来时「上一轮还在跑」的补偿 ───────────────────────────
+
+  it('★ 站41：★ 刷新回来发现上一轮还在跑 ⇒ 提示 + 自动补拉到完整答复', async () => {
+    vi.useFakeTimers()
+    try {
+      // 第一次拉历史：只有用户消息（那一轮还没收尾落库）
+      conversationHistory.mockResolvedValueOnce({
+        sessionId: 's-1',
+        messages: [
+          { id: 1, messageId: 'm1', sessionId: 's-1', userId: 'u', role: 'USER', content: '问题', createdAtMs: 1 },
+        ],
+        hasMore: false,
+        nextCursor: null,
+      })
+      // 轮询时：assistant 消息出现了（那一轮跑完了）
+      conversationHistory.mockResolvedValue({
+        sessionId: 's-1',
+        messages: [
+          { id: 1, messageId: 'm1', sessionId: 's-1', userId: 'u', role: 'USER', content: '问题', createdAtMs: 1 },
+          { id: 2, messageId: 'm2', sessionId: 's-1', userId: 'u', role: 'ASSISTANT', content: '完整答复', createdAtMs: 2 },
+        ],
+        hasMore: false,
+        nextCursor: null,
+      })
+
+      const chat = useChatStore()
+      await chat.openConversation('s-1')
+
+      expect(chat.hint).toBe(PENDING_REPLY_HINT)
+      expect(chat.messages).toHaveLength(1)
+
+      // 推进 2 秒 ⇒ 轮询一次 ⇒ 拿到完整答复
+      await vi.advanceTimersByTimeAsync(2100)
+
+      expect(chat.messages).toHaveLength(2)
+      expect(chat.messages[1].content).toBe('完整答复')
+      expect(chat.hint).toBe('')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('★ 站41：历史已经完整（最后一条是 assistant）⇒ 不启动轮询、不给提示', async () => {
+    conversationHistory.mockResolvedValue({
+      sessionId: 's-1',
+      messages: [
+        { id: 1, messageId: 'm1', sessionId: 's-1', userId: 'u', role: 'USER', content: '问题', createdAtMs: 1 },
+        { id: 2, messageId: 'm2', sessionId: 's-1', userId: 'u', role: 'ASSISTANT', content: '答复', createdAtMs: 2 },
+      ],
+      hasMore: false,
+      nextCursor: null,
+    })
+    const chat = useChatStore()
+
+    await chat.openConversation('s-1')
+
+    expect(chat.hint).toBe('')
+    expect(conversationHistory).toHaveBeenCalledTimes(1)
   })
 
   it('★ reset（登出/401）：连会话列表一起清 —— 别人的列表不能留在界面上', async () => {

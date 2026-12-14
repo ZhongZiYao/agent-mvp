@@ -47,6 +47,14 @@ import { useAuthStore } from './auth'
  */
 export const BUSY_HINT = '当前会话正在回复中，请等它回复完再继续'
 
+/**
+ * ★ 站 41：刷新回来时发现「上一轮还在跑」的提示。
+ *
+ * <p>站 41 之后那一轮不会被掐断（后端照常跑完并落库完整答复），
+ * 这里守着它跑完 ⇒ 用户刷新后不用手动再刷一次。</p>
+ */
+export const PENDING_REPLY_HINT = '上一轮还在回复中，完成后会自动显示完整答复'
+
 export const useChatStore = defineStore('chat', () => {
   const messages = ref<ChatMessage[]>([])
   /** 顶部提示条：放「整轮请求失败」这类需要被看见、但不属于某一条消息的事实。 */
@@ -267,6 +275,50 @@ export const useChatStore = defineStore('chat', () => {
     sessionId.value = null
   }
 
+  /**
+   * ★ 站 41：历史里【最后一条是用户消息】⇒ 那一轮还在跑。
+   *
+   * <p>为什么这个信号可靠：<b>assistant 消息是在轮次收尾时才落库的</b>
+   * （后端 {@code persistAndAudit}）⇒ 只要最后一条还是用户消息，
+   * 就说明这一轮的答复还没写进来。</p>
+   */
+  function looksStillRunning(list: ChatMessage[]): boolean {
+    return list.length > 0 && list[list.length - 1].role === 'user'
+  }
+
+  /**
+   * ★ 站 41：守着「刷新时还在跑的那一轮」，跑完自动显示完整答复。
+   *
+   * <p>站 41 之后，后端不再因为客户端断开而掐断这一轮 ⇒ 它会跑完并落库完整正文。
+   * 用户刷新回来时可能只看到自己那条问题 ⇒ 这里定时补拉历史，
+   * 直到 assistant 消息出现（最多 30 秒）。</p>
+   */
+  async function watchPendingReply(id: string, myGeneration: number): Promise<void> {
+    for (let i = 0; i < 15; i++) {
+      await new Promise((r) => setTimeout(r, 2000))
+      if (generation !== myGeneration) {
+        return // 窗口已换 ⇒ 别再打扰
+      }
+      try {
+        const page = await conversationHistory(id)
+        if (generation !== myGeneration) {
+          return
+        }
+        const fresh = page.messages.map(toChatMessage)
+        if (!looksStillRunning(fresh)) {
+          messages.value = fresh
+          hint.value = ''
+          return
+        }
+      } catch {
+        return // 拉不到就算了（提示还在）
+      }
+    }
+    if (generation === myGeneration) {
+      hint.value = PENDING_REPLY_HINT
+    }
+  }
+
   /** ★ 阶段 B：切换到某个已有会话（拉历史）。 */
   async function openConversation(id: string): Promise<void> {
     if (id === sessionId.value) {
@@ -291,6 +343,14 @@ export const useChatStore = defineStore('chat', () => {
         return
       }
       messages.value = page.messages.map(toChatMessage)
+      // ★ 站 41：历史里【最后一条是用户消息】⇒ 那一轮还没收尾
+      //   （assistant 消息是在轮次收尾时才落库的）⇒ 说明它还在跑。
+      //   典型场景：用户发完消息就刷新了页面 ⇒ 那条流还在后端跑（站 41 之后不会被掐断），
+      //   ⇒ 这里守着它跑完，跑完自动把完整答复显示出来。
+      if (looksStillRunning(messages.value)) {
+        hint.value = PENDING_REPLY_HINT
+        void watchPendingReply(id, myGeneration)
+      }
     } catch (e) {
       if (generation === myGeneration) {
         hint.value = `加载会话失败：${e instanceof Error ? e.message : String(e)}`

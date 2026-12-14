@@ -270,4 +270,20 @@ class ChatStreamControllerTest {
         assertFalse(retryMessage.contains("Retries"), "不得把框架内部的重试细节甩给用户，实际: " + retryMessage);
         assertTrue(retryMessage.contains("稍后重试"));
     }
+
+    @Test
+    @DisplayName("站41-01：★ 客户端断开不再等于「没答完」—— agent 答完了就记 COMPLETED")
+    void clientGoneIsNotAnInterrupt() {
+        // ★ 站 41 的核心口径：用户刷新页面只是【暂时不在看】，
+        //   那一轮该跑完还是跑完 ⇒ 落库完整正文 + COMPLETED。
+        //   （旧行为：断连就 finished.set(true) + 半截落库 ERROR
+        //     ⇒ 实测库里只剩「我这」两个字，完整答案永远拿不到。）
+        assertEquals("COMPLETED", ChatStreamController.finishReasonOf(false, "完整答复"),
+                "agent 正常跑完 ⇒ 记 COMPLETED（哪怕客户端已经走了）");
+        assertEquals("ERROR", ChatStreamController.finishReasonOf(true, "半截"),
+                "agent 自己失败 ⇒ 记 ERROR");
+        assertEquals("ERROR", ChatStreamController.finishReasonOf(false, ""),
+                "终稿为空 ⇒ 仍然算「没答完」（站 14 的老规矩）");
+        assertEquals("ERROR", ChatStreamController.finishReasonOf(false, null));
+    }
 }
