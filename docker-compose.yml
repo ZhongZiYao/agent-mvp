@@ -219,7 +219,11 @@ services:
     image: mvp-mineru:4
     container_name: mvp-mineru
     # ★ 不用 build: —— 镜像要在仓库根单独构建（Dockerfile 里有 BuildKit 缓存挂载）
-    command: ["mineru-kit", "api-server", "--host", "0.0.0.0", "--port", "8000", "--tier", "basic"]
+    # ★ 站 39：--concurrency 提高并行解析任务数（默认 1 = 一次只解一个）
+    #   【实测】20 份 PDF 批量上传：并发 1 ⇒ 127.1s 跑完（6.3s/份）
+    #   （并发 4 的实测见 docs/notes/station39-batch-upload-and-gpu.md）
+    command: ["mineru-kit", "api-server", "--host", "0.0.0.0", "--port", "8000",
+              "--tier", "basic", "--concurrency", "${MINERU_CONCURRENCY:-4}"]
     environment:
       # ★ ModelScope 源在国内快得多（实测 22~25 MB/s）
       MINERU_MODEL_SOURCE: ${MINERU_MODEL_SOURCE:-modelscope}
@@ -235,28 +239,35 @@ services:
     networks:
       - mvp-net
 
-  # ── ★ 站 38：自建 MinerU 的【GPU 档】（standard = 带 VLM ⇒ 有公式识别）────────
-  #   为什么要它：站 37 实测 basic 档（纯 ONNX 小模型：ocr_det/ocr_rec/layout）
-  #     【没有公式识别模型】⇒ PDF 里的公式变成图片引用 ⇒ 公式内容进不了向量。
-  #     公式识别在 standard 档的 VLM（MinerU2.5-Pro-2605-1.2B-GGUF，llama.cpp 引擎）。
+  # ── ★ 站 38/39：自建 MinerU 的【standard 档】服务（GPU 底座已就绪）────────
+  #   它是什么：**standard 档**（basic + VLM `MinerU2.5-Pro-2605-1.2B-GGUF`），
+  #     跑在带 CUDA 运行时 + onnxruntime-gpu 的镜像里。
+  #   ★ 站 38 的纠正：basic 档**也能**识别公式（公式识别是版面分析的能力，不是 VLM 的能力）；
+  #     standard 的额外收益只是「公式更规整」。
+  #   ★ 站 39 的实测：standard 在本机**比 basic 慢 2.8 倍**（13.1s/份 vs 4.7s/份），
+  #     因为 VLM 只能 CPU 跑（MinerU 自带的 llama-server 只有 CPU/Vulkan 后端，容器里也没有 Vulkan ICD）
+  #     ⇒ 默认仍走 basic；这个服务留给「公式极复杂、愿意等」的按需场景。
   #   为什么用 profile 而不是直接换掉上面那个：
   #     —— 无 GPU 的机器（别人的/CI）仍然能起 CPU 版 ⇒ 「少一个外部依赖也能跑」不被破坏；
   #     —— 两个服务共用同一个模型卷（mineru-home）⇒ 模型只下一份。
   #   用法：
   #     docker build -t mvp-mineru:4-gpu -f deploy/mineru/Dockerfile.gpu deploy/mineru
   #     docker compose --profile gpu up -d mineru-gpu
-  #     # 应用侧指向 GPU 服务（端口 8001，别和 CPU 版的 8000 撞）：
+  #     # 应用侧指向 standard 服务（端口 8001，别和 CPU 版的 8000 撞）：
   #     MVP_MINERU_SELF_HOSTED_API_URL=http://127.0.0.1:8001 MVP_MINERU_TIER=standard ...
   mineru-gpu:
     profiles: ["gpu"]
     image: mvp-mineru:4-gpu
     container_name: mvp-mineru-gpu
-    command: ["mineru-kit", "api-server", "--host", "0.0.0.0", "--port", "8000", "--tier", "standard"]
+    # ★ 站 39：standard 档 + 并发 4 + 预加载模型
+    #   （--preload-models 是【布尔开关】⇒ 不能写成 "--preload-models true"，
+    #     实测 mineru 会报 "Got unexpected extra argument(s) (true)" 直接起不来）
+    command: ["mineru-kit", "api-server", "--host", "0.0.0.0", "--port", "8000",
+              "--tier", "standard", "--concurrency", "${MINERU_GPU_CONCURRENCY:-4}",
+              "--preload-models"]
     environment:
       MINERU_MODEL_SOURCE: ${MINERU_MODEL_SOURCE:-modelscope}
       MINERU_TELEMETRY_DISABLED: "1"
-      # ★ 强制 CUDA（auto 会先试 Vulkan ⇒ 本机 NVIDIA 卡没有 Vulkan ⇒ 回落 CPU）
-      MINERU_ONNX_DEVICE: ${MINERU_ONNX_DEVICE:-cuda}
       NVIDIA_VISIBLE_DEVICES: all
       NVIDIA_DRIVER_CAPABILITIES: compute,utility
     ports:

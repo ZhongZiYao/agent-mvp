@@ -138,3 +138,9 @@ export interface KnowledgePreview {
 export type KnowledgeStreamEvent =
   | { type: 'ready' }
   | { type: 'document'; document: KnowledgeDocumentVO }
+  /**
+   * ★ 站 39：连接建立时的【全量快照】——
+   * 批量上传时 SSE 可能被打断，断线窗口内的状态变化会丢；
+   * 重连后收到这一帧 ⇒ 整表替换 ⇒ 不用手动刷新。
+   */
+  | { type: 'snapshot'; documents: KnowledgeDocumentVO[] }
