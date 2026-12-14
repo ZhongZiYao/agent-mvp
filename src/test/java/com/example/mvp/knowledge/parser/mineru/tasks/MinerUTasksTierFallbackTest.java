@@ -27,12 +27,17 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *
  * <h3>【实测，2026-12-13】</h3>
  * <p>自建 MinerU（4.4.0）的 {@code GET /v1/tiers} 只返回 <b>flash / basic</b>，
- * 而 yml 默认 tier 是 {@code standard}
+ * 而当时 yml 默认 tier 是 {@code standard}
  * ⇒ 提交任务直接 400：{@code Tier 'standard' is not available}
  * ⇒ <b>所有走 MinerU 的格式（PDF/图片）全部上传失败</b>
  * （docx 走原生格式路径、不调 MinerU ⇒ 现象是「一半成功」，极易误判成「解析器坏了」）。
  *
  * <p>⇒ 客户端提交前先问一次 {@code /v1/tiers}；配置档位不在里面 ⇒ 降到 flash 并打 WARN。</p>
+ *
+ * <p>★ <b>站 39 的后续</b>：yml 默认 tier 已改成 {@code basic}
+ * （standard 的 VLM 在本机只能 CPU 跑、慢 2.8 倍 ⇒ 性价比为负），
+ * 但**这个降级逻辑仍然要留着** —— 它防的是「配置档位与服务能力不匹配」这一类问题，
+ * 不只是 standard 一种；服务换成别的档位、配置被环境变量改掉，都可能再触发。</p>
  */
 class MinerUTasksTierFallbackTest {
 

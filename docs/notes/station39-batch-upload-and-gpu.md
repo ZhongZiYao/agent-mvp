@@ -1,4 +1,4 @@
-# 站 39：批量上传状态不刷新（真因 + 修法）+ MinerU 并发/档位/GPU 的实测结论
+# 站 39：批量上传状态不刷新（真因 + 修法）+ MinerU 并发/档位/GPU 的实测与撤回
 
 > 站 39 处理三件事：
 > ① **用户报的 bug**：批量上传后「数据库 READY、界面还显示待处理，手动刷新才变」；
@@ -10,8 +10,10 @@
 >   消息被谁抢到就在谁那边解析，状态事件（进程内总线）只发给处理它的那台 ⇒ 另一台界面永远停在旧值。
 > - **GPU 在本机跑不起来（对主链路）**：MinerU 4.x 的 VLM 没有 CUDA 构建、通用 ONNX 在 Linux 固定 CPU、
 >   连表格模型都被一句 `device = "cpu"` 改回去、容器里没有 Vulkan ICD ⇒
->   「standard 档 + GPU 更快更优」在当前环境**不成立**，已用代码与实测双重钉死。
-> - **真正能提速的是并发**（服务端 1.57×）与**轮询间隔**（界面状态延迟）。
+>   「standard 档 + GPU 更快更优」在当前环境**不成立**。
+> - ★ **决定（已执行）**：GPU 与 standard 这条线**整条撤回**（镜像、compose 服务、模型文件全删，
+>   省 9.67GB + 1.2GB）；**并发回到 MinerU 默认 1**；**档位默认 basic**。
+>   唯一保留的是 **bug 修复**（SSE 三层加固 + 解析中断不判死）。
 
 ### ★ 本轮实测数字汇总（全部可复现）
 
@@ -25,6 +27,11 @@
 | 隔离前（两实例共用消费组） | 20 份 | 只收到 9~11 个 READY ⇒ **界面卡在「待处理」** |
 | 解析轮询被中断 | 20 份 | 3 份被判 FAILED（后被 MQ 重试救回）⇒ **已改成中断不判死** |
 | GPU 镜像 | providers | `['TensorrtExecutionProvider','CUDAExecutionProvider','CPUExecutionProvider']`（**有 CUDA，但选型用不上**） |
+
+★ **由此做出的决定（已执行）**：
+GPU 镜像（9.67GB）+ compose 的 gpu 服务 + standard 模型（1.2GB）+ 并发改造 **全部撤回**；
+默认档位回到 **basic**、并发回到 MinerU 默认 **1**；
+**只保留 bug 修复**（SSE 三层加固 + 解析中断不判死）与回归脚本 `verify_batch_upload_stream.py`。
 
 ---
 
@@ -126,9 +133,10 @@ PID=97000  | --server.port=8096                                    ← 我的临
 
 ## 二、性能：并发、轮询间隔、档位、GPU 的实测数字
 
-### 2.1 服务端吞吐（`scripts/probe_mineru_throughput.py`，绕开应用层隔离变量）
+### 2.1 服务端吞吐（一次性测量脚本，量完随并发改造一起删除；数字留档）
 
-8 份同一份 PDF，basic 档，**热态**（同一容器跑第二遍）：
+方法：绕开应用层，直接打 MinerU 的 `/v1/tasks`（一次提交 8 份、轮询到全完成、看各份完成时刻），
+**同一容器跑两遍取第二遍**（第一遍含 ~25~30s 的模型冷启动，不算数）。
 
 | `--concurrency` | 8 份总耗时（热态） | 单份 | 各份完成时刻 | 并行是真的吗 |
 |---|---|---|---|---|
@@ -140,8 +148,12 @@ PID=97000  | --server.port=8096                                    ← 我的临
 **这台机器的甜点是 4**（每份解析本身是多线程 ONNX 推理，再往上只会互相抢核：
 本机 32 vCPU，但 Docker Desktop 内存上限只有 15.27 GiB）。
 
-★ **冷启动要单独算**：刚起容器时模型加载 ~25~30s ⇒ 首份文件 30s+ 才出结果。
-批量场景里这是**一次性**成本，但首屏体感差 ⇒ `--preload-models`（GPU 版已开）。
+★ **决定：保持 MinerU 默认并发 1。**
+理由：端到端 20 份批量只快 1.22×（138.2s → 113.3s，约省 25 秒），
+而单份上传**完全没有差别**（demo 的常态是零散传几份）；
+代价是并发 4 时 MinerU 常驻内存与 CPU 占用翻几倍。
+⇒ **不值得** ⇒ compose 里已去掉 `--concurrency`，回到 MinerU 默认 1。
+（真要大批量提速时，把 `--concurrency 4` 加回去即可，上面这行数字就是依据。）
 
 ### 2.2 端到端（应用侧，20 份 PDF，新代码、消费组隔离、只有这一个变量变化）
 
@@ -168,7 +180,7 @@ PID=97000  | --server.port=8096                                    ← 我的临
 （`MVP_MINERU_POLL_INTERVAL_SECONDS` 默认 5s）⇒ 单份延迟被 5 秒量化。
 ⇒ 想让界面「状态更新更跟手」，**调小轮询间隔**比换档位更有效。
 
-### 2.4 ★★ GPU：本机**跑不起来**（三条硬约束，全部实测）
+### 2.4 ★★ GPU：本机**跑不起来**（三条硬约束，全部实测）⇒ **整条线已撤回**
 
 用户诉求是「standard 档 + GPU ⇒ 更快更优」。逐条查证后，**主链路在 GPU 上跑不起来**：
 
@@ -225,15 +237,22 @@ llama.cpp device policy: cpu (explicit_cpu)
 ★ **结论：MinerU 4.x 在 Linux 上【一件都上不了 GPU】**，
 装 CUDA 运行时与 onnxruntime-gpu 也不会改变选型结果。
 
-★ 那这个 GPU 镜像还有什么用？**它是「CUDA 就绪」的底座**：
-`onnxruntime-gpu` 装好了、`providers` 里有 `CUDAExecutionProvider`、
-CUDA 12.8 + cuDNN 9 也齐了 ⇒ 等 MinerU 放开 Linux 的 CUDA 选型
-（或换成自建 llama.cpp CUDA 版做 `--vlm-server-url`）**直接能用**，不用重来一遍环境。
-★ 现在它的真实身份其实是「**standard 档服务**」：standard 的 VLM 在本机只能 CPU 跑。
+★ **决定：GPU 这条线整条撤回**（已执行）：
+- 删 `deploy/mineru/Dockerfile.gpu`（GPU 镜像构建文件）；
+- 删 `docker-compose.yml` 里的 `mineru-gpu` 服务（profile `gpu`，端口 8001）；
+- 删镜像 `mvp-mineru:4-gpu`（**9.67GB**）与 `nvidia/cuda:12.4.0-base-ubuntu22.04`（348MB）；
+- 删模型卷里的 standard 档 VLM（`MinerU2.5-Pro-2605-1.2B-GGUF`，**1.2GB**），
+  只留 basic 档的 ONNX 模型（838MB）；
+⇒ **合计腾出约 11.2GB**，仓库与部署面都回到「一个 CPU MinerU 服务」的干净状态。
 
-### 2.5 ★ GPU 镜像本身：四处构建坑 + 一个可用的产物
+★ 这次「试过再撤回」本身就是结论的一部分：
+**GPU 不是配好 CUDA 就能用的**——选型在 MinerU 内部（VLM 的后端枚举 + ONNX 的 Linux 通道），
+不在镜像层；不做这轮实测就会一直以为「差一个镜像」。
 
-`deploy/mineru/Dockerfile.gpu`（站 38 备而不用，本站修好并**构建成功**）：
+### 2.5 ★ GPU 镜像的构建坑（文件已删，坑留档 —— 万一将来要重做，别再踩一遍）
+
+站 38 备了 `deploy/mineru/Dockerfile.gpu`，站 39 修好并**构建成功**过，随后按决定删掉。
+过程中踩到的坑（**都跟 MinerU 能不能用上 GPU 无关**，纯粹是镜像层的事）：
 
 1. **基础镜像必须是 bookworm**：`python:3.12-slim` 现在是 Debian **trixie(13)**，
    而 NVIDIA 官方 apt 源是 `repos/debian12` ⇒ keyring 装得上、源对不上 ⇒
@@ -244,19 +263,17 @@ CUDA 12.8 + cuDNN 9 也齐了 ⇒ 等 MinerU 放开 Linux 的 CUDA 选型
 3. ★ **删掉 `pip install llama-cpp-python`**：mineru 根本不 import 它
    （VLM 走自带二进制），而 cu128 索引**没有 cp312 预编译轮子** ⇒ 会退化成源码编译 ⇒ 必挂。
 4. `onnxruntime-gpu` 要 `--force-reinstall --no-deps`：它和 CPU 版装到**同一个** `onnxruntime/` 目录。
-5. ★ **版本钉 4.4.0**：与 CPU 版镜像、模型卷里的模型同版本（免得重下 1~2 GB 模型）。
-   （★ 注意：4.4.0 与 4.4.6 在「表格模型能不能 CUDA」上**没有差别**，两句强制 CPU 的代码都在。）
 
-构建产物实测：
+构建产物实测（说明**镜像层确实是通的**）：
 
 ```
 providers: ['TensorrtExecutionProvider', 'CUDAExecutionProvider', 'CPUExecutionProvider']
 ```
 
-⇒ **CUDA EP 在镜像里是有的**（RTX 5070 = Blackwell sm_120 ⇒ 镜像里装的是 CUDA 12.8 运行时 + cuDNN 9）。
-⇒ 但**选型层用不上**（约束 ①②③④）⇒ 镜像的价值是「CUDA 就绪的底座」，不是「更快的解析」。
+⇒ CUDA EP 在镜像里是有的（RTX 5070 = Blackwell sm_120 ⇒ CUDA 12.8 运行时 + cuDNN 9），
+**但选型层用不上**（约束 ①②③④）⇒ 这正是「镜像做对了也没用」的那一课。
 
-### 2.6 ★ standard 档的取舍（本机实测）
+### 2.6 ★ 档位取舍：本机默认 basic（已改默认值）
 
 | | basic（ONNX 小模型） | standard（+VLM） |
 |---|---|---|
@@ -270,9 +287,10 @@ providers: ['TensorrtExecutionProvider', 'CUDAExecutionProvider', 'CPUExecutionP
 自建服务的 `/v1/tiers` 只给 flash/basic 时，配置成 standard 会**自动降级**并继续工作；
 启动成 `--tier standard` 后 `/v1/tiers` 才会出现 standard（实测：flash / basic / standard 三档都在）。
 
-⇒ **本机的取舍很清楚**：
-- **默认仍走 basic**（公式已经能识别，快一个量级）；
-- **standard 作为按需开关**（公式极复杂的文档才用），且必须接受「慢」。
+★ **决定：`application.yml` 的默认档位从 standard 改成 basic**
+（`mvp.mineru.tier: ${MVP_MINERU_TIER:basic}`），compose 的 MinerU 服务也固定 `--tier basic`。
+需要 standard 时仍可临时起（`mineru-kit models download --tier standard` + 启动参数改 `--tier standard`），
+只是要接受 2.8 倍的耗时。
 
 ---
 
@@ -291,18 +309,26 @@ providers: ['TensorrtExecutionProvider', 'CUDAExecutionProvider', 'CPUExecutionP
 
 ## 四、这轮的产出清单
 
-**代码**
+**保留（bug 修复 + 有用的配置）**
 
 - `KnowledgeStreamController`：连接级锁 + 连接即推快照 + **每 5 秒周期性快照（状态指纹比对）**；
 - `MinerUTasksDocumentParser`：轮询被中断不再判死（连续两次才放弃）；
-- `deploy/mineru/Dockerfile.gpu`：bookworm 基础镜像、去掉 llama-cpp-python、装 onnxruntime-gpu、钉 4.4.0；
-- `docker-compose.yml`：CPU 版 `--concurrency 4`、GPU 版 `--tier standard --concurrency 4 --preload-models`；
+- `docker-compose.yml`：MinerU 服务固定 `--tier basic`，**并发回到默认 1**（去掉 `--concurrency`）；
+- `application.yml`：`mvp.mineru.tier` 默认值 `standard` → **`basic`**；
 - `mvp-admin`：`snapshot` 事件类型 + 解析 + 整表替换 + 连上后静默对账。
+
+**删除（GPU / 并发这条无用线）**
+
+- `deploy/mineru/Dockerfile.gpu`（GPU 镜像构建文件）；
+- `docker-compose.yml` 里的 `mineru-gpu` 服务（profile `gpu`，端口 8001）；
+- `scripts/probe_mineru_throughput.py`（一次性并发测量脚本；方法与数字留档在本文 2.1）；
+- 本机资源：镜像 `mvp-mineru:4-gpu`（9.67GB）、`nvidia/cuda:12.4.0-base-ubuntu22.04`（348MB）、
+  模型卷里的 standard 档 VLM（`MinerU2.5-Pro-2605-1.2B-GGUF`，1.2GB）⇒ **合计约 11.2GB**。
 
 **脚本**
 
-- `scripts/verify_batch_upload_stream.py`：批量上传的端到端验证（SSE 不丢帧 + 吞吐 + 状态分布）；
-- `scripts/probe_mineru_throughput.py`：只压 MinerU 服务端（隔离应用层，量并发收益）。
+- `scripts/verify_batch_upload_stream.py`：批量上传的端到端验证（SSE 不丢帧 + 吞吐 + 状态分布）
+  —— **保留**，它是这次 bug 的回归门禁。
 
 **用例**（后端，+6；全量 **503 条 0 失败 0 错误**）
 
@@ -320,12 +346,9 @@ providers: ['TensorrtExecutionProvider', 'CUDAExecutionProvider', 'CPUExecutionP
 2. **别同时跑两个实例连同一个库**（IDEA 的 8088 + 临时 8096 就会互相偷消息，
    这正是「库里 READY、界面待处理」的主因）。
    要并行测就给第二个实例换 `ROCKETMQ_TOPIC_KNOWLEDGE_CHUNK` / `ROCKETMQ_CONSUMER_GROUP_KNOWLEDGE`。
-3. 想更快：
-   - MinerU `--concurrency` 调到 **4**（服务端 **1.57×**；再往上调到 8 收益 < 3%）；
-   - 界面更跟手：`MVP_MINERU_POLL_INTERVAL_SECONDS` 从 5 调到 1~2
-     （现在每份的完成时刻被 5 秒量化，界面最多晚 5 秒才变）。
-4. **standard 档别当默认**：本机比 basic 慢 **2.8 倍**（13.1s/份 vs 4.7s/份），
-   质量收益只有「公式更规整」；留给公式极复杂的文档按需用。
-5. **GPU 这条路先别走**：MinerU 4.x 在本机**一件都上不了 GPU**
-   （本文 2.4 的四条实测约束：VLM 无 CUDA 构建 / 通用 ONNX 固定 CPU / 表格模型被强制 CPU / 无 Vulkan ICD）。
-   GPU 镜像已备好并构建通过，价值是「CUDA 就绪的底座」——等 MinerU 放开选型就能直接用。
+3. **环境已经是干净状态**：一个 CPU MinerU 服务（8000，basic 档，并发默认 1），
+   GPU 镜像与 standard 模型都已删除（腾出约 11.2GB）。
+4. 唯一还在的建议（不动也能用）：`MVP_MINERU_POLL_INTERVAL_SECONDS` 从 5 调到 1~2
+   —— 现在每份的完成时刻被 5 秒量化，界面最多晚 5 秒才变。
+5. 真要大批量提速时，把 compose 里 MinerU 的 `--concurrency` 加成 4
+   （服务端 1.57×、端到端 1.22×，依据见本文 2.1/2.2）。

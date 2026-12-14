@@ -139,6 +139,14 @@ self-hosted: ${MVP_MINERU_SELF_HOSTED:true}
 ★ **什么时候才值得建**：批量上传、CPU 解析成为瓶颈（实测 CPU 上 ~2.3 s/页，
 且服务 `max_concurrent_jobs=1` ⇒ 批量上传会长时间停在 PENDING）。
 
+> ★★ **站 39 的后续（已撤回）**：站 39 把上面那套 GPU 方案**真正建起来并实测了**，
+> 结论是 **MinerU 4.x 在本机一件都上不了 GPU**（VLM 自带二进制只有 CPU/Vulkan 后端、
+> 通用 ONNX 在 Linux 固定 CPU、连表格模型都被 `device="cpu"` 改回去、容器里没有 Vulkan ICD）；
+> 且 standard 档在 CPU 上比 basic 慢 2.8 倍 ⇒
+> **GPU 镜像、compose 的 gpu 服务、standard 模型（合计约 11.2GB）已全部删除**，
+> 档位默认回到 **basic**、并发回到 MinerU 默认 **1**。
+> 完整证据与撤回理由见 `station39-batch-upload-and-gpu.md`。
+
 ---
 
 ## 八、★ 三个「检查手段骗人」的坑（本站连栽三次）
@@ -225,7 +233,9 @@ self-hosted: ${MVP_MINERU_SELF_HOSTED:true}
 | **检索（读侧）** | ❌ **不卡** | 检索查的是**已入库**的块/向量 ⇒ 新文档没切完只是「还召不到」，**已有内容的检索照常** |
 
 ⇒ 准确说法：**批量上传卡的是「新内容何时可被检索到」，不是「检索本身卡住」**。
-⇒ 想提速 ⇒ 上 GPU（`Dockerfile.gpu` + compose profile `mineru-gpu`，本轮备而不用）。
+⇒ ★ **站 39 的后续**：上 GPU 这条路**实测走不通**（MinerU 4.x 在本机选不到 GPU），
+且并发 4 的收益只有端到端 1.22× ⇒ **GPU 镜像与 compose 的 gpu 服务已删**，
+档位默认 basic、并发默认 1。详见 `station39-batch-upload-and-gpu.md`。
 
 ---
 

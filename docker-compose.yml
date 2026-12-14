@@ -214,16 +214,17 @@ services:
   #     docker build -t mvp-mineru:4 -f deploy/mineru/Dockerfile deploy/mineru
   #   模型在 mvp-mineru-home 卷里（首次起服务时按需下载，或先手动下好）：
   #     docker compose run --rm mineru mineru-kit models download --tier basic
-  #   ★ 没有 GPU 时自动走 CPU；standard/advanced（vlm）需要 8GB+ 显存，本站默认 basic。
+  #   ★ 只用 basic 档：公式识别是版面分析的能力（站 38 的 2×2 对照已证），
+  #     standard 档的 VLM 在本机只能 CPU 跑 ⇒ 慢 2.8 倍（13.1s/份 vs 4.7s/份），
+  #     质量收益只有「公式更规整」⇒ 性价比不划算（站 39 实测）。
+  #   ★ 并发保持 MinerU 默认 1（站 39 实测：并发 4 服务端快 1.57×、端到端快 1.22×，
+  #     20 份批量约省 25 秒；单份上传无差别 ⇒ demo 场景不值得多占 4 倍内存与核）。
   mineru:
     image: mvp-mineru:4
     container_name: mvp-mineru
     # ★ 不用 build: —— 镜像要在仓库根单独构建（Dockerfile 里有 BuildKit 缓存挂载）
-    # ★ 站 39：--concurrency 提高并行解析任务数（默认 1 = 一次只解一个）
-    #   【实测】20 份 PDF 批量上传：并发 1 ⇒ 127.1s 跑完（6.3s/份）
-    #   （并发 4 的实测见 docs/notes/station39-batch-upload-and-gpu.md）
     command: ["mineru-kit", "api-server", "--host", "0.0.0.0", "--port", "8000",
-              "--tier", "basic", "--concurrency", "${MINERU_CONCURRENCY:-4}"]
+              "--tier", "basic"]
     environment:
       # ★ ModelScope 源在国内快得多（实测 22~25 MB/s）
       MINERU_MODEL_SOURCE: ${MINERU_MODEL_SOURCE:-modelscope}
@@ -239,52 +240,16 @@ services:
     networks:
       - mvp-net
 
-  # ── ★ 站 38/39：自建 MinerU 的【standard 档】服务（GPU 底座已就绪）────────
-  #   它是什么：**standard 档**（basic + VLM `MinerU2.5-Pro-2605-1.2B-GGUF`），
-  #     跑在带 CUDA 运行时 + onnxruntime-gpu 的镜像里。
-  #   ★ 站 38 的纠正：basic 档**也能**识别公式（公式识别是版面分析的能力，不是 VLM 的能力）；
-  #     standard 的额外收益只是「公式更规整」。
-  #   ★ 站 39 的实测：standard 在本机**比 basic 慢 2.8 倍**（13.1s/份 vs 4.7s/份），
-  #     因为 VLM 只能 CPU 跑（MinerU 自带的 llama-server 只有 CPU/Vulkan 后端，容器里也没有 Vulkan ICD）
-  #     ⇒ 默认仍走 basic；这个服务留给「公式极复杂、愿意等」的按需场景。
-  #   为什么用 profile 而不是直接换掉上面那个：
-  #     —— 无 GPU 的机器（别人的/CI）仍然能起 CPU 版 ⇒ 「少一个外部依赖也能跑」不被破坏；
-  #     —— 两个服务共用同一个模型卷（mineru-home）⇒ 模型只下一份。
-  #   用法：
-  #     docker build -t mvp-mineru:4-gpu -f deploy/mineru/Dockerfile.gpu deploy/mineru
-  #     docker compose --profile gpu up -d mineru-gpu
-  #     # 应用侧指向 standard 服务（端口 8001，别和 CPU 版的 8000 撞）：
-  #     MVP_MINERU_SELF_HOSTED_API_URL=http://127.0.0.1:8001 MVP_MINERU_TIER=standard ...
-  mineru-gpu:
-    profiles: ["gpu"]
-    image: mvp-mineru:4-gpu
-    container_name: mvp-mineru-gpu
-    # ★ 站 39：standard 档 + 并发 4 + 预加载模型
-    #   （--preload-models 是【布尔开关】⇒ 不能写成 "--preload-models true"，
-    #     实测 mineru 会报 "Got unexpected extra argument(s) (true)" 直接起不来）
-    command: ["mineru-kit", "api-server", "--host", "0.0.0.0", "--port", "8000",
-              "--tier", "standard", "--concurrency", "${MINERU_GPU_CONCURRENCY:-4}",
-              "--preload-models"]
-    environment:
-      MINERU_MODEL_SOURCE: ${MINERU_MODEL_SOURCE:-modelscope}
-      MINERU_TELEMETRY_DISABLED: "1"
-      NVIDIA_VISIBLE_DEVICES: all
-      NVIDIA_DRIVER_CAPABILITIES: compute,utility
-    ports:
-      - "8001:8000"
-    volumes:
-      - mineru-home:/root/.mineru
-    # ★ GPU 直通（Docker Desktop + nvidia runtime）
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              count: all
-              capabilities: [gpu]
-    restart: unless-stopped
-    networks:
-      - mvp-net
+  # ★ 站 39：原来的【standard 档 + GPU】服务（mineru-gpu，profile gpu，端口 8001）**已删除**。
+  #   原因（实测，四条硬约束）：
+  #     ① VLM（`MinerU2.5-Pro-2605-1.2B-GGUF`）走 mineru-llama-cpp **自带**的 llama-server，
+  #        包内只有 CPU / Vulkan 后端 ⇒ 本机没有 CUDA 实现（PyPI 也只有 0.2.3 一个版本）；
+  #     ② 通用 ONNX 小模型（layout/ocr_det/ocr_rec）在 Linux 固定 CPU；
+  #     ③ 连表格模型都被 `if onnx_backend: device = "cpu"` 改回 CPU；
+  #     ④ 容器里没有 Vulkan ICD（`/usr/share/vulkan/icd.d`、`/dev/dri` 都没有）。
+  #   ⇒ 装了 CUDA 运行时 + onnxruntime-gpu 也**选不到 GPU**；
+  #      而 standard 档在 CPU 上比 basic 慢 2.8 倍 ⇒ 性价比为负 ⇒ 整条线撤回。
+  #   详见 docs/notes/station39-batch-upload-and-gpu.md（实测数字与代码依据都在里面）。
 
 networks:
   mvp-net:
