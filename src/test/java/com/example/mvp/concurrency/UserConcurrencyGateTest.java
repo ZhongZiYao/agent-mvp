@@ -9,7 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * 站 9：<b>单用户并发门</b>的测试 —— 用户需求「最多 5 个会话同时在跑」。
+ * 站 9：<b>单用户并发门</b>的测试 —— 最初的用户需求是「最多 5 个会话同时在跑」。
  *
  * <p><b>这几条断言是本轮最该被钉住的</b>：</p>
  * <ol>
@@ -18,6 +18,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *   <li><b>释放后槽位真的回收</b> —— 否则并发槽位泄漏，用户后续所有请求都被拒；</li>
  *   <li><b>用户条目归零即摘除</b> —— 否则 Map 随用户数无限增长（内存泄漏）。</li>
  * </ol>
+ *
+ * <p>★ <b>站 40</b>：用户把需求改成「<b>同时只允许 1 个会话在跑</b>」
+ * （实测里多会话并发会互相干扰：回复被截断/串台，而真实场景用户只开一个会话），
+ * 并补了三条：上限 1 的拒绝行为、<b>会话号为 null 的并发不能当成「重入」放行</b>、
+ * 以及 null 占位释放时不能误删别人的槽位。</p>
  */
 class UserConcurrencyGateTest {
 
@@ -105,5 +110,68 @@ class UserConcurrencyGateTest {
         }
         assertEquals(20, gate.runningSessions("u1"));
         leases.forEach(UserConcurrencyGate.Releasable::release);
+    }
+
+    // ── ★ 站 40：一次只允许一个对话在进行中 ───────────────────────────────
+
+    @Test
+    @DisplayName("站40-01：★ 上限 1 —— 第二个会话（不同会话号）被拒")
+    void secondDifferentSessionIsRejectedWhenLimitIsOne() {
+        UserConcurrencyGate gate = new UserConcurrencyGate(1);
+
+        var first = gate.acquire("u1", "s1");
+        assertEquals(1, gate.runningSessions("u1"));
+
+        ClientException e = assertThrows(ClientException.class,
+                () -> gate.acquire("u1", "s2"),
+                "同时只允许一个会话在跑 ⇒ 第二个必须被拒");
+        assertTrue(e.getMessage().contains("正在进行中"),
+                "错误信息要说清是「已有会话在进行中」，实际: " + e.getMessage());
+
+        first.release();
+        assertEquals(0, gate.runningSessions("u1"));
+        // 释放之后又可以进了
+        var again = gate.acquire("u1", "s2");
+        assertEquals(1, gate.runningSessions("u1"));
+        again.release();
+    }
+
+    @Test
+    @DisplayName("站40-02：★ 会话号为 null 的两个并发请求 ⇒ 第二个必须被拒（不能当成「同会话重入」）")
+    void concurrentNewSessionsWithNullIdAreNotTreatedAsReentrant() {
+        // ★ 这条是站 40 的核心防线：
+        //   旧写法用 `sessions.contains(sessionId)` 判「重入」——
+        //   sessionId 为 null 时，第一个请求 add(null)，
+        //   第二个请求 contains(null)==true ⇒ 被当成【同一会话的重入】放行
+        //   ⇒ 上限完全失效，N 个并发全放进来互相干扰。
+        //   （正常路径下会话号由 resolveWritableSession 生成、不会是 null，
+        //     但这扇门不能留着这个洞。）
+        UserConcurrencyGate gate = new UserConcurrencyGate(1);
+
+        var first = gate.acquire("u1", null);
+        assertEquals(1, gate.runningSessions("u1"));
+
+        assertThrows(ClientException.class, () -> gate.acquire("u1", null),
+                "两个并发的「新会话」不能都被放行");
+
+        first.release();
+        assertEquals(0, gate.runningSessions("u1"), "释放后槽位要归零");
+    }
+
+    @Test
+    @DisplayName("站40-03：★ 会话号为 null 的请求释放时不能误删别人的槽位")
+    void nullSlotReleaseDoesNotRemoveAnotherSlot() {
+        UserConcurrencyGate gate = new UserConcurrencyGate(2);
+
+        var a = gate.acquire("u1", null);
+        var b = gate.acquire("u1", "s1");
+        assertEquals(2, gate.runningSessions("u1"));
+
+        // a 释放：只该删自己那个占位，b 的槽位必须还在
+        a.release();
+        assertEquals(1, gate.runningSessions("u1"), "a 释放不该把 b 的槽位也删掉");
+
+        b.release();
+        assertEquals(0, gate.runningSessions("u1"));
     }
 }

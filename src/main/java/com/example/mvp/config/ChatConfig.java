@@ -289,8 +289,14 @@ public class ChatConfig {
             String titleMode,
             Integer titleMaxLength) {
 
-        /** 默认并发上限 —— 用户需求：最多 5 个会话同时在跑。 */
-        private static final int DEFAULT_MAX_CONCURRENT = 5;
+        /**
+         * 默认并发上限 —— ★ 站 40：用户需求改为 <b>同时只允许 1 个会话在跑</b>。
+         *
+         * <p>【为什么从 5 改成 1】实测里多个对话并发时它们会互相干扰（回复被截断/串台），
+         * 而真实客服场景中用户只会开一个会话咨询 ⇒ 与其让它们抢同一份状态，
+         * 不如<b>后来的直接被拒</b>（11003），界面给一句「已有会话在进行中」。</p>
+         */
+        private static final int DEFAULT_MAX_CONCURRENT = 1;
         private static final int DEFAULT_LOCK_WAIT_SECONDS = 30;
         private static final int DEFAULT_PAGE_SIZE = 20;
         private static final int DEFAULT_TITLE_MAX_LENGTH = 30;

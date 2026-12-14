@@ -13,6 +13,7 @@
     python scripts/verify_batch_upload_stream.py --count 8  --type pdf
 """
 import argparse
+import codecs
 import io
 import json
 import os
@@ -59,11 +60,15 @@ def sse_collect(token, stop_event, out, stats):
                                         "Authorization": "Bearer " + token})
     resp = urllib.request.urlopen(r, timeout=3600)
     buf = ""
+    # ★ 站 40：逐字节 read(1) 时【不能】对每个字节单独 decode ——
+    #   中文是 3 字节，切开单独解码会变成 U+FFFD ⇒ JSON 解析失败 ⇒ 被误判成「丢帧」。
+    #   （站 39 的脚本就有这个坑，只是那次的文件名是纯 ASCII 才没暴露。）
+    decoder = codecs.getincrementaldecoder("utf-8")("replace")
     while not stop_event.is_set():
         chunk = resp.read(1)
         if not chunk:
             break
-        buf += chunk.decode("utf-8", "replace")
+        buf += decoder.decode(chunk)
         while "\n\n" in buf:
             frame, buf = buf.split("\n\n", 1)
             name = None
