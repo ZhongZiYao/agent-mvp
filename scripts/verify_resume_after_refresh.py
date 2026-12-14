@@ -161,7 +161,21 @@ def main():
     reply = parse(done[0])[2].get("reply", "") if done else ""
     print("④ A 收到的：%r" % text_a)
     print("   续订收到的：%r" % text_b)
-    print("   done 帧的最终答复：%r" % reply[:80])
+    print("   done 帧的最终答复：%r" % reply[:120])
+    # ★ 关键比对：流式累积的内容 vs done 帧的终稿
+    #   不一致 ⇒ 前端会用终稿【整块替换】⇒ 用户看到「流式一遍 + 又整块一遍」
+    streamed = text_a + text_b
+    print("   流式累积的总长=%d，终稿总长=%d，%s"
+          % (len(streamed), len(reply), "★ 内容不一致（会整块替换）" if streamed != reply else "一致"))
+    if streamed != reply:
+        n = min(len(streamed), len(reply))
+        for i in range(n):
+            if streamed[i] != reply[i]:
+                print("   ★ 第一个差异在第 %d 字：流式=%r 终稿=%r" % (i, streamed[i:i+30], reply[i:i+30]))
+                break
+        else:
+            print("   ★ 前 %d 字相同，尾部不同：流式尾部=%r 终稿尾部=%r"
+                  % (n, streamed[n:n+40], reply[n:n+40]))
 
     ok_continues = bool(text_b) and (reply.startswith(text_a[:10]) or text_a.startswith(text_b[:10])
                                  or (not text_a and bool(reply)))
