@@ -284,7 +284,7 @@
 
 ---
 
-## 五、附录：中间件逐层判定（我们 9 层 vs customer_work 27 层 vs ragent 6 层）
+## 五、附录：中间件逐层判定（我们 12 层 vs customer_work 27 层 vs ragent 6 层）
 
 > **层数不是指标**。「这个 Agent 会不会做危险的事」才是。
 > ragent 只 6 层（trace / userMemory / compaction / confirmDenial / skillMasking / toolBatch），
@@ -296,12 +296,12 @@
 | 200 `AGENT_LIFECYCLE` | 框架 `GracefulShutdownMiddleware` ＋ 我们的 streamEvents | ✅ 等价 |
 | 190~155 观测 / 租户 / 计时 / 终端捕获 / 回放 | `TraceInterceptor` + `OperationLogAspect`（不是中间件层） | ⚠️ 部分：**缺模型回放捕获** |
 | 150 `AUDIT` | `AuditTrailMiddleware` | ✅ |
-| 140 / 135 提示词注入（直接 / 间接） | 只有 `InputGuardMiddleware`（**关键词黑名单**） | ❌ **真缺口**：知识库文本进上下文 ⇒ 间接注入面真实存在 |
+| 140 / 135 提示词注入（直接 / 间接） | 直接 = `InputGuardMiddleware`；★ 站 51 间接 = `IndirectInjectionGuardMiddleware`(116，隔离标记 + 检测告警) | ✅ 站 51 已补 |
 | 137 `KNOWLEDGE_CITATION` | ❌ | ❌ **真缺口**：答政策要标来源，现在只靠提示词 |
 | 130 `SENSITIVE_WORD` | ❌（只有 PII 脱敏） | ❌ **真缺口** |
-| 125 `MASKING` | `RedactionMiddleware` | ✅ |
-| 120 `SUBJECT_TOOL_AUTHORIZATION` | **用另一种方式做到**：`userId` 只能从 `RuntimeContext` 取（模型填不了）＋ DAO 层 `user_id` 拦截器 | ✅ 等价且更强 |
-| 115 `HUMAN_APPROVAL` | ❌ | ✅ **不需要**：6 个工具**全是只读**（工具层无 insert/update/delete） |
+| 125 `MASKING` | 出站 = `RedactionMiddleware`；★ 站 51 工具结果 = `ToolResultMaskingMiddleware`(119，喂给模型的那份不带 PII) | ✅ |
+| 120 `SUBJECT_TOOL_AUTHORIZATION` | `userId` 只能从 `RuntimeContext` 取（模型填不了）＋ DAO 层 `user_id` 拦截器；★ 站 51 另有 `ToolRiskAuthorizationMiddleware`(121，按风险分级授权) | ✅ 等价且更强 |
+| 115 `HUMAN_APPROVAL` | ★ 站 50「只登记不执行」＋ 站 51 `NEEDS_HUMAN` 级工具本轮不暴露（`cancel_order` ⇒ 引导转人工） | ⚠️ **部分**：没有「挂起等人批」的通道，只有「登记 + 转人工」 |
 | 112 / 90 / 75 `JEV_*`（退款风险 / 升级 / 工具面收窄） | ❌ | ⚠️ 可要可不要（工具面只占 18%，收窄换的是**正确性**不是省钱） |
 | 110 `TOOL_GUARD` | `ToolGuardMiddleware`(118) + `ToolParamValidator` | ✅ |
 | 105 `LOOP_GUARD` | `LoopGuardMiddleware`(115) | ✅（只观测，**不假装能转人工**） |
@@ -311,7 +311,8 @@
 | 65 / 60 `MODEL_COMPLETION` / `DYNAMIC_OPTIONS` | ❌ | ➖ n/a |
 | 50 `CONTEXT_BUDGET` | `ContextCompactionMiddleware`(110) | ✅ |
 
-**结论：4 个真缺口** —— ① 提示词注入（直接 + 间接）② 敏感词 ③ 自我纠错 ④ 知识引用标注。
+**结论（站 51 更新）：3 个真缺口** —— ① 敏感词 ② 自我纠错 ③ 知识引用标注
+（间接注入已在站 51 补上；直接注入一直有 `InputGuardMiddleware`）。
 其余各层要么用别的机制等价覆盖，要么因为「我们只读、不办理」而**不需要**。
 
 ### 「够不够」的两问两答
