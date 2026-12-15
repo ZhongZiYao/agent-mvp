@@ -49,6 +49,9 @@ import org.springframework.context.annotation.Configuration;
         com.example.mvp.knowledge.KnowledgeProperties.class})
 public class ModelConfiguration {
 
+    private static final org.slf4j.Logger log =
+            org.slf4j.LoggerFactory.getLogger(ModelConfiguration.class);
+
     /**
      * 唯一的 Model Bean。
      *
@@ -68,6 +71,16 @@ public class ModelConfiguration {
      */
     @Bean
     public SwappableModel model(ModelConfig config) {
+        // ★ 站 61：启动时把【生效的】模型配置打一行 ——
+        //
+        //   为什么需要：配置里有三层「看起来是模型配置」的东西
+        //   （application.yml 的默认值、仓库根目录 .env 的覆盖、进程环境变量），
+        //   而它们【优先级不同】⇒ 光看 yml 会以为在跑 MiniMax，实际可能早就被 .env 换成本地模型了
+        //   （本项目就踩过：.env 里 MVP_MODEL_BASE_URL 指向 Ollama ⇒ yml 的 minimax 默认值被覆盖）。
+        //   ⇒ 「跑的是哪个模型」必须是【启动即知】的事，而不是靠翻配置猜。
+        log.info("[model] 生效模型：provider={} model={} baseUrl={} apiKey={}",
+                config.provider(), config.model(), config.baseUrl(),
+                config.apiKey() == null || config.apiKey().isBlank() ? "未配置" : "已配置");
         return new SwappableModel(config.build());
     }
 }

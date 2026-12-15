@@ -109,6 +109,10 @@ private final List<Citation> citations = Collections.synchronizedList(new ArrayL
 
 ## 五之二、真机验证（8088 实例，本地 qwen3:8b）
 
+★ 补充（站 61 用 **MiniMax-M3.1-Flash** 重验）：MiniMax 问政策时**没有**自己写「（来源：X）」
+⇒ 剥离路径**未被触发**（不是被绕过）；而本站要修的「跨轮累积」bug
+（引用列表放在中间件字段上）**与模型是谁无关**，结论不变。
+
 | 场景 | 结果 |
 |---|---|
 | 同一问题连问 3 轮 | 三轮答复**都没有「参考来源」块、都没有「（来源：」** ✓ |
