@@ -120,7 +120,7 @@
 | 触发点 | `ChatSessionService#recordAssistant`（**轮次结束**） | 必须在工具写入**之后**开跑，否则补不上漏记的那件事 |
 | 游标 | `cs_long_term_memory_cursor` | 挂在 `#recordUser`（入口）⇒ 消息落库前就推进，**在飞抽取不会重复裁决同一批** |
 | 门禁 | 抽取门槛 3 条发言 | 一两句话不值得叫模型 |
-| 裁决 | `LongTermMemoryJudge` | 调一次模型，输出 `action/targetId/content/sourceMessageId`；两条红线（**不记指令** / **记抽象形态**）；输出预算 4096；截断兜底 `salvageDecisions` |
+| 裁决 | `LongTermMemoryJudge` | 调一次模型，输出 `action/targetId/content/sourceMessageId`；两条红线（**不记指令** / **记抽象形态**）；输出预算 4096；截断兜底 `salvageDecisions`。★ 站 56：提示词**输出契约移到末尾 + 材料加定界符**（防模型续写对话）、格式漂移**重试一次**、**两类失败分成两种异常**（答歪了 ⇒ 本批跳过但**游标推进**，模型没答 ⇒ 游标不动）—— 修掉「一次漂移 ⇒ 长期记忆永久卡死」 |
 | 来源校验 | 模型选 `sourceMessageId` + 服务端校验 ∈ 本批 | 校验不过 ⇒ 来源留空、**事实照记**（宁可多记不能漏记） |
 | 判重 | `LongTermMemoryEdit` | 归一化正文（洗标点 + **反复剥前缀**）+ 容量淘汰 |
 | 提交 | `LongTermMemoryLock` + CAS | 正确性靠**游标 CAS**，锁只是省冲突 |
