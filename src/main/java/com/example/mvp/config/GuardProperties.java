@@ -20,7 +20,13 @@ import java.util.Map;
  * @param tool 工具护栏参数
  */
 @ConfigurationProperties(prefix = "mvp.guard")
-public record GuardProperties(Loop loop, Tool tool) {
+public record GuardProperties(Loop loop, Tool tool, SelfCorrection selfCorrection) {
+
+    // ⚠️ ★ 站 57 踩过的坑：**不要**为了「少改几个调用点」再加一个两参构造。
+    //   record 一旦有多个构造器，Spring 的构造器绑定就会退回 JavaBean 绑定
+    //   （record 没有 setter）⇒ 整段 mvp.guard 绑不上 ⇒
+    //   「循环守卫开关没绑上」「破坏性模式表也丢了」，而且【不报任何错】。
+    //   ⇒ 加段就加段，把调用点一起改掉（下面几处就是站 57 连锁改的）。
 
     /**
      * 循环守卫参数。
@@ -88,6 +94,22 @@ public record GuardProperties(Loop loop, Tool tool) {
     }
 
     /**
+     * ★ 站 57：<b>模型→用户侧的自我纠错</b>参数。
+     *
+     * <p>为什么它也要可配：这条规则的判定是<b>词面级</b>的，<b>有误伤可能</b>
+     * （模型说的完成态没被工具结果支撑 ⇒ 判为凭空断言 ⇒ 追加纠正）。
+     * 按 {@code GuardProperties} 的老规矩 —— <b>凡是会误伤正常业务的规则，就必须可配、可调、可关</b>。</p>
+     *
+     * @param enabled 是否启用（默认开：它防的是「模型宣称系统做不到的事已经做完」）
+     */
+    public record SelfCorrection(Boolean enabled) {
+
+        public boolean resolvedEnabled() {
+            return enabled == null || enabled;
+        }
+    }
+
+    /**
      * 内置的破坏性模式表（没配 {@code destructive-patterns} 时生效）。
      *
      * <p><b>只收「几乎不可能出现在正常业务参数里」的写法</b>：
@@ -110,6 +132,16 @@ public record GuardProperties(Loop loop, Tool tool) {
         return new Tool(Boolean.TRUE, Map.of(), Map.of(), null);
     }
 
+    /** ★ 站 57：自我纠错参数（默认开）。 */
+    public static SelfCorrection defaultSelfCorrection() {
+        return new SelfCorrection(Boolean.TRUE);
+    }
+
+    /** 自我纠错参数（配置缺失时给默认值，绝不返回 null）。 */
+    public SelfCorrection resolvedSelfCorrection() {
+        return selfCorrection == null ? defaultSelfCorrection() : selfCorrection;
+    }
+
     /** 循环守卫参数（配置缺失时给默认值，绝不返回 null）。 */
     public Loop resolvedLoop() {
         return loop == null ? defaultLoop() : loop;
@@ -128,6 +160,6 @@ public record GuardProperties(Loop loop, Tool tool) {
      * 单测里不该被一段系统提示污染断言。</p>
      */
     public static GuardProperties defaults() {
-        return new GuardProperties(defaultLoop(), defaultTool());
+        return new GuardProperties(defaultLoop(), defaultTool(), defaultSelfCorrection());
     }
 }

@@ -3,9 +3,11 @@ package com.example.mvp.agent;
 import com.example.mvp.agent.middleware.AuditTrailMiddleware;
 import com.example.mvp.agent.middleware.FactGroundingMiddleware;
 import com.example.mvp.agent.middleware.InjectionGuardMiddleware;
+import com.example.mvp.agent.middleware.KnowledgeCitationMiddleware;
 import com.example.mvp.agent.middleware.LoopGuardMiddleware;
 import com.example.mvp.agent.middleware.RedactionMiddleware;
 import com.example.mvp.agent.middleware.SensitiveWordMiddleware;
+import com.example.mvp.agent.middleware.SelfCorrectionMiddleware;
 import com.example.mvp.agent.middleware.ToolGuardMiddleware;
 import com.example.mvp.agent.state.InMemoryAgentStateStore;
 
@@ -283,6 +285,39 @@ class MiddlewareOrderContractTest {
                         + " 脱敏@" + redactionPos);
         assertTrue(sensitivePos > auditPos,
                 "内容风控必须在审计【之内】，实际: 风控@" + sensitivePos + " 审计@" + auditPos);
+    }
+
+    @Test
+    @DisplayName("站57-40：站 57 的相对次序 —— 自我纠错比脱敏更内、比引用标注更内")
+    void station57OrderingHolds() {
+        assertTrue(MvpMiddlewareOrders.SELF_CORRECTION < MvpMiddlewareOrders.REDACTION,
+                "自我纠错必须比脱敏更内 —— 它追加的纠正说明也要被脱敏处理一遍");
+        assertTrue(MvpMiddlewareOrders.SELF_CORRECTION < MvpMiddlewareOrders.KNOWLEDGE_CITATION,
+                "自我纠错必须比引用标注更内 —— 出站时它先补纠正、引用标注后加来源块，"
+                        + "⇒ 纠正说明排在参考来源之前（纠正贴着模型原话，来源是页脚）");
+    }
+
+    @Test
+    @DisplayName("站57-41：真实装配出来的生效链里，自我纠错已挂上且位置符合契约")
+    void selfCorrectionIsMountedInTheRightPlace() {
+        AgentProperties properties = MvpTestFixtures.props();
+        MvpGovernanceAssembler governance = MvpTestFixtures.governance(properties);
+        MvpAgentFactory factory = new MvpAgentFactory(new MvpTestFixtures.CapturingModel(),
+                properties, governance, new InMemoryAgentStateStore());
+
+        ReActAgent agent = factory.create("u1", "u1-s");
+        List<MiddlewareBase> effective = agent.getMiddlewares();
+
+        int selfPos = positionOf(effective, SelfCorrectionMiddleware.class);
+        int redactionPos = positionOf(effective, RedactionMiddleware.class);
+        int citationPos = positionOf(effective, KnowledgeCitationMiddleware.class);
+
+        assertTrue(selfPos >= 0, "自我纠错必须装上（否则模型编出来的完成态直接出网），实际链: " + effective);
+        assertTrue(selfPos > redactionPos,
+                "自我纠错必须在脱敏【之内】（列表里更靠后 = 更内），实际: 纠错@" + selfPos
+                        + " 脱敏@" + redactionPos);
+        assertTrue(selfPos > citationPos,
+                "自我纠错必须在引用标注【之内】，实际: 纠错@" + selfPos + " 引用@" + citationPos);
     }
 
     /** 某个类型的中间件在生效链里的位置；找不到返回 -1。 */

@@ -92,7 +92,8 @@ public final class MvpTestFixtures {
     public static GuardProperties guardPropsWithNotice(String exhaustedNotice) {
         return new GuardProperties(
                 new GuardProperties.Loop(Boolean.TRUE, Integer.valueOf(3), exhaustedNotice),
-                GuardProperties.defaultTool());
+                GuardProperties.defaultTool(),
+                GuardProperties.defaultSelfCorrection());
     }
 
     /**

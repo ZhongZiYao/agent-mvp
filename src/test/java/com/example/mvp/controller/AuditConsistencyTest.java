@@ -214,7 +214,10 @@ class AuditConsistencyTest {
     @DisplayName("站14-19：SSE 正常收尾 —— 审计 detail == 用户看到的那份正文")
     void sseAuditMatchesUserVisibleText() {
         RecordingAuditSink sink = new RecordingAuditSink();
-        String text = "您好，您的订单已发货。";
+        // ⚠️ 这条正文刻意【不含完成态断言】：站 57 的自我纠错会给「已发货」这类
+        //   无据断言追加一句纠正 ⇒ 用户看到的那份就不再是模型原文了。
+        //   完成态那一支由下面站57-30 那条用例盯。
+        String text = "您好，正在为您查询订单信息，请稍等。";
         ChatStreamController controller = new ChatStreamController(
                 factory(new TextModel(text)), chatSessionService(), sink, new com.example.mvp.chat.ChatTurnRegistry());
 
@@ -227,6 +230,24 @@ class AuditConsistencyTest {
                 "审计 detail 必须与用户实际看到的逐字一致");
         assertEquals("CHAT_REPLY", sink.first().action());
         assertEquals("demo", sink.first().userId());
+    }
+
+    @Test
+    @DisplayName("站57-30：SSE —— 模型说了无据的完成态时，审计（= 用户所见的那份）里带纠正说明")
+    void sseAuditCarriesTheSelfCorrectionNotice() {
+        RecordingAuditSink sink = new RecordingAuditSink();
+        String text = "您好，您的订单已发货。";
+        ChatStreamController controller = new ChatStreamController(
+                factory(new TextModel(text)), chatSessionService(), sink, new com.example.mvp.chat.ChatTurnRegistry());
+
+        controller.stream(new ChatStreamController.ChatRequest(null, "我的订单到哪了"),
+                mockRequest("demo"), mockResponse());
+
+        awaitAudit(sink, 5000);
+        assertEquals(1, sink.size(), "应当写一条审计，实际: " + sink.size());
+        String detail = sink.first().detail();
+        assertTrue(detail.startsWith(text), "模型原话要保留（流式上可能已经到用户屏幕上了）：" + detail);
+        assertTrue(detail.contains("更正"), "★ 站 57：无据的完成态断言 ⇒ 用户看到的那份要有纠正说明：" + detail);
     }
 
     @Test

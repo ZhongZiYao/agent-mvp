@@ -7,6 +7,7 @@ import com.example.mvp.agent.middleware.KnowledgeCitationMiddleware;
 import com.example.mvp.agent.middleware.LoopGuardMiddleware;
 import com.example.mvp.agent.middleware.RedactionMiddleware;
 import com.example.mvp.agent.middleware.SensitiveWordMiddleware;
+import com.example.mvp.agent.middleware.SelfCorrectionMiddleware;
 import com.example.mvp.agent.middleware.ToolGuardMiddleware;
 import com.example.mvp.agent.middleware.ToolResultMaskingMiddleware;
 import com.example.mvp.agent.middleware.ToolRiskAuthorizationMiddleware;
@@ -84,6 +85,13 @@ public class MvpGovernanceAssembler {
      */
     private final SensitiveWordMiddleware sensitiveWord;
 
+    /**
+     * ★ 站 57：模型→用户侧的自我纠错（完成态断言）。
+     *
+     * <p>补上「工具→模型」那一侧之外的另一半：模型自己编出来的完成态，不能直接出网。</p>
+     */
+    private final SelfCorrectionMiddleware selfCorrection;
+
     /** 自建治理件（站 3）：入站拦截 —— 命中即短路，不调用模型。 */
     private final InjectionGuardMiddleware injectionGuard = new InjectionGuardMiddleware();
 
@@ -133,6 +141,7 @@ public class MvpGovernanceAssembler {
         this.toolGuard = new ToolGuardMiddleware(guardProperties);
         this.loopGuard = new LoopGuardMiddleware(guardProperties);
         this.sensitiveWord = new SensitiveWordMiddleware(sensitiveWordProperties);
+        this.selfCorrection = new SelfCorrectionMiddleware(guardProperties);
     }
 
     /**
@@ -154,6 +163,7 @@ public class MvpGovernanceAssembler {
         builder.middleware(redaction);       // order 125：脱敏，比审计更内 ⇒ 审计看到的是脱敏后的版本
         builder.middleware(factGrounding);   // order 124：数字接地校验，比脱敏更内 ⇒ 先修正金额、后脱敏
         builder.middleware(knowledgeCitation);   // order 123：知识引用标注与来源核对
+        builder.middleware(selfCorrection);      // order 122：自我纠错，纠正说明排在参考来源之前
         builder.middleware(toolRiskAuthorization); // order 121：风险分级，高风险能力本轮不给模型
         builder.middleware(injectionGuard);   // order 120：注入防护（入站短路 + 间接隔离标记）
         builder.middleware(toolGuard);       // order 118：工具入参护栏，在工具执行前改写入参
@@ -202,8 +212,8 @@ public class MvpGovernanceAssembler {
      */
     public List<MiddlewareBase> selfRegistered() {
         return List.of(auditTrail, sensitiveWord, redaction, factGrounding, knowledgeCitation,
-                toolRiskAuthorization, injectionGuard, toolResultMasking, toolGuard, toolScope,
-                loopGuard, finalAnswerFilter);
+                selfCorrection, toolRiskAuthorization, injectionGuard, toolResultMasking, toolGuard,
+                toolScope, loopGuard, finalAnswerFilter);
     }
 
     /** 站 3：自建的三个治理件，供真机观测与测试断言。 */
@@ -219,6 +229,11 @@ public class MvpGovernanceAssembler {
     /** ★ 站 55：出站内容风控（敏感词拦截）中间件。 */
     public SensitiveWordMiddleware sensitiveWord() {
         return sensitiveWord;
+    }
+
+    /** ★ 站 57：模型→用户侧的自我纠错中间件。 */
+    public SelfCorrectionMiddleware selfCorrection() {
+        return selfCorrection;
     }
 
     /** 站 14：数字接地校验中间件。 */

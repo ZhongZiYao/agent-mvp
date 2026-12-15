@@ -50,7 +50,7 @@ class LoopGuardMiddlewareTest {
     private static LoopGuardMiddleware guard(int threshold, String notice) {
         GuardProperties props = new GuardProperties(
                 new GuardProperties.Loop(Boolean.TRUE, Integer.valueOf(threshold), notice),
-                GuardProperties.defaultTool());
+                GuardProperties.defaultTool(), GuardProperties.defaultSelfCorrection());
         return new LoopGuardMiddleware(props);
     }
 
@@ -136,7 +136,7 @@ class LoopGuardMiddlewareTest {
     void disabledGuardDoesNothing() {
         GuardProperties props = new GuardProperties(
                 new GuardProperties.Loop(Boolean.FALSE, Integer.valueOf(3), NOTICE),
-                GuardProperties.defaultTool());
+                GuardProperties.defaultTool(), GuardProperties.defaultSelfCorrection());
         LoopGuardMiddleware mw = new LoopGuardMiddleware(props);
         RuntimeContext ctx = RuntimeContext.builder().userId("u1").sessionId("u1-s").build();
 
