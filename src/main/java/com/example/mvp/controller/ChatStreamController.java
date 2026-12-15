@@ -157,6 +157,8 @@ public class ChatStreamController {
         // ★ 站 14：权威终稿 —— 治理链（脱敏 + 金额接地）改写后的最终结果。
         //   没有它，done 帧只能带逐片累积的内容，而流里没有金额修正 ⇒ 用户看到的仍是错数字。
         AtomicReference<String> finalText = new AtomicReference<>();
+        // ★ 站 58：本轮答复的【出处证据】—— 只落 answer_evidence 列，不进答复正文
+        AtomicReference<String> answerEvidence = new AtomicReference<>();
 
         // ★ 租约在这里拿，但【不能在方法返回时释放】—— 流还没结束。
         //   释放挂在下面三条收尾路径上（complete / error / 客户端断开）。
@@ -218,6 +220,10 @@ public class ChatStreamController {
                     .doOnNext(event -> {
                         if (event instanceof AgentResultEvent result && result.getResult() != null) {
                             finalText.set(result.getResult().getTextContent());
+                            // ★ 站 58：引用件在处理最终结果时把证据写进了 RuntimeContext ⇒ 这里取走
+                            answerEvidence.set(runtimeContext.get(
+                                    com.example.mvp.agent.middleware.KnowledgeCitationMiddleware.EVIDENCE_KEY,
+                                    String.class));
                         }
                     })
                     .transform(OutboundFilter::textDeltas)
@@ -237,7 +243,7 @@ public class ChatStreamController {
                             error -> sendError(turn, turnId, emitter, httpResponse, error, finished, sessionId, lease,
                                     accumulated, completed),
                             () -> sendDone(turn, turnId, emitter, httpResponse, accumulated, finished, sessionId, lease,
-                                    finalText, completed));
+                                    finalText, answerEvidence, completed));
         } catch (Exception e) {
             // 装配阶段就失败（例如模型没配好）—— 也要把错误送出去并释放租约
             sendError(turn, turnId, emitter, httpResponse, e, finished, sessionId, lease, accumulated, completed);
@@ -446,7 +452,8 @@ public class ChatStreamController {
                           StringBuffer accumulated,
                           AtomicBoolean finished, String sessionId,
                           ChatSessionService.Lease lease,
-                          AtomicReference<String> finalText, AtomicBoolean completed) {
+                          AtomicReference<String> finalText,
+                          AtomicReference<String> answerEvidence, AtomicBoolean completed) {
         if (!finished.compareAndSet(false, true)) {
             return;
         }
@@ -467,7 +474,8 @@ public class ChatStreamController {
         //   结果库里分不清「正常答完」与「中途断了」。
         persistAndAudit(lease, reply,
                 finishReasonOf(false, reply),
-                answered ? AUDIT_COMPLETED : AUDIT_INTERRUPTED);
+                answered ? AUDIT_COMPLETED : AUDIT_INTERRUPTED,
+                answerEvidence == null ? null : answerEvidence.get());
         // ★ 站 42：done 帧进事件日志 ⇒ 【续订的连接也会收到它】（前端据此结束这一轮）
         turnRegistry.publish(turn, SseFrame.EVENT_DONE, new SseFrame.DonePayload(sessionId, reply));
         // 空终稿 ⇒ 补一个错误帧：否则气泡是空的，用户什么都看不到。
@@ -563,6 +571,16 @@ public class ChatStreamController {
      */
     private void persistAndAudit(ChatSessionService.Lease lease, String content,
                                  String finishReason, String auditAction) {
+        persistAndAudit(lease, content, finishReason, auditAction, null);
+    }
+
+    /**
+     * ★ 站 58：落库 + 审计（带出处证据）。
+     *
+     * <p>证据只进 {@code cs_message.answer_evidence} 列，<b>不进正文</b>。</p>
+     */
+    private void persistAndAudit(ChatSessionService.Lease lease, String content,
+                                 String finishReason, String auditAction, String answerEvidence) {
         if (lease == null) {
             return;
         }
@@ -574,7 +592,8 @@ public class ChatStreamController {
             //   但 cs_session 的 touch 更新直接失败（它靠拦截器补 user_id），
             //   日志里刷出「当前线程没有用户身份上下文」的告警。
             CurrentUserContext.callWith(lease.userId(), () -> {
-                chatSessionService.recordAssistant(lease.sessionId(), lease.userId(), content, finishReason);
+                chatSessionService.recordAssistant(lease.sessionId(), lease.userId(), content,
+                        finishReason, answerEvidence);
                 return null;
             });
         } catch (RuntimeException e) {

@@ -196,7 +196,21 @@ public class ChatSessionService {
      */
     public ChatMessage recordAssistant(String sessionId, String userId,
                                        String content, String finishReason) {
-        ChatMessage stored = store.append(ChatMessage.assistant(sessionId, userId, content, finishReason));
+        return recordAssistant(sessionId, userId, content, finishReason, null);
+    }
+
+    /**
+     * ★ 站 58：落库助手消息（带出处证据）。
+     *
+     * <p>出处<b>只落 {@code answer_evidence} 列</b>，<b>不进答复正文</b> ——
+     * 用户看到的是答案，不是文件路径（口径与 customer_work 一致）。</p>
+     *
+     * @param answerEvidence 本轮出处证据（JSON）；可为 null
+     */
+    public ChatMessage recordAssistant(String sessionId, String userId,
+                                       String content, String finishReason, String answerEvidence) {
+        ChatMessage stored = store.append(
+                ChatMessage.assistant(sessionId, userId, content, finishReason, answerEvidence));
         sessionStore.touch(sessionId);
         if (memoryLearner != null) {
             // ★ 异步：学习是后台任务，不在用户的响应路径上

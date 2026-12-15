@@ -54,7 +54,7 @@
 | 126 | `SensitiveWordMiddleware` | **出站内容风控** | ★ 站 55：BLOCK 整条替换 / MASK 逐字打码；比脱敏更外、审计更内 |
 | 125 | `RedactionMiddleware` | PII 脱敏 | 按 text block 整段缓冲 + **尾部保持（hold-back）**，长度不匹配时 fail-closed |
 | 124 | `FactGroundingMiddleware` | 数字接地校验 | 比脱敏**更内** ⇒ 先修正金额、后脱敏，顺序不打架 |
-| 123 | `KnowledgeCitationMiddleware` | **知识引用标注** | ★ 站 54：附本轮真实召回的来源；出处不在召回集合 ⇒ 标记「来源未核实」 |
+| 123 | `KnowledgeCitationMiddleware` | **出处记录与核对** | ★ 站 54 采集召回；★ 站 58 改口径：**出处不再进答复正文**（用户看不到文件路径），只落 `cs_message.answer_evidence`；模型自述的「（来源：X）」也从正文剥掉；自述出处不在召回集合 ⇒ 记证据 + 告警 |
 | 122 | `SelfCorrectionMiddleware` | **模型→用户侧自我纠错** | ★ 站 57：完成态断言（已退款/已到账/已发货/已取消/已开票）必须有工具结果支撑，否则追加纠正说明；**fail-open**（处置是追加不是替换） |
 | 121 | `ToolRiskAuthorizationMiddleware` | 工具风险分级授权 | ★ 站 51：`NEEDS_HUMAN` 级能力本轮不暴露 |
 | 120 | `InjectionGuardMiddleware` | 注入防护 | ★ 站 53（合并）：入站 fail-closed 短路 + 间接 fail-open 隔离标记 |
@@ -303,7 +303,7 @@
 | 190~155 观测 / 租户 / 计时 / 终端捕获 / 回放 | `TraceInterceptor` + `OperationLogAspect`（不是中间件层） | ⚠️ 部分：**缺模型回放捕获** |
 | 150 `AUDIT` | `AuditTrailMiddleware` | ✅ |
 | 140 / 135 提示词注入（直接 / 间接） | ★ 站 53 合并为 `InjectionGuardMiddleware`(120)：入站 fail-closed 短路 + 间接 fail-open 隔离标记与告警 | ✅ 已补 |
-| 137 `KNOWLEDGE_CITATION` | ★ 站 54 `KnowledgeCitationMiddleware`(123) | ✅ 答复附本轮真实召回的来源；模型自述的出处不在召回集合 ⇒ 标记「来源未核实」 |
+| 137 `KNOWLEDGE_CITATION` | ★ 54/58 `KnowledgeCitationMiddleware`(123) | ✅ **出处可核对**（模型自述的出处不在召回集合 ⇒ 记证据 + 告警）；★ 站 58：**出处不再进答复正文**，只落 `cs_message.answer_evidence`（customer_work 口径）；★ 站 58 修了「引用列表放中间件字段 ⇒ 跨轮跨用户累积」的 bug |
 | 130 `SENSITIVE_WORD` | ★ 站 55 `SensitiveWordMiddleware`(126)：BLOCK 整条替换 / MASK 逐字打码，流式精确前缀滑窗、fail-closed | ✅ 已补（**只做出站**，口径取自 B3；词库后台与命中日志落库仍未做） |
 | 125 `MASKING` | 出站 = `RedactionMiddleware`；★ 站 51 工具结果 = `ToolResultMaskingMiddleware`(119，喂给模型的那份不带 PII) | ✅ |
 | 120 `SUBJECT_TOOL_AUTHORIZATION` | `userId` 只能从 `RuntimeContext` 取（模型填不了）＋ DAO 层 `user_id` 拦截器；★ 站 51 另有 `ToolRiskAuthorizationMiddleware`(121，按风险分级授权) | ✅ 等价且更强 |
