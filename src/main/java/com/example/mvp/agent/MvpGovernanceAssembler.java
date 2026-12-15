@@ -3,6 +3,7 @@ package com.example.mvp.agent;
 import com.example.mvp.agent.middleware.AuditTrailMiddleware;
 import com.example.mvp.agent.middleware.FactGroundingMiddleware;
 import com.example.mvp.agent.middleware.InjectionGuardMiddleware;
+import com.example.mvp.agent.middleware.KnowledgeCitationMiddleware;
 import com.example.mvp.agent.middleware.LoopGuardMiddleware;
 import com.example.mvp.agent.middleware.RedactionMiddleware;
 import com.example.mvp.agent.middleware.ToolGuardMiddleware;
@@ -100,6 +101,11 @@ public class MvpGovernanceAssembler {
      */
     private final ToolScopeMiddleware toolScope = new ToolScopeMiddleware();
 
+    /**
+     * ★ 站 54：知识引用标注与来源核对（答复里给出处、且出处必须本轮真的召回过）。
+     */
+    private final KnowledgeCitationMiddleware knowledgeCitation = new KnowledgeCitationMiddleware();
+
     /** 自建治理件（站 13）：工具入参护栏 —— 在工具执行前改写入参。 */
     private final ToolGuardMiddleware toolGuard;
 
@@ -135,6 +141,7 @@ public class MvpGovernanceAssembler {
         builder.middleware(auditTrail);      // order 150：审计，出站最后执行，记录最终发出的内容
         builder.middleware(redaction);       // order 125：脱敏，比审计更内 ⇒ 审计看到的是脱敏后的版本
         builder.middleware(factGrounding);   // order 124：数字接地校验，比脱敏更内 ⇒ 先修正金额、后脱敏
+        builder.middleware(knowledgeCitation);   // order 123：知识引用标注与来源核对
         builder.middleware(toolRiskAuthorization); // order 121：风险分级，高风险能力本轮不给模型
         builder.middleware(injectionGuard);   // order 120：注入防护（入站短路 + 间接隔离标记）
         builder.middleware(toolGuard);       // order 118：工具入参护栏，在工具执行前改写入参
@@ -182,8 +189,8 @@ public class MvpGovernanceAssembler {
      * 那是框架排序之后的真正生效顺序。</p>
      */
     public List<MiddlewareBase> selfRegistered() {
-        return List.of(auditTrail, redaction, factGrounding, toolRiskAuthorization, injectionGuard,
-                toolResultMasking, toolGuard, toolScope, loopGuard, finalAnswerFilter);
+        return List.of(auditTrail, redaction, factGrounding, knowledgeCitation, toolRiskAuthorization,
+                injectionGuard, toolResultMasking, toolGuard, toolScope, loopGuard, finalAnswerFilter);
     }
 
     /** 站 3：自建的三个治理件，供真机观测与测试断言。 */

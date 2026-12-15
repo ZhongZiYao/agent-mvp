@@ -119,6 +119,14 @@ public final class MvpMiddlewareOrders {
     public static final int TOOL_RISK_AUTHORIZATION = 121;
 
     /**
+     * ★ 站 54：知识引用标注与来源核对。
+     *
+     * <p>在脱敏（125）<b>之内</b> ⇒ 引用块也会被脱敏；
+     * 在数字接地（124）<b>之内</b> ⇒ 接地先改金额、再加引用块。</p>
+     */
+    public static final int KNOWLEDGE_CITATION = 123;
+
+    /**
      * ★ 站 51：工具结果 PII 整形。
      *
      * <p>比工具护栏（118）更外：它改的是<b>喂给模型的消息</b>（工具结果），
