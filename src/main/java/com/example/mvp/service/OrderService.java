@@ -200,6 +200,8 @@ public class OrderService {
             case "SHIPPED" -> "已发货";
             case "COMPLETED" -> "已完成";
             case "REFUNDED" -> "已退款";
+            // ★ 站 50：售中取消会写 CANCELLED（只在本平台置状态，不调支付渠道）
+            case "CANCELLED" -> "已取消";
             default -> "状态未知（" + status + "）";
         };
     }

@@ -13,15 +13,34 @@ import io.agentscope.core.permission.PermissionRule;
 import io.agentscope.core.shutdown.GracefulShutdownMiddleware;
 import io.agentscope.core.state.AgentStateStore;
 import io.agentscope.core.tool.Toolkit;
+import com.example.mvp.agent.tool.AfterSaleTools;
+import com.example.mvp.agent.tool.ComplaintTools;
+import com.example.mvp.agent.tool.HandoffTools;
 import com.example.mvp.agent.tool.KnowledgeTools;
 import com.example.mvp.agent.tool.RememberMemoryTool;
 import com.example.mvp.agent.tool.LogisticsTools;
+import com.example.mvp.agent.tool.MemberTools;
+import com.example.mvp.agent.tool.OrderActionTools;
 import com.example.mvp.agent.tool.OrderTools;
+import com.example.mvp.agent.tool.ProductTools;
+import com.example.mvp.agent.tool.RefundIntakeTools;
+import com.example.mvp.agent.tool.RefundRequestTools;
 import com.example.mvp.agent.tool.RefundTools;
+import com.example.mvp.agent.tool.ToolCatalog;
 import com.example.mvp.service.KnowledgeService;
 import com.example.mvp.service.LogisticsTraceService;
+import com.example.mvp.service.AfterSaleService;
+import com.example.mvp.service.ComplaintService;
+import com.example.mvp.service.HandoffService;
+import com.example.mvp.service.InvoiceService;
+import com.example.mvp.service.MemberService;
+import com.example.mvp.service.OrderActionService;
 import com.example.mvp.service.OrderService;
+import com.example.mvp.service.RefundEligibilityService;
+import com.example.mvp.service.RefundRequestService;
+import com.example.mvp.service.ProductService;
 import com.example.mvp.service.RefundService;
+import com.example.mvp.service.slotfilling.SlotFillingService;
 import com.example.mvp.service.rag.PolicySearch;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -163,6 +182,36 @@ public class MvpAgentFactory {
     private KnowledgeTools knowledgeTools;
 
     /**
+     * ★ 站 50：退款域新工具（可选依赖，由 setter 装配）。
+     *
+     * <p>两个工具合起来是一条<b>闭环</b>：资格校验 → 登记申请 → 查进度；
+     * 闸门在代码里（{@code RefundRequestService} 内部会再校验一次），
+     * 不靠提示词自觉。</p>
+     */
+    private RefundRequestTools refundRequestTools;
+
+    /** ★ 站 50：退款信息收集工具（多轮任务态的入口）。 */
+    private RefundIntakeTools refundIntakeTools;
+
+    /** ★ 站 50：转人工工具（安全网）。 */
+    private HandoffTools handoffTools;
+
+    /** ★ 站 50：售后域工具（退货 / 换货 / 价保 / 发票）。 */
+    private AfterSaleTools afterSaleTools;
+
+    /** ★ 站 50：投诉工单工具。 */
+    private ComplaintTools complaintTools;
+
+    /** ★ 站 50：会员与账号工具。 */
+    private MemberTools memberTools;
+
+    /** ★ 站 50：订单动作工具（改址 / 取消 / 催发货）。 */
+    private OrderActionTools orderActionTools;
+
+    /** ★ 站 50：售前商品域工具。 */
+    private ProductTools productTools;
+
+    /**
      * ★ 站 27：RAG 参数（可选注入 —— 没有 RAG 装配时，工具用默认的「最终条数」）。
      *
      * <p>工具的 {@code topK} 上限来自漏斗第三段，所以它得知道这一段是多少。</p>
@@ -176,6 +225,51 @@ public class MvpAgentFactory {
      * （站 7 已经踩过「改一处、动全身」），而长期记忆是增益型可选能力。</p>
      */
     private RememberMemoryTool rememberMemoryTool;
+
+    /**
+     * ★ 站 50：装配业务域工具（可选依赖 —— 没有数据源时工具走降级路径）。
+     *
+     * <p>⚠️ 走 setter 而不是构造参数：与 {@code wireStation14Tools} 同一个理由 ——
+     * 本类在测试里有十几处直接 {@code new MvpAgentFactory(...)}。</p>
+     */
+    @Autowired(required = false)
+    public void wireBusinessTools(ObjectProvider<RefundEligibilityService> eligibilityProvider,
+                                  ObjectProvider<RefundRequestService> refundRequestProvider,
+                                  ObjectProvider<SlotFillingService> slotFillingProvider,
+                                  ObjectProvider<HandoffService> handoffProvider) {
+        RefundEligibilityService eligibility = eligibilityProvider == null ? null : eligibilityProvider.getIfAvailable();
+        RefundRequestService refundRequest = refundRequestProvider == null ? null : refundRequestProvider.getIfAvailable();
+        SlotFillingService slotFilling = slotFillingProvider == null ? null : slotFillingProvider.getIfAvailable();
+        HandoffService handoff = handoffProvider == null ? null : handoffProvider.getIfAvailable();
+        this.refundRequestTools = new RefundRequestTools(eligibility, refundRequest);
+        this.refundIntakeTools = new RefundIntakeTools(slotFilling);
+        this.handoffTools = new HandoffTools(handoff);
+    }
+
+    /**
+     * ★ 站 50：装配其余业务域工具（售后 / 投诉 / 会员 / 订单动作 / 商品）。
+     *
+     * <p>同样是可选依赖：没有数据源时工具降级说明，不编造数据。</p>
+     */
+    @Autowired(required = false)
+    public void wireBusinessDomainTools(ObjectProvider<AfterSaleService> afterSaleProvider,
+                                        ObjectProvider<InvoiceService> invoiceProvider,
+                                        ObjectProvider<ComplaintService> complaintProvider,
+                                        ObjectProvider<MemberService> memberProvider,
+                                        ObjectProvider<OrderActionService> orderActionProvider,
+                                        ObjectProvider<ProductService> productProvider) {
+        AfterSaleService afterSale = afterSaleProvider == null ? null : afterSaleProvider.getIfAvailable();
+        InvoiceService invoice = invoiceProvider == null ? null : invoiceProvider.getIfAvailable();
+        this.afterSaleTools = new AfterSaleTools(afterSale, invoice);
+        this.complaintTools = new ComplaintTools(
+                complaintProvider == null ? null : complaintProvider.getIfAvailable());
+        this.memberTools = new MemberTools(
+                memberProvider == null ? null : memberProvider.getIfAvailable());
+        this.orderActionTools = new OrderActionTools(
+                orderActionProvider == null ? null : orderActionProvider.getIfAvailable());
+        this.productTools = new ProductTools(
+                productProvider == null ? null : productProvider.getIfAvailable());
+    }
 
     /** ★ 站 27：注入 RAG 参数（可选依赖，缺失也不影响启动）。 */
     @Autowired(required = false)
@@ -334,22 +428,12 @@ public class MvpAgentFactory {
      */
     public Toolkit buildToolkit() {
         Toolkit toolkit = new Toolkit();
-        toolkit.registerTool(orderTools);
-        if (logisticsTools != null) {
-            toolkit.registerTool(logisticsTools);
-        }
-        if (refundTools != null) {
-            toolkit.registerTool(refundTools);
-        }
-        if (knowledgeTools != null) {
-            toolkit.registerTool(knowledgeTools);
-        }
-        // ★ 站 32 阶段五：记忆工具。
-        //   ⚠️ 【始终注册】（不是条件注册）：模型看不到它时，它对用户说的「我记住了」
-        //   就是一句空话；看得见但被拒绝时，它会如实说「当前无法保存」⇒ 诚实优先。
-        if (rememberMemoryTool != null) {
-            toolkit.registerTool(rememberMemoryTool);
-        }
+        // ★ 站 50：目录全量、暴露按需 —— 注册与分组都走 ToolCatalog，
+        //   工具面成本测试走同一份代码，避免两边漂移。
+        ToolCatalog.registerAll(toolkit, orderTools, logisticsTools, refundTools,
+                refundRequestTools, refundIntakeTools, knowledgeTools,
+                rememberMemoryTool, handoffTools, afterSaleTools, complaintTools,
+                memberTools, orderActionTools, productTools);
         return toolkit;
     }
     /**

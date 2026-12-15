@@ -51,7 +51,7 @@ public final class ToolParamValidator {
 
     /** 订单状态枚举（与 {@code cs_order.status} 一致）。 */
     public static final Set<String> ORDER_STATUSES = Set.of(
-            "PENDING_PAYMENT", "PAID", "SHIPPED", "COMPLETED", "REFUNDED");
+            "PENDING_PAYMENT", "PAID", "SHIPPED", "COMPLETED", "REFUNDED", "CANCELLED");
 
     /** 知识库分类枚举（与 {@code cs_knowledge.category} 种子一致）。 */
     public static final Set<String> KNOWLEDGE_CATEGORIES = Set.of("退款", "退货", "物流", "换货");

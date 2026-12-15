@@ -1,0 +1,171 @@
+package com.example.mvp.agent.middleware;
+
+import com.example.mvp.agent.MvpMiddlewareOrders;
+import com.example.mvp.agent.tool.ToolGroups;
+import io.agentscope.core.ReActAgent;
+import io.agentscope.core.agent.Agent;
+import io.agentscope.core.agent.RuntimeContext;
+import io.agentscope.core.event.AgentEvent;
+import io.agentscope.core.message.Msg;
+import io.agentscope.core.middleware.AgentInput;
+import io.agentscope.core.middleware.MiddlewareBase;
+import io.agentscope.core.middleware.ReasoningInput;
+import io.agentscope.core.model.ToolSchema;
+import io.agentscope.core.tool.ToolGroup;
+import io.agentscope.core.tool.Toolkit;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import reactor.core.publisher.Flux;
+
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.function.Function;
+
+/**
+ * ★ 站 50：<b>工具面按需激活</b>（对齐 customer_work 的 {@code JevToolScopeMiddleware}）。
+ *
+ * <p><b>解决的问题</b>：工具目录从 6 个涨到 20+ 个后，如果每轮都把全部工具的 schema
+ * 发给模型，工具面就会吃掉大半个上下文预算（customer_work 24 工具时是 54%）。
+ * 但「少做工具」不是答案 —— 客服 Agent 的价值恰恰在于工具全。
+ *
+ * <p><b>做法</b>：目录全量、暴露按需。
+ * 工具按业务域分 {@link ToolGroups} 注册，模型每轮只看当前相关的组；
+ * 本中间件在推理期把 {@code ReasoningInput.tools()} 收窄到这几组。
+ *
+ * <p><b>为什么先上规则而不是分类器</b>：规则零依赖、零延迟、可单测；
+ * 分类器（ragent 的意图树 / customer_work 的 Jev 意图）会引入一次模型调用与一个置信度阈值，
+ * 而阈值定错就会「该给工具时不给」。规则版先把「分组暴露」这件事跑通，
+ * 后续把路由换成模型时，接口不用变。</p>
+ *
+ * <p>⚠️ 收窄只影响<b>暴露给模型的 schema</b>，不影响工具本身能否被调用 ——
+ * 真正禁止的是工具内部的校验（如退款资格闸），那在工具里做。</p>
+ */
+public class ToolScopeMiddleware implements MiddlewareBase {
+
+    private static final Logger log = LoggerFactory.getLogger(ToolScopeMiddleware.class);
+
+    /** 本轮保留的工具组，写在上下文里给推理期用。 */
+    public static final String CTX_SCOPE = "mvp.tool.scope";
+
+    /** 全部业务组（收窄时逐个查）。 */
+    static final List<String> ALL_GROUPS = List.of(
+            ToolGroups.BASE, ToolGroups.ORDER, ToolGroups.REFUND, ToolGroups.AFTER_SALE,
+            ToolGroups.COMPLAINT, ToolGroups.MEMBER, ToolGroups.PRODUCT);
+
+    /** 关键词 → 业务组。顺序无关（命中即累加）。 */
+    private static final String[][] RULES = {
+            {ToolGroups.REFUND, "退款", "退钱", "申请退", "能退", "退单"},
+            {ToolGroups.AFTER_SALE, "退货", "换货", "价保", "保价", "发票", "开票", "售后", "维修"},
+            {ToolGroups.COMPLAINT, "投诉", "举报", "差评", "维权", "12315"},
+            {ToolGroups.MEMBER, "积分", "会员", "等级", "权益", "账号", "登录", "密码", "登不上"},
+            {ToolGroups.PRODUCT, "商品", "推荐", "有货", "有没有货", "优惠", "券", "库存", "参数", "款式", "补货"},
+            {ToolGroups.ORDER, "订单", "物流", "快递", "发货", "地址", "取消", "催", "到哪", "几天到"},
+    };
+
+    @Override
+    public int order() {
+        return MvpMiddlewareOrders.TOOL_SCOPE;
+    }
+
+    @Override
+    public Flux<AgentEvent> onAgent(Agent agent, RuntimeContext ctx, AgentInput input,
+                                    Function<AgentInput, Flux<AgentEvent>> next) {
+        String userText = extractUserText(input);
+        List<String> groups = scopeOf(userText);
+        if (ctx != null) {
+            ctx.put(CTX_SCOPE, groups);
+        }
+        return next.apply(input);
+    }
+
+    @Override
+    public Flux<AgentEvent> onReasoning(Agent agent, RuntimeContext ctx, ReasoningInput input,
+                                        Function<ReasoningInput, Flux<AgentEvent>> next) {
+        List<String> groups = ctx == null ? null : ctx.get(CTX_SCOPE);
+        if (groups == null) {
+            return next.apply(input);
+        }
+        try {
+            List<ToolSchema> narrowed = narrow(toolkitOf(agent), input.tools(), groups);
+            if (narrowed == null) {
+                return next.apply(input);
+            }
+            return next.apply(new ReasoningInput(input.messages(), narrowed, input.options()));
+        } catch (Exception e) {
+            log.warn("[tool-scope] 收窄失败，放行原工具面", e);
+            return next.apply(input);
+        }
+    }
+
+    /**
+     * 规则路由：命中关键词的组 + 基础组；一个都没命中则用默认组。
+     *
+     * <p>基础组（知识检索 / 长期记忆 / 转人工）<b>始终保留</b> ——
+     * 「查政策」「记住这个」「转人工」在任何一轮都可能是对的。</p>
+     */
+    static List<String> scopeOf(String userText) {
+        Set<String> groups = new LinkedHashSet<>();
+        groups.add(ToolGroups.BASE);
+        if (userText != null && !userText.isBlank()) {
+            String lower = userText.toLowerCase();
+            for (String[] rule : RULES) {
+                for (int i = 1; i < rule.length; i++) {
+                    if (lower.contains(rule[i].toLowerCase())) {
+                        groups.add(rule[0]);
+                        break;
+                    }
+                }
+            }
+        }
+        if (groups.size() == 1) {
+            groups.addAll(ToolGroups.DEFAULT_ACTIVE);
+        }
+        return new ArrayList<>(groups);
+    }
+
+    /**
+     * 收窄工具面；不需要或不能收窄时返回 null。
+     *
+     * <p>规则：<b>分组内</b>的工具只有落在保留组里才留；<b>不在任何组</b>的工具永远留
+     *（元工具与未分组工具不该被业务路由误伤）。</p>
+     */
+    static List<ToolSchema> narrow(Toolkit toolkit, List<ToolSchema> tools, List<String> keepGroups) {
+        if (toolkit == null || tools == null || tools.isEmpty() || keepGroups == null) {
+            return null;
+        }
+        Set<String> grouped = new LinkedHashSet<>();
+        Set<String> allowed = new LinkedHashSet<>();
+        for (String group : ALL_GROUPS) {
+            ToolGroup toolGroup = toolkit.getToolGroup(group);
+            if (toolGroup == null) {
+                continue;
+            }
+            grouped.addAll(toolGroup.getTools());
+            if (keepGroups.contains(group) || ToolGroups.BASE.equals(group)) {
+                allowed.addAll(toolGroup.getTools());
+            }
+        }
+        List<ToolSchema> narrowed = tools.stream()
+                .filter(tool -> allowed.contains(tool.getName()) || !grouped.contains(tool.getName()))
+                .toList();
+        if (narrowed.isEmpty() || narrowed.size() == tools.size()) {
+            return null;
+        }
+        return narrowed;
+    }
+
+    private static Toolkit toolkitOf(Agent agent) {
+        return agent instanceof ReActAgent reActAgent ? reActAgent.getToolkit() : null;
+    }
+
+    /** 取最后一条用户消息的文本作为本轮输入（与 {@code InputGuardMiddleware} 同一口径）。 */
+    private static String extractUserText(AgentInput input) {
+        if (input == null || input.msgs() == null || input.msgs().isEmpty()) {
+            return null;
+        }
+        Msg last = input.msgs().get(input.msgs().size() - 1);
+        return last == null ? null : last.getTextContent();
+    }
+}
