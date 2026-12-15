@@ -285,7 +285,7 @@
 
 ---
 
-## 五、附录：中间件逐层判定（我们 12 层 vs customer_work 27 层 vs ragent 6 层）
+## 五、附录：中间件逐层判定（我们 11 层 vs customer_work 27 层 vs ragent 6 层）
 
 > **层数不是指标**。「这个 Agent 会不会做危险的事」才是。
 > ragent 只 6 层（trace / userMemory / compaction / confirmDenial / skillMasking / toolBatch），
@@ -297,7 +297,7 @@
 | 200 `AGENT_LIFECYCLE` | 框架 `GracefulShutdownMiddleware` ＋ 我们的 streamEvents | ✅ 等价 |
 | 190~155 观测 / 租户 / 计时 / 终端捕获 / 回放 | `TraceInterceptor` + `OperationLogAspect`（不是中间件层） | ⚠️ 部分：**缺模型回放捕获** |
 | 150 `AUDIT` | `AuditTrailMiddleware` | ✅ |
-| 140 / 135 提示词注入（直接 / 间接） | 直接 = `InputGuardMiddleware`；★ 站 51 间接 = `IndirectInjectionGuardMiddleware`(116，隔离标记 + 检测告警) | ✅ 站 51 已补 |
+| 140 / 135 提示词注入（直接 / 间接） | ★ 站 53 合并为 `InjectionGuardMiddleware`(120)：入站 fail-closed 短路 + 间接 fail-open 隔离标记与告警 | ✅ 已补 |
 | 137 `KNOWLEDGE_CITATION` | ❌ | ❌ **真缺口**：答政策要标来源，现在只靠提示词 |
 | 130 `SENSITIVE_WORD` | ❌（只有 PII 脱敏） | ❌ **真缺口** |
 | 125 `MASKING` | 出站 = `RedactionMiddleware`；★ 站 51 工具结果 = `ToolResultMaskingMiddleware`(119，喂给模型的那份不带 PII) | ✅ |

@@ -5,7 +5,9 @@ import io.agentscope.core.agent.Agent;
 import io.agentscope.core.agent.RuntimeContext;
 import io.agentscope.core.event.AgentEvent;
 import io.agentscope.core.event.AgentResultEvent;
+import io.agentscope.core.message.ToolUseBlock;
 import io.agentscope.core.middleware.AgentInput;
+import io.agentscope.core.middleware.ActingInput;
 import io.agentscope.core.middleware.MiddlewareBase;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -40,6 +42,19 @@ public class AuditTrailMiddleware implements MiddlewareBase {
     /** 已留痕的最终答复（真机观测用，也是站 3 顺序语义的证据）。 */
     private final List<String> audited = java.util.Collections.synchronizedList(new ArrayList<>());
 
+    /**
+     * ★ 站 53：<b>工具调用审计也归这里</b>（原来那件只做工具调用审计的中间件已并入）。
+     *
+     * <p>为什么能合：两者都是「留痕」，不参与改写 —— 一个记最终发出的文本，
+     * 一个记调了哪些工具；合在一件里少一层链、少一个装配点。</p>
+     *
+     * <p>⚠️ <b>顺序差一条</b>：本件 order=150（最外），而原工具审计件是 100（最内）⇒
+     * 本件看到的是<b>护栏改写之前</b>的工具调用。记的是工具<b>名</b>，不受影响；
+     * 若将来有「护栏直接拒掉一次调用」的语义，这里会记上一条并未执行的调用
+     * —— 那时要把它挪回内侧。</p>
+     */
+    private final List<String> auditedTools = java.util.Collections.synchronizedList(new ArrayList<>());
+
     public AuditTrailMiddleware() {
         this(MvpMiddlewareOrders.AUDIT);
     }
@@ -73,5 +88,30 @@ public class AuditTrailMiddleware implements MiddlewareBase {
     /** 已留痕的最终答复。 */
     public List<String> audited() {
         return List.copyOf(audited);
+    }
+
+    /**
+     * ★ 站 53：记录工具调用（在工具执行前观察 {@code onActing}）。
+     *
+     * <p>只记工具<b>名</b>，不记参数与结果：参数里可能有 PII，结果里可能有未脱敏内容 ——
+     * 留痕只留「调了什么」，内容仍由 {@code RedactionMiddleware} 与
+     * {@code ToolResultMaskingMiddleware} 负责。</p>
+     */
+    @Override
+    public Flux<AgentEvent> onActing(Agent agent, RuntimeContext ctx, ActingInput input,
+                                     Function<ActingInput, Flux<AgentEvent>> next) {
+        if (input != null && input.toolCalls() != null) {
+            for (ToolUseBlock call : input.toolCalls()) {
+                String toolName = call == null ? "<unknown>" : call.getName();
+                auditedTools.add(toolName);
+                log.info("[audit] tool call: {}", toolName);
+            }
+        }
+        return next.apply(input);
+    }
+
+    /** 已留痕的工具调用名。 */
+    public List<String> auditedTools() {
+        return List.copyOf(auditedTools);
     }
 }

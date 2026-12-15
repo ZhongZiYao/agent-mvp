@@ -2,11 +2,9 @@ package com.example.mvp.agent;
 
 import com.example.mvp.agent.middleware.AuditTrailMiddleware;
 import com.example.mvp.agent.middleware.FactGroundingMiddleware;
-import com.example.mvp.agent.middleware.InputGuardMiddleware;
+import com.example.mvp.agent.middleware.InjectionGuardMiddleware;
 import com.example.mvp.agent.middleware.LoopGuardMiddleware;
 import com.example.mvp.agent.middleware.RedactionMiddleware;
-import com.example.mvp.agent.middleware.ToolAuditMiddleware;
-import com.example.mvp.agent.middleware.IndirectInjectionGuardMiddleware;
 import com.example.mvp.agent.middleware.ToolGuardMiddleware;
 import com.example.mvp.agent.middleware.ToolResultMaskingMiddleware;
 import com.example.mvp.agent.middleware.ToolRiskAuthorizationMiddleware;
@@ -77,10 +75,9 @@ public class MvpGovernanceAssembler {
     private final FactGroundingMiddleware factGrounding = new FactGroundingMiddleware();
 
     /** 自建治理件（站 3）：入站拦截 —— 命中即短路，不调用模型。 */
-    private final InputGuardMiddleware inputGuard = new InputGuardMiddleware();
+    private final InjectionGuardMiddleware injectionGuard = new InjectionGuardMiddleware();
 
     /** 自建中间件（站 2）：工具调用审计。 */
-    private final ToolAuditMiddleware toolAudit = new ToolAuditMiddleware(100);
 
     /**
      * ★ 站 51：工具风险分级授权（{@code NEEDS_HUMAN} 级能力本轮不暴露）。
@@ -95,7 +92,6 @@ public class MvpGovernanceAssembler {
     /**
      * ★ 站 51：间接提示词注入防护（工具结果那一侧）。
      */
-    private final IndirectInjectionGuardMiddleware indirectInjectionGuard = new IndirectInjectionGuardMiddleware();
 
     /**
      * ★ 站 50：工具面按需激活。
@@ -140,13 +136,11 @@ public class MvpGovernanceAssembler {
         builder.middleware(redaction);       // order 125：脱敏，比审计更内 ⇒ 审计看到的是脱敏后的版本
         builder.middleware(factGrounding);   // order 124：数字接地校验，比脱敏更内 ⇒ 先修正金额、后脱敏
         builder.middleware(toolRiskAuthorization); // order 121：风险分级，高风险能力本轮不给模型
-        builder.middleware(inputGuard);      // order 120：入站拦截，命中即短路
+        builder.middleware(injectionGuard);   // order 120：注入防护（入站短路 + 间接隔离标记）
         builder.middleware(toolGuard);       // order 118：工具入参护栏，在工具执行前改写入参
         builder.middleware(toolResultMasking); // order 119：工具结果 PII 整形，喂给模型的那份不带个人信息
         builder.middleware(toolScope);       // order 117：工具面按需激活，本轮只把相关组的工具暴露给模型
-        builder.middleware(indirectInjectionGuard); // order 116：间接注入防护，工具结果当数据不当指令
         builder.middleware(loopGuard);       // order 115：循环守卫，比脱敏更内 ⇒ 说明能补进收尾文本块
-        builder.middleware(toolAudit);       // order 100：工具调用审计
 
         // 框架自带中间件：最终答复过滤。
         // ⚠️ 站 16：**默认不挂** —— 实测它会把 delta 缓冲到整轮结束，打字机效果全没了。
@@ -188,9 +182,8 @@ public class MvpGovernanceAssembler {
      * 那是框架排序之后的真正生效顺序。</p>
      */
     public List<MiddlewareBase> selfRegistered() {
-        return List.of(auditTrail, redaction, factGrounding, toolRiskAuthorization, inputGuard,
-                toolResultMasking, toolGuard, toolScope, indirectInjectionGuard,
-                loopGuard, toolAudit, finalAnswerFilter);
+        return List.of(auditTrail, redaction, factGrounding, toolRiskAuthorization, injectionGuard,
+                toolResultMasking, toolGuard, toolScope, loopGuard, finalAnswerFilter);
     }
 
     /** 站 3：自建的三个治理件，供真机观测与测试断言。 */
@@ -209,14 +202,11 @@ public class MvpGovernanceAssembler {
     }
 
     /** 站 3：入站拦截中间件。 */
-    public InputGuardMiddleware inputGuard() {
-        return inputGuard;
+    public InjectionGuardMiddleware injectionGuard() {
+        return injectionGuard;
     }
 
     /** 站 2：工具调用审计中间件。 */
-    public ToolAuditMiddleware toolAudit() {
-        return toolAudit;
-    }
 
     /** 站 13：工具入参护栏。 */
     public ToolGuardMiddleware toolGuard() {
