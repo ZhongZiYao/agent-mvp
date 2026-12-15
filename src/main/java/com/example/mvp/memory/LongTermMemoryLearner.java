@@ -108,10 +108,12 @@ public class LongTermMemoryLearner {
         List<ChatMessage> batch;
         List<LongTermMemoryItem> active;
         List<ChatMessage> background;
-        LongTermMemoryDecision.Judgement judgement;
+        LongTermMemoryDecision.Judgement judgement = null;
         LongTermMemoryEdit edit;
         /** ★ 站 32 阶段九：原始批次最后一条的 id —— 游标要推过它（含被跳过的那些）。 */
         Long rawLastId;
+        /** ★ 站 56：本批是不是因为「裁决输出格式漂移」被跳过的。 */
+        boolean skipped = false;
 
         try {
             LongTermMemoryCursor cursorRow = CurrentUserContext.callWith(userId,
@@ -149,8 +151,28 @@ public class LongTermMemoryLearner {
             Long beforeId = batch.get(0).id();
             background = CurrentUserContext.callWith(userId,
                     () -> messageStore.findRecentByUser(userId, beforeId, properties.resolvedBackgroundLimit()));
-            judgement = judge.judge(active, batch, background, properties.resolvedMaxChars());
-            edit = LongTermMemoryEdit.plan(active, judgement.decisions(), properties.resolvedMaxChars());
+            try {
+                judgement = judge.judge(active, batch, background, properties.resolvedMaxChars());
+                edit = LongTermMemoryEdit.plan(active, judgement.decisions(), properties.resolvedMaxChars());
+            } catch (LongTermMemoryJudge.JudgeFormatException drift) {
+                // ★ 站 56：格式漂移 ⇒ 本批一条记忆都不写，但【游标照常推进】。
+                //
+                //   为什么必须推进（这是这一站最关键的一条）：
+                //   旧写法是「失败 ⇒ 不提交 ⇒ 游标不动」⇒ 下一轮又拿【同一批】去判
+                //   ⇒ 又失败 ⇒ 又不推进 ⇒ 同一批被反复重判、反复失败，
+                //   而游标之后【所有】新事实也都学不到 ⇒ 长期记忆彻底停摆，
+                //   而且每轮还要多烧一次模型调用。
+                //
+                //   真机实测就是这个形状：游标停在 1440 没动过一天多，
+                //   期间每一轮都判一次、每轮都失败，事实一条没记进去。
+                //
+                //   代价要说清楚：这批的事实是真的丢了（游标一推就再也回不来）。
+                //   但「丢一批」与「从此永远学不到」不是一个量级的前者。
+                skipped = true;
+                edit = LongTermMemoryEdit.plan(active, List.of(), properties.resolvedMaxChars());
+                log.error("[memory] 长期记忆裁决输出格式漂移（模型答了但不是 JSON），本批事实被跳过；"
+                        + "游标仍推进 —— 否则同一批会被反复重判、反复失败，学习就此卡死，userId={}", userId);
+            }
         } catch (LongTermMemoryEdit.CapacityException e) {
             log.warn("[memory] 长期记忆本批超出容量，未提交，userId={}，渲染字符={}，上限={}",
                     userId, e.projectedChars(), e.maxChars());
@@ -161,10 +183,12 @@ public class LongTermMemoryLearner {
         }
 
         String nextCursor = String.valueOf(rawLastId);
+        // ★ 站 56：edit 在两条分支里都被赋值 ⇒ 不是「实际上的 final」⇒ lambda 里不能直接引用
+        final LongTermMemoryEdit commitEdit = edit;
         boolean committed;
         try {
             committed = CurrentUserContext.callWith(userId, () ->
-                    repository.commitBackground(userId, cursor, nextCursor, edit));
+                    repository.commitBackground(userId, cursor, nextCursor, commitEdit));
         } catch (RuntimeException e) {
             log.error("[memory] 长期记忆提交抛出异常，是否已写入无法确认，userId={}", userId, e);
             return LongTermMemoryOutcome.of(LongTermMemoryOutcome.Status.UNKNOWN);
@@ -172,6 +196,12 @@ public class LongTermMemoryLearner {
         if (!committed) {
             log.warn("[memory] 长期记忆游标已被推过，本批未提交，userId={}，读取时游标={}", userId, cursor);
             return LongTermMemoryOutcome.of(LongTermMemoryOutcome.Status.FAILED);
+        }
+        if (skipped) {
+            // 游标已推进（上面那次提交），但这一批一条记忆都没写 ⇒ 不谎报「已提交内容」
+            log.warn("[memory] 长期记忆本批因格式漂移被跳过（游标已推进），userId={}，本批={} 条",
+                    userId, batch.size());
+            return LongTermMemoryOutcome.of(LongTermMemoryOutcome.Status.SKIPPED_FORMAT);
         }
         log.info("[memory] 长期记忆后台学习已提交，userId={}，本批={} 条，内容变更={} 条：{}",
                 userId, batch.size(), edit.changes().size(), edit.changes());

@@ -29,6 +29,11 @@ public record LongTermMemoryOutcome(Status status, List<String> changes, String 
         FAILED,
         /** 容量装不下，<b>未提交</b>。 */
         CAPACITY_EXCEEDED,
+        /**
+         * ★ 站 56：本批因<b>裁决输出格式漂移</b>被跳过（一条记忆都没写），
+         * 但<b>游标已推进</b> —— 这一批的事实丢了，后面的批次不再被它拖住。
+         */
+        SKIPPED_FORMAT,
         /** 提交过程抛了异常，<b>是否已写入无法确认</b>。 */
         UNKNOWN
     }

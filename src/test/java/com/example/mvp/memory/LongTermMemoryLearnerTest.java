@@ -13,6 +13,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -203,6 +204,48 @@ class LongTermMemoryLearnerTest {
 
         assertEquals(LongTermMemoryOutcome.Status.FAILED, learner.learn("u1").status());
         assertTrue(repository.contentsByUser().isEmpty());
+    }
+
+    @Test
+    @DisplayName("★ 站56：裁决输出格式漂移 ⇒ 本批跳过（一条不写），但【游标推进】—— 不再永久卡死")
+    void formatDriftSkipsBatchButAdvancesCursor() {
+        InMemoryLongTermMemoryRepository repository = new InMemoryLongTermMemoryRepository();
+        StubJudge judge = new StubJudge(List.of());
+        judge.failure = new LongTermMemoryJudge.JudgeFormatException("模型答了但不是 JSON");
+        LongTermMemoryLearner learner = learner(repository, storeWith("u1", 5), judge, props(true, 3, 1500));
+        learner.ensureCursor("u1");
+        String before = repository.loadCursor("u1").lastMessageId();
+
+        LongTermMemoryOutcome outcome = learner.learn("u1");
+
+        assertEquals(LongTermMemoryOutcome.Status.SKIPPED_FORMAT, outcome.status());
+        assertTrue(repository.contentsByUser().getOrDefault("u1", List.of()).isEmpty(),
+                "本批一条记忆都不该写（只推进游标，不写任何记忆行）");
+        String after = repository.loadCursor("u1").lastMessageId();
+        assertNotEquals(before, after,
+                "游标必须推进 —— 否则同一批会被反复重判、反复失败，学习就此卡死（真机踩过：游标停了一天没动）");
+        // ★ 关键后果：下一轮不再拿同一批去判 ⇒ 不会每轮多烧一次模型调用
+        assertEquals(LongTermMemoryOutcome.Status.NOTHING_PENDING, learner.learn("u1").status(),
+                "跳过之后不该再拿同一批反复重判");
+    }
+
+    @Test
+    @DisplayName("★ 站56：模型压根没答（超时/连不上）⇒ FAILED 且【游标不推进】（这批要留着下一轮再学）")
+    void modelUnavailableKeepsBatchForNextRound() {
+        InMemoryLongTermMemoryRepository repository = new InMemoryLongTermMemoryRepository();
+        StubJudge judge = new StubJudge(List.of());
+        judge.failure = new LongTermMemoryJudge.ModelUnavailableException("模型调用失败",
+                new IllegalStateException("connect timed out"));
+        LongTermMemoryLearner learner = learner(repository, storeWith("u1", 5), judge, props(true, 3, 1500));
+        learner.ensureCursor("u1");
+        String before = repository.loadCursor("u1").lastMessageId();
+
+        LongTermMemoryOutcome outcome = learner.learn("u1");
+
+        assertEquals(LongTermMemoryOutcome.Status.FAILED, outcome.status());
+        assertTrue(repository.contentsByUser().isEmpty());
+        assertEquals(before, repository.loadCursor("u1").lastMessageId(),
+                "模型没答 ⇒ 这批必须留着下一轮再学（跳过就等于永久丢失）");
     }
 
     @Test
