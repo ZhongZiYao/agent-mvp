@@ -219,7 +219,7 @@
 | A2 | **工具批量/并行调用** | `AgentToolBatchMiddleware` | — | ❌ | 模型一次要查 3 个订单时，我们只能串行 |
 | A3 | **Skill 机制** | `SkillLoadTool` + `AgentSkillMaskingMiddleware` | — | ❌ | 「按场景加载提示词片段」，比把人设写死更灵活 |
 | A4 | **AG-UI 出口** | ❌ | ✅ 25 处（`customer-channel`） | ❌ | AG-UI 是当下 Agent 前端的事实标准，对外呈现有直接价值 |
-| A5 | **工具审批 / 人工介入** | `confirm` 包 | `approval` 能力 + `HumanApprovalMiddleware` | ❌ | 高危动作（退款）先问人。框架有 `TOOL_SUSPENDED` 机制，customer_work 已用它做审批中断 |
+| A5 | **工具审批 / 人工介入** | `approval` 能力（人工审批）+ 框架 `TOOL_SUSPENDED`（**用户确认**，是另一件事） | ★ 站 59：人工审批闭环（待审队列 → 批准/驳回 → 状态流转 → 用户问得出结果），限管理员 + CAS + 审计 | ✅ 人工审批已做 | ⚠️ 售后缺用户侧查询工具（退款有 `query_refund_status`）；框架的 `TOOL_SUSPENDED`（高危动作先问用户）未做 |
 | A6 | **Prompt Cache** | ✅ Anthropic 客户端打 `cache_control` 断点 | — | ❌ | 我们走 MiniMax，无该参数 ⇒ 只能讲「知道它是什么、为什么用不了」 |
 | A7 | **工具结果缺失恢复** | `AgentMissingToolResults` | 框架 `enablePendingToolRecovery` | ✅ 已开框架件 | —— |
 
