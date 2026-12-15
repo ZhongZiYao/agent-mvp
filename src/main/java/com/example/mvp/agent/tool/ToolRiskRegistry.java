@@ -25,6 +25,8 @@ public final class ToolRiskRegistry {
         level(ToolRisk.READ,
                 "query_order_status", "list_my_orders", "query_logistics_trace",
                 "query_refund_status", "search_policy",
+                // ★ 站 60：售后申请的用户侧查询（只读，与 query_refund_status 同口径）
+                "query_after_sale_status",
                 "check_refund_eligibility", "check_price_protection",
                 "query_complaint", "query_points", "query_member_level",
                 "resolve_account_issue",

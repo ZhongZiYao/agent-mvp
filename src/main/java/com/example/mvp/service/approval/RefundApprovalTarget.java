@@ -35,7 +35,8 @@ public class RefundApprovalTarget implements ApprovalTarget {
 
         RefundPO findById(Long id);
 
-        int decide(Long id, String userId, String expected, String target, String operator, LocalDateTime at);
+        int decide(Long id, String userId, String expected, String target, String operator, String note,
+                   LocalDateTime at);
     }
 
     private final Store store;
@@ -55,8 +56,8 @@ public class RefundApprovalTarget implements ApprovalTarget {
 
             @Override
             public int decide(Long id, String userId, String expected, String target, String operator,
-                              LocalDateTime at) {
-                return mapper.decideForApproval(id, userId, expected, target, operator, at);
+                              String note, LocalDateTime at) {
+                return mapper.decideForApproval(id, userId, expected, target, operator, note, at);
             }
         });
     }
@@ -95,7 +96,7 @@ public class RefundApprovalTarget implements ApprovalTarget {
     @Override
     public boolean decide(Long id, String userId, ApprovalStatus expected, ApprovalStatus target,
                           String operator, String note, LocalDateTime at) {
-        return store.decide(id, userId, NATIVE_PENDING, target.name(), operator, at) == 1;
+        return store.decide(id, userId, NATIVE_PENDING, target.name(), operator, note, at) == 1;
     }
 
     /**
@@ -121,6 +122,6 @@ public class RefundApprovalTarget implements ApprovalTarget {
                 "退款申请 " + (row.getRefundNo() == null ? "" : row.getRefundNo())
                         + "（金额 " + row.getAmount() + " 元，原因：" + row.getReason() + "）",
                 row.getCreateTime(), mapStatus(row.getStatus()),
-                row.getApprover(), row.getApproveTime(), null);
+                row.getApprover(), row.getApproveTime(), row.getApproveNote());
     }
 }

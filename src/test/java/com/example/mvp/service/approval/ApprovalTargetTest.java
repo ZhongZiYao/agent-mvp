@@ -62,6 +62,7 @@ class ApprovalTargetTest {
 
             @Override
             public int decide(Long id, String userId, String expected, String target, String operator,
+                              String note,
                               LocalDateTime at) {
                 captured[0] = expected;
                 captured[1] = target;
@@ -98,6 +99,7 @@ class ApprovalTargetTest {
 
             @Override
             public int decide(Long id, String userId, String expected, String target, String operator,
+                              String note,
                               LocalDateTime at) {
                 return 0;   // 影响行数 0 ⇒ 没命中
             }
@@ -142,6 +144,7 @@ class ApprovalTargetTest {
 
             @Override
             public int decide(Long id, String userId, String expected, String target, String operator,
+                              String note,
                               LocalDateTime at) {
                 captured[0] = expected;
                 captured[1] = target;

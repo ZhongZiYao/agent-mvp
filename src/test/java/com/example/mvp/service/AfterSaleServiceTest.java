@@ -74,6 +74,18 @@ class AfterSaleServiceTest {
             }
 
             @Override
+            public List<AfterSaleRequestDO> listByOrder(String orderNo, String userId) {
+                // ★ 站 60：只回本人（userId 不匹配的当没有）
+                List<AfterSaleRequestDO> out = new ArrayList<>();
+                for (AfterSaleRequestDO row : written) {
+                    if (row.getOrderNo().equals(orderNo) && row.getUserId().equals(userId)) {
+                        out.add(row);
+                    }
+                }
+                return out;
+            }
+
+            @Override
             public void insert(AfterSaleRequestDO row) {
                 written.add(row);
             }

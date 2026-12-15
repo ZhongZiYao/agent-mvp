@@ -28,6 +28,23 @@ public class RefundTools {
     private final OrderService orderService;
     private final RefundService refundService;
 
+    /**
+     * ★ 站 60：售后申请查询（<b>可选</b>；没有就不带这段）。
+     *
+     * <p><b>为什么退款查询要带上售后申请</b>：真机上模型被问
+     * 「订单 X 的**退货申请**批了吗」时，选的是 <b>退款查询</b>工具
+     * （「退货」在客服语境里常被当成退款）⇒ 只查退款表就答「查不到」，
+     * 而库里明明有那条退货申请 ⇒ <b>幻觉</b>。
+     * <br>⇒ 让退款/退货/换货这几个词在<b>任一条查询路径</b>上都能拿到全部申请，
+     * 就不依赖模型选对工具。</p>
+     */
+    private com.example.mvp.service.AfterSaleService afterSaleService;
+
+    /** 装配用：注入售后申请查询（可选）。 */
+    public void setAfterSaleService(com.example.mvp.service.AfterSaleService afterSaleService) {
+        this.afterSaleService = afterSaleService;
+    }
+
     public RefundTools(OrderService orderService, RefundService refundService) {
         this.orderService = orderService;
         this.refundService = refundService;
@@ -86,15 +103,23 @@ public class RefundTools {
         try {
             if (safeRefundNo != null) {
                 RefundPO refund = refundService.queryByRefundNo(safeRefundNo, userId);
-                return describe(refund);
+                StringBuilder sb = new StringBuilder(describe(refund));
+                // ★ 站 60：顺带带上这笔订单上的售后申请（退货/换货）
+                appendAfterSaleRequests(sb, refund.getOrderNo(), userId);
+                return sb.toString();
             }
 
             // 按订单号查：先确认订单归属（反枚举），再列退款单
             orderService.queryByOrderNo(safeOrderNo, userId);
             List<RefundPO> refunds = refundService.listByOrderNo(safeOrderNo, userId);
             if (refunds.isEmpty()) {
-                return "订单 " + safeOrderNo + " 名下没有退款申请。"
-                        + "如需申请退款，请联系人工客服协助办理。";
+                StringBuilder sb = new StringBuilder();
+                sb.append("订单 ").append(safeOrderNo).append(" 名下没有退款申请。");
+                // ★ 站 60：没有退款申请，【但可能有退货 / 换货申请】—— 同样要带出来，
+                //   否则模型会把「有退货申请」说成「查不到任何申请」（真机 ③ 就死在这条提前返回上）。
+                appendAfterSaleRequests(sb, safeOrderNo, userId);
+                sb.append("如需申请退款，请联系人工客服协助办理。");
+                return sb.toString();
             }
             StringBuilder sb = new StringBuilder();
             sb.append("订单 ").append(safeOrderNo).append(" 名下共有 ")
@@ -102,9 +127,39 @@ public class RefundTools {
             for (RefundPO refund : refunds) {
                 sb.append("- ").append(describe(refund)).append('\n');
             }
+            // ★ 站 60：顺带带上该订单上的售后申请（退货/换货）—— 模型选哪个查询工具都拿得到
+            appendAfterSaleRequests(sb, safeOrderNo, userId);
             return sb.toString().trim();
         } catch (AbstractException e) {
             return "查询失败：" + e.getMessage();
+        }
+    }
+
+    /**
+     * ★ 站 60：把该订单的售后申请（退货 / 换货）状态接在退款信息后面。
+     *
+     * <p>没有申请 ⇒ <b>什么都不加</b>（不写「暂无申请」——
+     * 那会让模型把「没查到」说成「确定没有」）。</p>
+     */
+    private void appendAfterSaleRequests(StringBuilder sb, String orderNo, String userId) {
+        if (afterSaleService == null || orderNo == null || orderNo.isBlank()) {
+            return;
+        }
+        try {
+            java.util.List<com.example.mvp.dao.entity.AfterSaleRequestDO> requests =
+                    afterSaleService.listByOrder(orderNo, userId);
+            if (requests == null || requests.isEmpty()) {
+                return;
+            }
+            sb.append("\n该订单另有售后申请 ").append(requests.size()).append(" 笔：");
+            for (int i = 0; i < requests.size(); i++) {
+                if (i > 0) {
+                    sb.append('、');
+                }
+                sb.append(afterSaleService.describeRequest(requests.get(i)));
+            }
+        } catch (RuntimeException e) {
+            // 查不到售后申请不该让「退款进度」整个查不出来 ⇒ 降级为不追加
         }
     }
 
@@ -122,6 +177,13 @@ public class RefundTools {
         }
         if (refund.getCreateTime() != null) {
             sb.append("；申请时间：").append(refund.getCreateTime().format(TIME));
+        }
+        // ★ 站 60：复核意见 / 驳回理由也要给用户看 —— 用户被驳回时最想知道「为什么」
+        if (refund.getApproveTime() != null) {
+            sb.append("；复核时间：").append(refund.getApproveTime().format(TIME));
+        }
+        if (refund.getApproveNote() != null && !refund.getApproveNote().isBlank()) {
+            sb.append("；复核意见：").append(refund.getApproveNote());
         }
         return sb.toString();
     }

@@ -13,6 +13,7 @@ import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 
@@ -57,6 +58,14 @@ public class AfterSaleService {
         /** 同订单 + 同类型 + 同用户已有的申请（防重复登记用）。 */
         Optional<AfterSaleRequestDO> findExisting(String orderNo, String kind, String userId);
 
+        /**
+         * ★ 站 60：按订单查<b>当前用户</b>的售后申请（用户侧查询工具用）。
+         *
+         * <p>⚠️ 必须带 {@code userId} —— 这条查询是给用户看的，
+         * 漏掉它就是水平越权（能查到别人的退货申请）。</p>
+         */
+        List<AfterSaleRequestDO> listByOrder(String orderNo, String userId);
+
         /** 写入一条申请。 */
         void insert(AfterSaleRequestDO row);
     }
@@ -81,6 +90,18 @@ public class AfterSaleService {
             }
 
             @Override
+            public List<AfterSaleRequestDO> listByOrder(String orderNo, String userId) {
+                if (mapper == null) {
+                    throw new ServiceException(ErrorCode.INTERNAL_ERROR, "售后服务不可用（数据库未配置）");
+                }
+                return mapper.selectList(new LambdaQueryWrapper<AfterSaleRequestDO>()
+                        .eq(AfterSaleRequestDO::getOrderNo, orderNo)
+                        // ★ 数据范围：与登记/订单查询同一口径（缺这一行就是水平越权）
+                        .eq(AfterSaleRequestDO::getUserId, userId)
+                        .orderByDesc(AfterSaleRequestDO::getId));
+            }
+
+            @Override
             public void insert(AfterSaleRequestDO row) {
                 if (mapper == null) {
                     throw new ServiceException(ErrorCode.INTERNAL_ERROR, "售后服务不可用（数据库未配置）");
@@ -88,6 +109,54 @@ public class AfterSaleService {
                 mapper.insert(row);
             }
         });
+    }
+
+    /**
+     * ★ 站 60：申请类型的中文标签（退货 / 换货）。
+     *
+     * <p>库里存的是英文（{@code RETURN} / {@code EXCHANGE}），
+     * 而队列与工具输出是给<b>人</b>看的 ⇒ 统一在这里翻一次。</p>
+     */
+    public static String kindLabel(String kind) {
+        if (kind == null) {
+            return "售后";
+        }
+        return switch (kind) {
+            case KIND_RETURN -> "退货";
+            case KIND_EXCHANGE -> "换货";
+            default -> kind;
+        };
+    }
+
+    /**
+     * ★ 站 60：一笔申请的人话描述（状态 + 复核意见）。
+     *
+     * <p>订单查询工具与售后查询工具<b>共用这一句</b> ⇒ 两处输出不会漂移。</p>
+     */
+    public String describeRequest(AfterSaleRequestDO row) {
+        if (row == null) {
+            return "";
+        }
+        StringBuilder sb = new StringBuilder();
+        sb.append(kindLabel(row.getKind())).append("申请：")
+                .append(describeStatus(row));
+        if (row.getApproveNote() != null && !row.getApproveNote().isBlank()) {
+            sb.append("（复核意见：").append(row.getApproveNote()).append("）");
+        }
+        return sb.toString();
+    }
+
+    /**
+     * ★ 站 60：查某个订单下当前用户的售后申请（用户侧查询工具用）。
+     *
+     * @param orderNo 订单号
+     * @param userId  当前用户（数据范围，<b>必填</b>）
+     */
+    public List<AfterSaleRequestDO> listByOrder(String orderNo, String userId) {
+        if (orderNo == null || orderNo.isBlank() || userId == null || userId.isBlank()) {
+            return List.of();
+        }
+        return query.listByOrder(orderNo, userId);
     }
 
     /** 单测用：直接给一个查询实现。 */
@@ -204,7 +273,8 @@ public class AfterSaleService {
             return "状态未知";
         }
         return switch (status) {
-            case STATUS_PENDING_REVIEW -> "待人工复核（受理不代表获批，也不会自动回寄、退款或换货）";
+            case STATUS_PENDING_REVIEW -> "待人工复核（还没复核过，"
+                    + "既不是通过也不是驳回；受理不代表获批，也不会自动回寄、退款或换货）";
             case "APPROVED" -> "复核已通过（回寄/换货安排需另行确认，本工具不代为执行）";
             case "REJECTED" -> "复核未通过";
             default -> "状态未知（" + status + "）";
