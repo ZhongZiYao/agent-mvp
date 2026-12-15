@@ -160,7 +160,7 @@ public class ToolScopeMiddleware implements MiddlewareBase {
         return agent instanceof ReActAgent reActAgent ? reActAgent.getToolkit() : null;
     }
 
-    /** 取最后一条用户消息的文本作为本轮输入（与 {@code InputGuardMiddleware} 同一口径）。 */
+    /** 取最后一条用户消息的文本作为本轮输入（与 {@code InjectionGuardMiddleware} 同一口径）。 */
     private static String extractUserText(AgentInput input) {
         if (input == null || input.msgs() == null || input.msgs().isEmpty()) {
             return null;

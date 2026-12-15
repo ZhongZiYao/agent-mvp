@@ -1,6 +1,6 @@
 package com.example.mvp.agent;
 
-import com.example.mvp.agent.middleware.ToolAuditMiddleware;
+import com.example.mvp.agent.middleware.AuditTrailMiddleware;
 import com.example.mvp.agent.state.InMemoryAgentStateStore;
 
 import com.example.mvp.config.AgentProperties;
@@ -69,8 +69,8 @@ class MvpAgentFactoryTest {
         // —— 治理中间件 ——
         var middlewares = agent.getMiddlewares();
         assertNotNull(middlewares, "中间件列表应存在");
-        assertTrue(middlewares.stream().anyMatch(m -> m instanceof ToolAuditMiddleware),
-                "自建的工具审计中间件应装上");
+        assertTrue(middlewares.stream().anyMatch(m -> m instanceof AuditTrailMiddleware),
+                "自建的审计中间件应装上（★ 站 53：工具调用审计已并入它）");
         // ★ 站 16：框架自带的 FinalAnswerFilterMiddleware **默认不挂** ——
         //   它会把 delta 缓冲到整轮结束，打字机效果全没了（实测见 AgentProperties 的 javadoc）。
         assertFalse(middlewares.stream().anyMatch(m -> m instanceof FinalAnswerFilterMiddleware),

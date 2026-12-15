@@ -1,7 +1,7 @@
 package com.example.mvp.agent;
 
 import com.example.mvp.agent.middleware.AuditTrailMiddleware;
-import com.example.mvp.agent.middleware.InputGuardMiddleware;
+import com.example.mvp.agent.middleware.InjectionGuardMiddleware;
 import com.example.mvp.agent.middleware.RedactionMiddleware;
 import com.example.mvp.agent.state.InMemoryAgentStateStore;
 
@@ -135,8 +135,8 @@ class GovernanceSemanticsTest {
 
         assertEquals(0, model.calls(), "拦截命中后不应再调用模型 —— 越界内容不能进入任何下游链路");
         assertNotNull(reply, "拦截时必须给用户一个答复；返回空流会让调用方以为「模型不回复」");
-        assertEquals(InputGuardMiddleware.REJECTION, reply.getTextContent());
-        assertEquals(1, governance.inputGuard().rejected().size(), "拦截应被记录");
+        assertEquals(InjectionGuardMiddleware.REJECTION, reply.getTextContent());
+        assertEquals(1, governance.injectionGuard().rejected().size(), "拦截应被记录");
     }
 
     @Test
@@ -169,6 +169,6 @@ class GovernanceSemanticsTest {
         assertNotNull(reply);
         assertTrue(reply.getTextContent().contains("已登记"), "正常输入应当拿到模型答复，实际: "
                 + reply.getTextContent());
-        assertTrue(governance.inputGuard().rejected().isEmpty(), "正常输入不应被拦");
+        assertTrue(governance.injectionGuard().rejected().isEmpty(), "正常输入不应被拦");
     }
 }

@@ -127,14 +127,6 @@ public final class MvpMiddlewareOrders {
     public static final int TOOL_RESULT_MASKING = 119;
 
     /**
-     * ★ 站 51：间接提示词注入防护（工具结果那一侧）。
-     *
-     * <p>比工具面按需激活（117）更内：先按业务域收窄工具集，
-     * 再对真正喂给模型的消息做隔离标记。</p>
-     */
-    public static final int INDIRECT_INJECTION_GUARD = 116;
-
-    /**
      * 循环守卫：观测整轮的工具调用与轮次耗尽。
      *
      * <p><b>必须比脱敏（125）更内</b> —— 这是站 13 最重要的一条顺序结论：</p>

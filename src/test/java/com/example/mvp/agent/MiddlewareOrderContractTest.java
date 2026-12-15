@@ -2,7 +2,7 @@ package com.example.mvp.agent;
 
 import com.example.mvp.agent.middleware.AuditTrailMiddleware;
 import com.example.mvp.agent.middleware.FactGroundingMiddleware;
-import com.example.mvp.agent.middleware.InputGuardMiddleware;
+import com.example.mvp.agent.middleware.InjectionGuardMiddleware;
 import com.example.mvp.agent.middleware.LoopGuardMiddleware;
 import com.example.mvp.agent.middleware.RedactionMiddleware;
 import com.example.mvp.agent.middleware.ToolGuardMiddleware;
@@ -170,7 +170,7 @@ class MiddlewareOrderContractTest {
 
         int finalAnswerPos = positionOf(effective,
                 io.agentscope.core.middleware.FinalAnswerFilterMiddleware.class);
-        int guardPos = positionOf(effective, InputGuardMiddleware.class);
+        int guardPos = positionOf(effective, InjectionGuardMiddleware.class);
 
         assertTrue(finalAnswerPos >= 0, "显式打开后框架自带件应装上，实际链: " + effective);
         assertTrue(finalAnswerPos > guardPos,
@@ -240,7 +240,7 @@ class MiddlewareOrderContractTest {
 
         int groundingPos = positionOf(effective, FactGroundingMiddleware.class);
         int redactionPos = positionOf(effective, RedactionMiddleware.class);
-        int guardPos = positionOf(effective, InputGuardMiddleware.class);
+        int guardPos = positionOf(effective, InjectionGuardMiddleware.class);
 
         assertTrue(groundingPos >= 0, "接地校验必须装上（否则模型抄错的金额直接出网），实际链: " + effective);
         assertTrue(groundingPos > redactionPos,
