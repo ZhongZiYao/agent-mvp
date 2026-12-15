@@ -298,7 +298,7 @@
 | 190~155 观测 / 租户 / 计时 / 终端捕获 / 回放 | `TraceInterceptor` + `OperationLogAspect`（不是中间件层） | ⚠️ 部分：**缺模型回放捕获** |
 | 150 `AUDIT` | `AuditTrailMiddleware` | ✅ |
 | 140 / 135 提示词注入（直接 / 间接） | ★ 站 53 合并为 `InjectionGuardMiddleware`(120)：入站 fail-closed 短路 + 间接 fail-open 隔离标记与告警 | ✅ 已补 |
-| 137 `KNOWLEDGE_CITATION` | ❌ | ❌ **真缺口**：答政策要标来源，现在只靠提示词 |
+| 137 `KNOWLEDGE_CITATION` | ★ 站 54 `KnowledgeCitationMiddleware`(123) | ✅ 答复附本轮真实召回的来源；模型自述的出处不在召回集合 ⇒ 标记「来源未核实」 |
 | 130 `SENSITIVE_WORD` | ❌（只有 PII 脱敏） | ❌ **真缺口** |
 | 125 `MASKING` | 出站 = `RedactionMiddleware`；★ 站 51 工具结果 = `ToolResultMaskingMiddleware`(119，喂给模型的那份不带 PII) | ✅ |
 | 120 `SUBJECT_TOOL_AUTHORIZATION` | `userId` 只能从 `RuntimeContext` 取（模型填不了）＋ DAO 层 `user_id` 拦截器；★ 站 51 另有 `ToolRiskAuthorizationMiddleware`(121，按风险分级授权) | ✅ 等价且更强 |
@@ -312,8 +312,8 @@
 | 65 / 60 `MODEL_COMPLETION` / `DYNAMIC_OPTIONS` | ❌ | ➖ n/a |
 | 50 `CONTEXT_BUDGET` | `ContextCompactionMiddleware`(110) | ✅ |
 
-**结论（站 51 更新）：3 个真缺口** —— ① 敏感词 ② 自我纠错 ③ 知识引用标注
-（间接注入已在站 51 补上；直接注入一直有 `InputGuardMiddleware`）。
+**结论（站 54 更新）：2 个真缺口** —— ① 敏感词 ② 自我纠错
+（间接注入站 51/53 补上；直接注入站 53 升级为真检测；知识引用标注站 54 补上）。
 其余各层要么用别的机制等价覆盖，要么因为「我们只读、不办理」而**不需要**。
 
 ### 「够不够」的两问两答
