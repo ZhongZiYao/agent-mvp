@@ -54,7 +54,9 @@ public class RefundRequestTools {
             RefundEligibilityService.Eligibility result =
                     eligibilityService.evaluate(safeOrderNo, userId, null);
             if (result.eligible()) {
-                return "该订单具备退款资格：订单 " + safeOrderNo + "，可退金额上限 " + result.refundableAmount()
+                // ⚠️ 金额必须写成「N.NN 元」：数字接地（FactGroundingMiddleware）靠这个形状认金额，
+                //    少一个「元」就等于这笔真值学不到（静默失效，不报错）。
+                return "该订单具备退款资格：订单 " + safeOrderNo + "，可退金额上限 " + result.refundableAmount() + " 元"
                         + "，退订截止 " + result.deadline()
                         + "（本判定只覆盖机械条件，具体政策以知识库为准）";
             }

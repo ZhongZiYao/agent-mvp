@@ -244,4 +244,62 @@ class FactGroundingMiddlewareTest {
 
         assertEquals(1, out.size(), "事件应当原样透传");
     }
+
+    // ------------------------------------------------------------------
+    // ★ 站 52：金额真值来源扩到退款资格与价保两个工具
+    // ------------------------------------------------------------------
+
+    @Test
+    @DisplayName("站52-01：退款资格工具的「可退金额上限」是订单金额 ⇒ 可作真值")
+    void eligibilityToolProvidesTruth() {
+        FactGroundingMiddleware mw = new FactGroundingMiddleware();
+        List<AgentEvent> out = drive(mw, List.of(
+                toolText("check_refund_eligibility",
+                        "该订单具备退款资格：订单 SO202612150001，可退金额上限 299.00 元，退订截止 2026-12-17T10:00"),
+                result(Msg.builder().content(TextBlock.builder()
+                        .text("- SO202612150001：已付款；金额：0.00 元").build()).build())));
+
+        assertEquals(1, mw.corrections(), "应修正一处金额");
+        assertTrue(finalText(out).contains("299.00 元"), "金额应被改回真值：" + finalText(out));
+    }
+
+    @Test
+    @DisplayName("站52-02：价保工具的「下单金额」是订单金额 ⇒ 可作真值")
+    void priceProtectionToolProvidesTruth() {
+        FactGroundingMiddleware mw = new FactGroundingMiddleware();
+        List<AgentEvent> out = drive(mw, List.of(
+                toolText("check_price_protection",
+                        "订单 SO202612150002 的下单金额为 1299.00 元，商品：便携咖啡机 Air"),
+                result(Msg.builder().content(TextBlock.builder()
+                        .text("- SO202612150002：已发货；金额：19.00 元").build()).build())));
+
+        assertEquals(1, mw.corrections(), "应修正一处金额");
+        assertTrue(finalText(out).contains("1299.00 元"), "金额应被改回真值：" + finalText(out));
+    }
+
+    @Test
+    @DisplayName("站52-03：积分不是金额 ⇒ 不作真值（混进来只会造出假真值）")
+    void pointsAreNotAmounts() {
+        FactGroundingMiddleware mw = new FactGroundingMiddleware();
+        List<AgentEvent> out = drive(mw, List.of(
+                toolText("query_points", "当前积分余额 1280 分，其中 200 分即将到期"),
+                result(Msg.builder().content(TextBlock.builder()
+                        .text("- SO202612150001：已付款；金额：0.00 元").build()).build())));
+
+        assertEquals(0, mw.corrections(), "积分不该触发金额修正");
+        assertTrue(finalText(out).contains("0.00 元"), "没有真值就不该改：" + finalText(out));
+    }
+
+    @Test
+    @DisplayName("站52-04：退款申请登记返回的是退款金额 ⇒ 仍不作订单金额真值")
+    void refundRequestAmountIsNotOrderAmount() {
+        FactGroundingMiddleware mw = new FactGroundingMiddleware();
+        List<AgentEvent> out = drive(mw, List.of(
+                toolText("submit_refund_request",
+                        "退款申请已登记：申请单号 RF20261215000123，订单 SO202612150001，金额 59.90 元，状态 APPLYING"),
+                result(Msg.builder().content(TextBlock.builder()
+                        .text("- SO202612150001：已付款；金额：0.00 元").build()).build())));
+
+        assertEquals(0, mw.corrections(), "退款金额不该被当成订单金额真值");
+    }
 }

@@ -97,8 +97,22 @@ public class FactGroundingMiddleware implements MiddlewareBase {
      * <p>【读码】{@code query_refund_status} 返回的是「<b>退款金额</b>」——
      * 那是退款单的金额，不是订单金额。把它当真值会把答复里的订单金额改成退款金额，
      * <b>比不改更糟</b>。未知工具一律不信（fail-safe）。</p>
+     *
+     * <p>★ 站 52 扩到四个来源：{@code check_refund_eligibility} 的「可退金额上限」
+     * 与 {@code check_price_protection} 的「下单金额」<b>都是订单金额</b>（前者取的就是
+     * {@code order.getAmount()}），与原先两个来源同口径。</p>
+     *
+     * <p>仍然<b>不信</b>的两类（fail-safe，宁可不校验也不改错）：</p>
+     * <ul>
+     *   <li><b>退款单金额</b>（{@code query_refund_status} / {@code submit_refund_request}）：
+     *       那是退款金额，不是订单金额；</li>
+     *   <li><b>积分</b>（{@code query_points}）：积分不是金额，
+     *       而且它落在「元」字形状之外，混进来只会制造假真值。</li>
+     * </ul>
      */
-    private static final Set<String> AMOUNT_SOURCES = Set.of("query_order_status", "list_my_orders");
+    private static final Set<String> AMOUNT_SOURCES = Set.of(
+            "query_order_status", "list_my_orders",
+            "check_refund_eligibility", "check_price_protection");
 
     /** 「退款」二字在这个窗口内 ⇒ 这笔金额不是订单金额。 */
     private static final int REFUND_LOOKBACK = 12;
