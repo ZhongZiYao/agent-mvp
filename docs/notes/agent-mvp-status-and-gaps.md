@@ -42,6 +42,7 @@
 | 治理唯一入口 | `agent/MvpGovernanceAssembler.java` | 中间件链 + 冲突策略 + `contextFor`，**只此一处装配** |
 | 声明式工具权限 | `MvpAgentFactory#permissionContext` | 框架 `PermissionEngine` + `PermissionContextState`，我们只写规则 |
 | 装配快照 | `GET /api/assembly` | 导出 Agent 身上装了什么（含当前状态存储实现） |
+| **数字接地（FactGrounding）** | `agent/middleware/FactGroundingMiddleware` | ★ 站 52：真值来源扩到 4 个工具（订单查询/订单列表/退款资格/价保）；**退款单金额与积分一律不信**（fail-safe） |
 | **工具面成本门禁** | `agent/tool/ToolSurfaceCostTest` | ★ 站 50 后改为**两个口径**：目录全量 25 个 ≈ **7773 token（97%）**、单轮有效 12 个 ≈ **3712 token（46%）**【实测】；工具按 7 个业务组注册、每轮按内容规则路由（`ToolScopeMiddleware`），单轮 token 上限 55% 有门禁 |
 | 中断恢复 | `enablePendingToolRecovery` | 框架件，进程重启后补跑未完成工具 |
 
