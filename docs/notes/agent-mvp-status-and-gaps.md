@@ -42,7 +42,7 @@
 | 治理唯一入口 | `agent/MvpGovernanceAssembler.java` | 中间件链 + 冲突策略 + `contextFor`，**只此一处装配** |
 | 声明式工具权限 | `MvpAgentFactory#permissionContext` | 框架 `PermissionEngine` + `PermissionContextState`，我们只写规则 |
 | 装配快照 | `GET /api/assembly` | 导出 Agent 身上装了什么（含当前状态存储实现） |
-| **工具面成本门禁** | `agent/tool/ToolSurfaceCostTest` | 5 个业务工具 schema = **2190 字符 ≈ 1460 token**，占 max-token(8000) 约 **18%**【实测】；线上另加 `remember_memory` 共 6 个（探针 dump 证实）；工具数上限 8，超了要先回答「是不是每轮都要暴露给模型」 |
+| **工具面成本门禁** | `agent/tool/ToolSurfaceCostTest` | ★ 站 50 后改为**两个口径**：目录全量 25 个 ≈ **7773 token（97%）**、单轮有效 12 个 ≈ **3712 token（46%）**【实测】；工具按 7 个业务组注册、每轮按内容规则路由（`ToolScopeMiddleware`），单轮 token 上限 55% 有门禁 |
 | 中断恢复 | `enablePendingToolRecovery` | 框架件，进程重启后补跑未完成工具 |
 
 ### 2. 治理中间件链（9 层，顺序是契约）
@@ -221,12 +221,12 @@
 
 | # | 能力 | customer_work | agent-mvp 现状 | 建议 |
 |---|---|---|---|---|
-| B1 | **意图识别 → 工具面收窄** | `JevToolScopeMiddleware` + `intent→专家映射` | ❌ | ⚠️ **收益比 customer_work 小得多**：我们 6 个工具、schema ≈1460 token、占 max-token(8000) 约 **18%**【实测 `ToolSurfaceCostTest`】；customer_work 是 24 个工具 / 4346 token / **54%** ⇒ 收窄在我们这里换来的主要是**「模型少选错工具」的正确性**，不是省钱 |
+| B1 | **意图识别 → 工具面收窄** | `JevToolScopeMiddleware` + `intent→专家映射` | ⚠️ **站 50 做了规则版** | 工具扩到 25 个后，「按需暴露」从优化变成**前提**（目录 97% ⇒ 全量塞进去会吃满预算）。当前用关键词规则路由（零依赖、可单测），**分类器仍是可替换位**：接口已留，换成 Jev 意图不动结构 |
 | B2 | **意图分类器（专用轻量 Agent）** | Jev（`typesafe` 能力） | ❌ | 但我们做过一次「专用轻量 Agent」的**教训**（复用工厂会带进 30 个工具）⇒ 可以做成一个反例+正例的对外讲解的故事 |
 | B3 | **敏感词 / 输出安全** | `SENSITIVE_WORD` 中间件 + 出站过滤 | ⚠️ 只有 PII 脱敏 | 加一个敏感词表 + 出站拦截，是「合规客服」的最小闭环 |
 | B4 | **语义缓存** | `semanticcache` 能力 | ❌ | 直接省模型调用费 |
-| B5 | **槽位填充** | `slotfilling` 能力 | ❌ | 多轮收集订单号/手机号（我们现在是「用户一次说全」） |
-| B6 | **转人工 / 死信 / CSAT / badcase** | `handoff` / `deadletter` / `csat` / `badcase` 四个能力 | ❌ | ★ 对客服 demo 来说，**转人工**是最有说服力的缺口 |
+| B5 | **槽位填充** | `slotfilling` 能力 | ✅ **站 50 已做** | `SlotFillingService`（表单 + 槽位 + 进度落 `cs_slot_filling_progress`），退款表单：订单号正则抽取 + 原因自由文本追问；**刻意不发起退款**（不绕开资格校验闸） |
+| B6 | **转人工 / 死信 / CSAT / badcase** | `handoff` / `deadletter` / `csat` / `badcase` 四个能力 | ⚠️ **站 50 做了转人工** | `transfer_to_human` + `cs_handoff` 工单；**受理 ≠ 坐席已接入 ≠ 问题已解决**，描述里写死了这层。死信/CSAT/badcase 仍缺 |
 | B7 | **评估与回放** | `eval` 能力 + 模型回放捕获 | ⚠️ 站 34 已补【整链路评估】（端到端答复口径 99.0%） | 仍缺【模型回放捕获】（把一次真实对话重放回评测集） |
 | B8 | **知识缺口闭环** | `knowledgegap` 能力 | ❌ | 知识库后台已有 ⇒ 差一个「未命中 → 进候选 → 复评 → 发布」的闭环 |
 | B9 | **配额与限流** | `safety/quota` + 主体配额 | ⚠️ 只有会话并发门（5） | — |

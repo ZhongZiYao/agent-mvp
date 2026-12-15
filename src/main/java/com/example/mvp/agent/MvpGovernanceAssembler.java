@@ -7,6 +7,7 @@ import com.example.mvp.agent.middleware.LoopGuardMiddleware;
 import com.example.mvp.agent.middleware.RedactionMiddleware;
 import com.example.mvp.agent.middleware.ToolAuditMiddleware;
 import com.example.mvp.agent.middleware.ToolGuardMiddleware;
+import com.example.mvp.agent.middleware.ToolScopeMiddleware;
 import com.example.mvp.config.AgentProperties;
 import com.example.mvp.config.GuardProperties;
 import io.agentscope.core.ReActAgent;
@@ -78,6 +79,13 @@ public class MvpGovernanceAssembler {
     /** 自建中间件（站 2）：工具调用审计。 */
     private final ToolAuditMiddleware toolAudit = new ToolAuditMiddleware(100);
 
+    /**
+     * ★ 站 50：工具面按需激活。
+     *
+     * <p>工具目录全量、暴露按需 —— 每轮只把相关业务组的工具 schema 发给模型。</p>
+     */
+    private final ToolScopeMiddleware toolScope = new ToolScopeMiddleware();
+
     /** 自建治理件（站 13）：工具入参护栏 —— 在工具执行前改写入参。 */
     private final ToolGuardMiddleware toolGuard;
 
@@ -115,6 +123,7 @@ public class MvpGovernanceAssembler {
         builder.middleware(factGrounding);   // order 124：数字接地校验，比脱敏更内 ⇒ 先修正金额、后脱敏
         builder.middleware(inputGuard);      // order 120：入站拦截，命中即短路
         builder.middleware(toolGuard);       // order 118：工具入参护栏，在工具执行前改写入参
+        builder.middleware(toolScope);       // order 117：工具面按需激活，本轮只把相关组的工具暴露给模型
         builder.middleware(loopGuard);       // order 115：循环守卫，比脱敏更内 ⇒ 说明能补进收尾文本块
         builder.middleware(toolAudit);       // order 100：工具调用审计
 
@@ -158,8 +167,8 @@ public class MvpGovernanceAssembler {
      * 那是框架排序之后的真正生效顺序。</p>
      */
     public List<MiddlewareBase> selfRegistered() {
-        return List.of(auditTrail, redaction, factGrounding, inputGuard, toolGuard, loopGuard,
-                toolAudit, finalAnswerFilter);
+        return List.of(auditTrail, redaction, factGrounding, inputGuard, toolGuard, toolScope,
+                loopGuard, toolAudit, finalAnswerFilter);
     }
 
     /** 站 3：自建的三个治理件，供真机观测与测试断言。 */

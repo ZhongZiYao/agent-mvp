@@ -1,0 +1,188 @@
+package com.example.mvp.agent.tool;
+
+import com.example.mvp.dao.entity.AfterSaleRequestDO;
+import com.example.mvp.dao.entity.InvoiceRequestDO;
+import com.example.mvp.exception.AbstractException;
+import com.example.mvp.service.AfterSaleService;
+import com.example.mvp.service.InvoiceService;
+import io.agentscope.core.agent.RuntimeContext;
+import io.agentscope.core.tool.Tool;
+import io.agentscope.core.tool.ToolParam;
+
+/**
+ * 售后域工具（退货 / 换货 / 价保 / 发票），对齐 customer_work 的 {@code AfterSalesTools}。
+ *
+ * <p><b>四个工具的口径是一致的：</b></p>
+ * <ul>
+ *   <li><b>写</b>（退货 / 换货 / 发票）：<b>只登记，不执行</b> ——
+ *       不回寄、不换货、不发货、不开票、不补差；</li>
+ *   <li><b>读</b>（价保）：<b>只返回订单金额</b>，不判定资格、不算补差金额。</li>
+ * </ul>
+ *
+ * <p><b>⚠️ 为什么每个 description 都要写「不承诺什么」</b>：
+ * 工具返回值会直接进模型上下文，模型随后要向用户复述。
+ * 描述里不写清「受理 ≠ 获批 ≠ 到账」，模型就会把「已登记」说成「已办妥」——
+ * 这是客服场景里最贵的一种幻觉。<b>描述是给模型看的，闸门在代码里</b>，两者都要。</p>
+ *
+ * <p><b>⚠️ 为什么每个 description 都要写「调用顺序」</b>：
+ * 登记类工具的前置校验（订单存在且属于当前用户）由代码强制，
+ * 但模型先查一下状态更省一次失败往返 —— 顺序写进描述里，别指望模型自己猜。</p>
+ */
+public class AfterSaleTools {
+
+    private final AfterSaleService afterSaleService;
+    private final InvoiceService invoiceService;
+
+    public AfterSaleTools(AfterSaleService afterSaleService, InvoiceService invoiceService) {
+        this.afterSaleService = afterSaleService;
+        this.invoiceService = invoiceService;
+    }
+
+    @Tool(
+            name = "submit_return_request",
+            description = "登记一条待人工复核的退货申请（只写申请单，不回寄、不退款）。"
+                    + "当用户明确要退货时调用；登记前应先用 query_order_status 确认订单存在且属于当前用户，"
+                    + "orderNo 形如 SO202611250001，reason 写用户的退货原因（原话即可）。"
+                    + "⚠️ 本工具【不执行回寄、不退款、不发通知】：回寄地址、运费规则与寄回期限需另行核实；"
+                    + "申请被受理不代表退货获批，更不代表退款到账 —— 向用户复述时必须说清这一点。"
+                    + "⚠️ 订单未支付或已退款、或该订单已有退货申请时，本工具会【拒绝登记】，"
+                    + "此时应把拒绝原因如实转述，不要改写参数重试。")
+    public String submitReturnRequest(
+            @ToolParam(name = "orderNo", description = "订单号，形如 SO202611250001")
+            String orderNo,
+            @ToolParam(name = "reason", description = "退货原因（用户自己的说法，如「拍错了」「质量问题」）")
+            String reason,
+            RuntimeContext context) {
+
+        String userId = context == null ? null : context.getUserId();
+        if (userId == null || userId.isBlank()) {
+            return "无法确认当前用户身份，不能登记退货申请。请提示用户重新登录后再试。";
+        }
+        if (afterSaleService == null) {
+            return "当前未接入售后数据源，无法登记退货申请。请提示用户稍后再试，或转人工处理。";
+        }
+        try {
+            String safeOrderNo = ToolParamValidator.requireOrderNo(orderNo);
+            String safeReason = ToolParamValidator.requireText(reason, "退货原因", 512);
+            AfterSaleRequestDO row = afterSaleService.submitReturn(safeOrderNo, userId, safeReason);
+            return "退货申请已登记：订单 " + row.getOrderNo() + "，" + afterSaleService.describeStatus(row);
+        } catch (AbstractException e) {
+            return "未登记：" + e.getMessage();
+        }
+    }
+
+    @Tool(
+            name = "submit_exchange_request",
+            description = "登记一条待人工复核的换货申请（只写申请单，不换货、不发货）。"
+                    + "当用户明确要换货时调用；登记前应先用 query_order_status 确认订单存在且属于当前用户，"
+                    + "orderNo 形如 SO202611250001，reason 写用户的换货原因，"
+                    + "targetSpec 可选，填要换成的规格/颜色/尺码（如「白色 / 标准版」）。"
+                    + "⚠️ 本工具【不换货、不发货、不回寄】：库存、换货资格与发货安排需另行核实；"
+                    + "申请被受理不代表换货获批，更不代表新货已发出 —— 向用户复述时必须说清这一点。"
+                    + "⚠️ 订单未支付或已退款、或该订单已有换货申请时，本工具会【拒绝登记】，"
+                    + "此时应把拒绝原因如实转述，不要改写参数重试。")
+    public String submitExchangeRequest(
+            @ToolParam(name = "orderNo", description = "订单号，形如 SO202611250001")
+            String orderNo,
+            @ToolParam(name = "reason", description = "换货原因（用户自己的说法，如「颜色不喜欢」）")
+            String reason,
+            @ToolParam(name = "targetSpec", description = "要换成的规格/颜色/尺码，可选；不填表示由人工确认", required = false)
+            String targetSpec,
+            RuntimeContext context) {
+
+        String userId = context == null ? null : context.getUserId();
+        if (userId == null || userId.isBlank()) {
+            return "无法确认当前用户身份，不能登记换货申请。请提示用户重新登录后再试。";
+        }
+        if (afterSaleService == null) {
+            return "当前未接入售后数据源，无法登记换货申请。请提示用户稍后再试，或转人工处理。";
+        }
+        try {
+            String safeOrderNo = ToolParamValidator.requireOrderNo(orderNo);
+            String safeReason = ToolParamValidator.requireText(reason, "换货原因", 512);
+            String safeSpec = targetSpec == null || targetSpec.isBlank()
+                    ? null : targetSpec.trim();
+            if (safeSpec != null && safeSpec.length() > 128) {
+                safeSpec = safeSpec.substring(0, 128);
+            }
+            AfterSaleRequestDO row = afterSaleService.submitExchange(safeOrderNo, userId, safeReason, safeSpec);
+            return "换货申请已登记：订单 " + row.getOrderNo()
+                    + (row.getTargetSpec() == null ? "" : "，目标规格 " + row.getTargetSpec())
+                    + "，" + afterSaleService.describeStatus(row);
+        } catch (AbstractException e) {
+            return "未登记：" + e.getMessage();
+        }
+    }
+
+    @Tool(
+            name = "check_price_protection",
+            description = "查询订单金额，供核实价保诉求时参考（只读，不登记任何申请）。"
+                    + "当用户说「买完就降价了能补差价吗」「价保怎么算」时调用；"
+                    + "orderNo 形如 SO202611250001。"
+                    + "⚠️ 本工具【只返回订单金额】：价格变动与适用规则尚未核实，"
+                    + "不能据此确认价保资格或补差金额 —— 不得据此对用户说「可以补差价 X 元」。"
+                    + "⚠️ 订单号不属于当前用户时查不到（表现为订单不存在），不要据此断言订单是否存在。")
+    public String checkPriceProtection(
+            @ToolParam(name = "orderNo", description = "订单号，形如 SO202611250001")
+            String orderNo,
+            RuntimeContext context) {
+
+        String userId = context == null ? null : context.getUserId();
+        if (userId == null || userId.isBlank()) {
+            return "无法确认当前用户身份，无法查询价保参考。请提示用户重新登录后再试。";
+        }
+        if (afterSaleService == null) {
+            return "当前未接入售后数据源，无法查询订单金额。请提示用户稍后再试，或转人工处理。";
+        }
+        try {
+            String safeOrderNo = ToolParamValidator.requireOrderNo(orderNo);
+            AfterSaleService.PriceReference ref = afterSaleService.checkPriceProtection(safeOrderNo, userId);
+            return "订单 " + ref.orderNo() + " 的下单金额为 " + ref.amount() + " 元"
+                    + "（订单当前状态：" + ref.orderStatusText() + "）。"
+                    + "⚠️ 该金额仅供核实价保诉求时参考：价格变动与适用规则尚未核实，"
+                    + "不能据此确认价保资格或补差金额。";
+        } catch (AbstractException e) {
+            return "未查到：" + e.getMessage();
+        }
+    }
+
+    @Tool(
+            name = "request_invoice",
+            description = "登记一条待开具的发票申请（只写申请单，不开票、不重开、不发送）。"
+                    + "当用户要开发票时调用；登记前应先用 query_order_status 确认订单存在且属于当前用户，"
+                    + "orderNo 形如 SO202611250001，invoiceTitle 是发票抬头（个人姓名或公司名称），"
+                    + "taxNo 可选（纳税人识别号，个人开票可不填）。"
+                    + "⚠️ 本工具【只登记申请】：受理不代表发票已开具、重开或发送 —— "
+                    + "不能向用户承诺「已开票」「已寄出」。"
+                    + "⚠️ 该订单已有待开具的发票申请时，本工具会【拒绝登记】，此时应把拒绝原因如实转述。")
+    public String requestInvoice(
+            @ToolParam(name = "orderNo", description = "订单号，形如 SO202611250001")
+            String orderNo,
+            @ToolParam(name = "invoiceTitle", description = "发票抬头（个人姓名或公司名称）")
+            String invoiceTitle,
+            @ToolParam(name = "taxNo", description = "纳税人识别号，可选；个人开票可不填", required = false)
+            String taxNo,
+            RuntimeContext context) {
+
+        String userId = context == null ? null : context.getUserId();
+        if (userId == null || userId.isBlank()) {
+            return "无法确认当前用户身份，不能登记发票申请。请提示用户重新登录后再试。";
+        }
+        if (invoiceService == null) {
+            return "当前未接入发票数据源，无法登记发票申请。请提示用户稍后再试，或转人工处理。";
+        }
+        try {
+            String safeOrderNo = ToolParamValidator.requireOrderNo(orderNo);
+            String safeTitle = ToolParamValidator.requireText(invoiceTitle, "发票抬头", 128);
+            String safeTaxNo = taxNo == null || taxNo.isBlank() ? null : taxNo.trim();
+            if (safeTaxNo != null && safeTaxNo.length() > 64) {
+                safeTaxNo = safeTaxNo.substring(0, 64);
+            }
+            InvoiceRequestDO row = invoiceService.request(safeOrderNo, userId, safeTitle, safeTaxNo);
+            return "发票申请已登记：申请单号 " + row.getInvoiceNo() + "，订单 " + row.getOrderNo()
+                    + "，" + invoiceService.describeStatus(row);
+        } catch (AbstractException e) {
+            return "未登记：" + e.getMessage();
+        }
+    }
+}
