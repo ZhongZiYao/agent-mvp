@@ -5,13 +5,15 @@ import io.agentscope.core.agent.Agent;
 import io.agentscope.core.agent.RuntimeContext;
 import io.agentscope.core.event.AgentEvent;
 import io.agentscope.core.event.AgentResultEvent;
+import io.agentscope.core.event.TextBlockDeltaEvent;
+import io.agentscope.core.event.TextBlockEndEvent;
 import io.agentscope.core.event.ToolResultEndEvent;
 import io.agentscope.core.event.ToolResultTextDeltaEvent;
 import io.agentscope.core.message.ContentBlock;
 import io.agentscope.core.message.Msg;
 import io.agentscope.core.message.TextBlock;
-import io.agentscope.core.middleware.AgentInput;
 import io.agentscope.core.middleware.ActingInput;
+import io.agentscope.core.middleware.AgentInput;
 import io.agentscope.core.middleware.MiddlewareBase;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -24,32 +26,42 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * ★ 站 54：<b>知识引用标注与来源可核对</b>。
+ * ★ 站 58：**出处不再给用户看，但出处仍被记录与核对**（站 54 的能力改道）。
  *
- * <p><b>解决什么</b>：RAG 侧一直在做「能不能召回」，但<b>答复有没有出处</b>没人管 ——
- * 模型可以答得很像样，却引着一条不存在的政策，或者干脆不给出处。
- * 本件做两件事：① 在答复末尾附上<b>本轮真实召回</b>的来源；
- * ② 核对答复里的出处与数字断言是不是真的有召回支撑。</p>
+ * <h3>★ 站 58 改了什么（口径由用户定）</h3>
+ * <p>站 54 把「参考来源」整块追加到答复末尾。实测两个问题：</p>
+ * <ol>
+ *   <li><b>重复刷屏</b>：<b>引用列表是中间件级字段</b>（单例 Bean）⇒ 跨轮、跨用户累积
+ *       ⇒ 同一问题连问 3 轮，参考来源从 3 条涨到 6 条 ⇒
+ *       <b>用户 A 的答复里会带上用户 B 这一轮召回的来源</b>；</li>
+ *   <li><b>用户不需要看到文件路径</b>：「退款/kb-refund-arrival.md」对客服用户没有意义。</li>
+ * </ol>
+ * <p>⇒ 现在的口径（对齐 customer_work）：<b>出处不进答复正文</b>，
+ * 进 {@code cs_message.answer_evidence}（这一列早就存在，只是没人写）；
+ * 模型自己写在正文里的「（来源：X）」也<b>剥掉</b>（元信息不该出现在给用户看的答复里）。</p>
  *
- * <p><b>为什么采集落 onActing 而不是 onReasoning</b>：{@code onReasoning} 拿到的
- * {@code messages()} 是整个会话上下文，里面还躺着<b>前几轮</b>的工具结果 ——
- * 照单解析会把上一个问题的出处挂到这一轮的回答上，<b>用户看到一堆与当前答案无关的出处，
- * 比没有出处更误导</b>。{@code onActing} 的事件流只含<b>本轮</b>真实发生的工具调用。</p>
+ * <h3>仍然保留的两件事</h3>
+ * <ul>
+ *   <li><b>出处要可核对</b>：模型自述的出处不在本轮召回集合里 ⇒ 记进证据 + 计数告警
+ *       （站 54 把它写成「（来源未核实）」给用户看，现在改为<b>只进证据</b>）；</li>
+ *   <li><b>出处要能查</b>：本轮真实召回的标题与来源进证据载荷 ⇒ 后台/前端按需查看。</li>
+ * </ul>
  *
- * <p><b>工具结果文本必须先累积再解析</b>：{@link ToolResultTextDeltaEvent} 是<b>增量</b>，
- * 一条引用可能被切在两个分片之间，逐片解析会稳定地漏掉刚好被切开的那几条
- * ⇒ 按 {@code toolCallId} 累积到 {@link ToolResultEndEvent} 再解析。</p>
+ * <h3>★ 状态必须是【每轮一份】</h3>
+ * <p>采集落在 {@link #onActing}（每轮迭代一次）、使用落在 {@link #onAgent}（每轮一次），
+ * 两个钩子之间只能靠 {@link RuntimeContext} 传状态（它每轮对话一份，不是中间件级共享）。
+ * <b>放字段 ⇒ 跨轮跨用户累积</b>（站 54 的那个 bug）。</p>
  *
- * <p><b>只认检索工具的输出</b>：解析格式取自 {@code search_policy} 的「- 【标题】…（来源：X）」
- * 这条固定形状，其它工具的输出不认 ⇒ 不会把订单号、标题之类的巧合文本当成出处。</p>
- *
- * <p>⚠️ <b>位置</b>：order 123 —— 在脱敏（125）<b>之内</b> ⇒ 引用块也会被脱敏处理；
- * 在数字接地（124）<b>之内</b> ⇒ 接地先改金额，再加引用块。</p>
+ * <h3>★ 剥离必须两条出口口径一致</h3>
+ * <p>同步出口看最终答复、流式出口看分片增量 ⇒ 只在最终答复里剥，
+ * 流式用户仍看得到、落库与审计又是剥过的 ⇒「审计 == 用户所见」那条契约就断了。
+ * ⇒ 流式路径用 {@link AttributionStripper.Stream} 做<b>尾部保持</b>后剥离。</p>
  */
 public class KnowledgeCitationMiddleware implements MiddlewareBase {
 
@@ -58,76 +70,67 @@ public class KnowledgeCitationMiddleware implements MiddlewareBase {
     /** 提供引用的检索工具（只认它的输出格式）。 */
     static final String CITATION_TOOL = "search_policy";
 
-    /** 一条引用：标题 + 来源文件 + 该条正文（用于断言核对）。 */
-    public record Citation(String title, String source, String text) {
-    }
+    /** 本轮状态在 {@link RuntimeContext} 里的键（每轮对话一份）。 */
+    static final String STATE_KEY = "mvp.knowledge-citation.state";
+
+    /** 本轮证据载荷（JSON）在 {@link RuntimeContext} 里的键 —— <b>落库时由控制器取走</b>。 */
+    public static final String EVIDENCE_KEY = "mvp.knowledge-citation.evidence";
 
     /** 工具输出里的一行引用：{@code - 【标题】正文…（来源：X，分类：…）}。 */
     private static final Pattern CITATION_LINE = Pattern.compile("- 【([^】]+)】(.*?)（来源：([^，）]+)");
 
     /**
-     * 模型自述的出处：{@code （来源：X）} / {@code （依据平台政策：X）} / {@code （出处：X）}。
+     * 模型自述的出处：{@code （来源：X）} / {@code （出处：X）} / {@code （依据…：X）}。
      *
-     * <p>★ 站 54 真机跑出来的教训：模型写来源的形状<b>不统一</b> ——
-     * 实测答复里写的是「（依据平台政策：退款/kb-refund-arrival.md）」，
-     * 只认「（来源：X）」就会<b>漏判</b>。所以形状要放宽。</p>
+     * <p>★ 站 58：这类标注<b>不再给用户看</b> ⇒ 剥掉；但<b>先记下来</b> ——
+     * 「模型说的是不是我们真召回过的那条」是站 54 立的能力，不能因为不展示就丢掉。</p>
      */
     private static final Pattern ATTRIBUTED_SOURCE =
-            Pattern.compile("[（(](?:来源|出处|依据[^）)]{0,8})：([^）)]*)[）)]");
+            Pattern.compile("[（(]\\s*(?:(?:参考来源|来源|出处)|依据[^）)]{0,8})\\s*[:：]([^）)]*)[）)]");
 
-    /**
-     * <b>可核对标识</b>的形状：路径（{@code 退款/kb-refund-arrival.md}）或 kb- 开头的 id。
-     *
-     * <p>只有这种形状才拿去核对：像「（依据平台政策：七天无理由）」这种<b>规则名</b>不是可核对标识，
-     * 拿它去比对召回集合必然对不上 ⇒ 会把正常表述误判成不实陈述。</p>
-     */
-    private static final Pattern CHECKABLE_ID = Pattern.compile("(/|\\.md\\b|^kb-)");
+    /** 一条引用：标题 + 来源文件 + 该条正文（用于断言核对）。 */
+    public record Citation(String title, String source, String text) {
+    }
 
-    /**
-     * 答复里的数字型断言（金额除外 —— 金额由 {@code FactGroundingMiddleware} 负责）。
-     *
-     * <p>形状：数字 + 单位（个工作日 / 天 / 小时 / 分钟 / 折 / %）。</p>
-     */
-    private static final Pattern NUMERIC_CLAIM = Pattern.compile(
-            "(\\d+(?:\\.\\d+)?)\\s*(个工作日|个工作日以内|天|小时|分钟|折|%)");
+    /** 模型自述的一条出处 + 它是否真被召回过。 */
+    public record Attribution(String source, boolean verified) {
+    }
 
-    /** 本轮召回到的引用（按出现顺序）。 */
-    private final List<Citation> citations = Collections.synchronizedList(new ArrayList<>());
+    /** 模型自述、但本轮没召回过的出处条数（可观测 + 单测断言）。 */
+    private final AtomicInteger unverifiedSources = new AtomicInteger();
 
-    /** 附了引用块的答复条数。 */
-    private final java.util.concurrent.atomic.AtomicInteger annotated =
-            new java.util.concurrent.atomic.AtomicInteger();
-
-    /** 模型自述了、但本轮没召回过的出处条数（不实陈述）。 */
-    private final java.util.concurrent.atomic.AtomicInteger unverifiedSources =
-            new java.util.concurrent.atomic.AtomicInteger();
-
-    /** 答复里的数字断言、在召回片段里找不到出处的条数（只告警，不改写）。 */
-    private final java.util.concurrent.atomic.AtomicInteger unsupportedClaims =
-            new java.util.concurrent.atomic.AtomicInteger();
+    /** 被剥离的出处标注条数（可观测 + 单测断言）。 */
+    private final AtomicInteger strippedCount = new AtomicInteger();
 
     @Override
     public int order() {
         return MvpMiddlewareOrders.KNOWLEDGE_CITATION;
     }
 
-    /** 本轮召回到的引用（可观测 + 单测断言）。 */
-    public List<Citation> citations() {
-        synchronized (citations) {
-            return List.copyOf(citations);
-        }
-    }
-
-    public int annotatedCount() {
-        return annotated.get();
-    }
-
+    /** 模型自述但没召回过的出处条数。 */
     public int unverifiedSourceCount() {
         return unverifiedSources.get();
     }
 
-    public int unsupportedClaimCount() {
-        return unsupportedClaims.get();
+    /** 被剥离的出处标注条数。 */
+    public int strippedCount() {
+        return strippedCount.get();
+    }
+
+    // ------------------------------------------------------------------
+    // 状态：每轮一份（放 RuntimeContext，不是字段）
+    // ------------------------------------------------------------------
+
+    @Override
+    public Flux<AgentEvent> onAgent(Agent agent, RuntimeContext ctx, AgentInput input,
+                                    Function<AgentInput, Flux<AgentEvent>> next) {
+        // 每次调用一份状态：中间件是单例，状态放字段会让并发会话互相串
+        // ★ 站 58：站 54 把引用列表放在字段上 ⇒ 跨轮跨用户累积 ⇒ 参考来源越刷越多。
+        TurnState state = new TurnState();
+        if (ctx != null) {
+            ctx.put(STATE_KEY, state);
+        }
+        return Flux.defer(() -> next.apply(input).concatMap(event -> observe(event, state, ctx)));
     }
 
     // ------------------------------------------------------------------
@@ -137,13 +140,23 @@ public class KnowledgeCitationMiddleware implements MiddlewareBase {
     @Override
     public Flux<AgentEvent> onActing(Agent agent, RuntimeContext ctx, ActingInput input,
                                      Function<ActingInput, Flux<AgentEvent>> next) {
-        // 每个订阅一份累积器 ⇒ 同一会话的并发请求各走各的，不会互相串入引用
+        // 每个订阅一份累积器 ⇒ 同一会话的并发请求各走各的
         Map<String, StringBuilder> pending = new LinkedHashMap<>();
+        TurnState state = ctx == null ? new TurnState() : stateOf(ctx);
         return Flux.defer(() -> next.apply(input)
-                .doOnNext(event -> collect(event, pending)));
+                .doOnNext(event -> collect(event, pending, state)));
     }
 
-    private void collect(AgentEvent event, Map<String, StringBuilder> pending) {
+    private static TurnState stateOf(RuntimeContext ctx) {
+        TurnState state = ctx.get(STATE_KEY, TurnState.class);
+        if (state == null) {
+            state = new TurnState();
+            ctx.put(STATE_KEY, state);
+        }
+        return state;
+    }
+
+    private void collect(AgentEvent event, Map<String, StringBuilder> pending, TurnState state) {
         if (event instanceof ToolResultTextDeltaEvent delta) {
             String text = delta.getDelta();
             if (text != null && !text.isEmpty()) {
@@ -157,130 +170,156 @@ public class KnowledgeCitationMiddleware implements MiddlewareBase {
             if (buffer == null || !CITATION_TOOL.equals(end.getToolCallName())) {
                 return;
             }
-            parseCitations(buffer.toString());
+            parseCitations(buffer.toString(), state);
         }
     }
 
-    /** 按 toolCallId 累积；没有 id 时退回工具名（同一工具的多次调用会被并到一起，保守起见只取第一条）。 */
-    private static String key(String toolCallId, String toolName) {
-        return toolCallId != null && !toolCallId.isBlank() ? toolCallId : ("name:" + toolName);
+    /** 按 toolCallId 累积；没有 id 时退回工具名。 */
+    private static String key(String toolCallId, String toolCallName) {
+        return toolCallId != null && !toolCallId.isBlank() ? toolCallId : ("name:" + toolCallName);
     }
 
     /** 从工具输出里解析引用行。 */
-    void parseCitations(String toolText) {
+    void parseCitations(String toolText, TurnState state) {
         if (toolText == null || toolText.isBlank()) {
             return;
         }
         for (String line : toolText.split("\n", -1)) {
             Matcher m = CITATION_LINE.matcher(line);
             if (m.find()) {
-                citations.add(new Citation(m.group(1).trim(), m.group(3).trim(), m.group(2).trim()));
+                state.citations.add(new Citation(m.group(1).trim(), m.group(3).trim(), m.group(2).trim()));
             }
         }
     }
 
     // ------------------------------------------------------------------
-    // 标注 + 核对：改写出站文本
+    // 出站：剥离出处标注 + 记录证据（不再追加来源块）
     // ------------------------------------------------------------------
 
-    @Override
-    public Flux<AgentEvent> onAgent(Agent agent, RuntimeContext ctx, AgentInput input,
-                                    Function<AgentInput, Flux<AgentEvent>> next) {
-        return Flux.defer(() -> next.apply(input)
-                .concatMap(event -> {
-                    if (event instanceof AgentResultEvent result && result.getResult() != null) {
-                        Msg annotatedMsg = annotate(result.getResult());
-                        if (annotatedMsg != null) {
-                            return Flux.just(new AgentResultEvent(annotatedMsg));
-                        }
-                    }
-                    return Flux.just(event);
-                }));
+    private Flux<AgentEvent> observe(AgentEvent event, TurnState state, RuntimeContext ctx) {
+        try {
+            if (event instanceof TextBlockDeltaEvent delta) {
+                AttributionStripper.Stream stream = state.strippers.computeIfAbsent(
+                        blockKey(delta.getSource(), delta.getBlockId()),
+                        key -> new AttributionStripper.Stream());
+                String released = stream.accept(delta.getDelta());
+                if (released.isEmpty()) {
+                    return Flux.empty();
+                }
+                TextBlockDeltaEvent stripped = new TextBlockDeltaEvent(
+                        delta.getReplyId(), delta.getBlockId(), released);
+                stripped.withSource(delta.getSource());
+                return Flux.just(stripped);
+            }
+            if (event instanceof TextBlockEndEvent end) {
+                AttributionStripper.Stream stream =
+                        state.strippers.remove(blockKey(end.getSource(), end.getBlockId()));
+                if (stream == null) {
+                    return Flux.just(end);
+                }
+                String tail = stream.flush();
+                if (tail.isEmpty()) {
+                    return Flux.just(end);
+                }
+                TextBlockDeltaEvent flushed =
+                        new TextBlockDeltaEvent(end.getReplyId(), end.getBlockId(), tail);
+                flushed.withSource(end.getSource());
+                return Flux.just(flushed, end);
+            }
+            if (event instanceof AgentResultEvent result) {
+                return Flux.just(finalizeResult(result, state, ctx));
+            }
+            return Flux.just(event);
+        } catch (Exception e) {
+            log.warn("[citation] 出站处理异常，原样放行", e);
+            return Flux.just(event);
+        }
     }
 
-    /** 标注引用 + 核对出处；没有要改的地方时返回 null（调用方保留原事件）。 */
-    private Msg annotate(Msg original) {
-        List<Citation> found = citations();
-        if (found.isEmpty()) {
-            return null;
+    /** 最终答复：剥掉模型自述的出处标注，并把本轮证据写进 RuntimeContext（供落库）。 */
+    private AgentEvent finalizeResult(AgentEvent event, TurnState state, RuntimeContext ctx) {
+        Msg original = ((AgentResultEvent) event).getResult();
+        if (original == null) {
+            return event;
         }
         List<ContentBlock> blocks = original.getContent();
         if (blocks == null || blocks.isEmpty()) {
-            return null;
+            return event;
         }
         boolean changed = false;
         List<ContentBlock> rebuilt = new ArrayList<>(blocks.size());
         for (ContentBlock block : blocks) {
             if (block instanceof TextBlock text) {
                 String originalText = text.getText();
-                String verified = verifyAttributedSources(originalText, found);
-                // 数字断言（金额除外）是否在召回片段里有出处 —— 只告警不改写
-                countUnsupportedClaims(verified, found);
-                String withBlock = appendCitationBlock(verified, found);
-                if (!withBlock.equals(originalText)) {
-                    rebuilt.add(TextBlock.builder().text(withBlock).build());
+                if (originalText == null || originalText.isEmpty()) {
+                    rebuilt.add(block);
+                    continue;
+                }
+                // 先记模型自述了什么（剥掉之前），再剥
+                recordAttributions(originalText, state);
+                String stripped = AttributionStripper.strip(originalText);
+                if (!stripped.equals(originalText)) {
+                    rebuilt.add(TextBlock.builder().text(stripped).build());
                     changed = true;
                     continue;
                 }
             }
             rebuilt.add(block);
         }
+        if (ctx != null) {
+            ctx.put(EVIDENCE_KEY, evidenceJson(state));
+        }
         if (!changed) {
-            return null;
+            return event;
         }
-        // ★ 只换 content，保留 id / metadata（含结束原因）/ usage
-        return original.withContent(rebuilt);
+        // ★ 只换 content：id / metadata（含结束原因）/ usage 全部保留
+        return new AgentResultEvent(original.withContent(rebuilt));
     }
 
-    /**
-     * 核对模型自述的出处：不在本轮召回集合里的，标记为「来源未核实」。
-     *
-     * <p>为什么不能放过：用户看到「依据 XX 政策」会去查那条政策 ——
-     * 查不到（因为压根没召回）比没有出处更糟。</p>
-     */
-    String verifyAttributedSources(String text, List<Citation> found) {
-        if (text == null || text.isEmpty()) {
-            return text;
-        }
-        Set<String> sources = new LinkedHashSet<>();
-        for (Citation citation : found) {
-            sources.add(citation.source());
-        }
-        Matcher m = ATTRIBUTED_SOURCE.matcher(text);
-        StringBuilder out = new StringBuilder(text.length());
-        int last = 0;
-        while (m.find()) {
-            String source = m.group(1).trim();
-            if (!CHECKABLE_ID.matcher(source).find()) {
-                continue;   // 不是可核对标识（规则名/自然语言）⇒ 不判定
+    /** 记下模型自述的出处，并核对它是不是本轮真召回过的那条。 */
+    private void recordAttributions(String text, TurnState state) {
+        Matcher matcher = ATTRIBUTED_SOURCE.matcher(text);
+        while (matcher.find()) {
+            String source = matcher.group(1).trim();
+            if (source.isEmpty()) {
+                continue;
             }
-            if (!matchesSource(source, sources)) {
+            boolean verified = matchesSource(source, state.citations);
+            if (!verified) {
                 unverifiedSources.incrementAndGet();
-                log.warn("[citation] 答复里的出处不在本轮召回集合中，标记为未核实: {}", source);
-                out.append(text, last, m.start()).append("（来源未核实）");
-                last = m.end();
+                log.warn("[citation] 答复里的出处不在本轮召回集合中（只记证据，不给用户看）: {}", source);
             }
+            state.attributions.add(new Attribution(source, verified));
         }
-        if (last == 0) {
-            return text;
+        int stripped = countAttributions(text);
+        if (stripped > 0) {
+            strippedCount.addAndGet(stripped);
+            state.strippedTotal += stripped;
         }
-        out.append(text, last, text.length());
-        return out.toString();
+    }
+
+    private static int countAttributions(String text) {
+        Matcher matcher = ATTRIBUTED_SOURCE.matcher(text);
+        int count = 0;
+        while (matcher.find()) {
+            count++;
+        }
+        return count;
     }
 
     /**
-     * 模型写的标识与某个召回来源是否对得上。
+     * 模型写的标识与某个召回来源是否对得上（<b>互相包含</b>，不是完全相等）。
      *
-     * <p><b>用「互相包含」而不是「完全相等」</b>：★ 真机跑出来模型写的是
-     * 「退款/kb-refund-arrival.md」，而工具给的来源是「退款/kb-refund-arrival.md」——
-     * 但换个模型可能只写「kb-refund-arrival.md」。完全相等会把<b>正确</b>的出处
-     * 误判成不实陈述 ⇒ 比不核对更糟。</p>
+     * <p>★ 站 54 真机踩到：模型写 {@code 退款/kb-refund-arrival.md}，
+     * 工具给的来源也是它 —— 但换个模型可能只写 {@code kb-refund-arrival.md}。
+     * 完全相等会把<b>正确</b>的出处误判成不实陈述。</p>
      */
-    static boolean matchesSource(String claimed, Set<String> sources) {
-        if (claimed == null || claimed.isBlank() || sources == null) {
+    static boolean matchesSource(String claimed, List<Citation> citations) {
+        if (claimed == null || claimed.isBlank() || citations == null) {
             return false;
         }
-        for (String source : sources) {
+        for (Citation citation : citations) {
+            String source = citation.source();
             if (source.equals(claimed) || source.contains(claimed) || claimed.contains(source)) {
                 return true;
             }
@@ -288,53 +327,60 @@ public class KnowledgeCitationMiddleware implements MiddlewareBase {
         return false;
     }
 
-    /** 追加本轮召回的来源块。 */
-    String appendCitationBlock(String text, List<Citation> found) {
-        if (found.isEmpty()) {
-            return text;
-        }
-        StringBuilder block = new StringBuilder();
-        block.append("（参考来源：");
-        for (int i = 0; i < found.size(); i++) {
-            Citation citation = found.get(i);
-            if (i > 0) {
-                block.append("；");
+    /** 本轮证据载荷（JSON）—— 落进 {@code cs_message.answer_evidence}。 */
+    String evidenceJson(TurnState state) {
+        StringBuilder json = new StringBuilder();
+        json.append("{\"citations\":[");
+        boolean first = true;
+        Set<String> seen = new LinkedHashSet<>();
+        for (Citation citation : state.citations) {
+            String dedupKey = citation.title() + "|" + citation.source();
+            if (!seen.add(dedupKey)) {
+                continue;   // ★ 去重：同一份出处只记一次
             }
-            block.append("《").append(citation.title()).append("》｜").append(citation.source());
+            if (!first) {
+                json.append(',');
+            }
+            first = false;
+            json.append("{\"title\":\"").append(escape(citation.title()))
+                    .append("\",\"source\":\"").append(escape(citation.source())).append("\"}");
         }
-        block.append("）");
-        String separator = (text == null || text.isEmpty()) ? "" : (text.endsWith("\n") ? "" : "\n");
-        annotated.incrementAndGet();
-        return (text == null ? "" : text) + separator + block;
+        json.append("],\"attributions\":[");
+        first = true;
+        for (Attribution attribution : state.attributions) {
+            if (!first) {
+                json.append(',');
+            }
+            first = false;
+            json.append("{\"source\":\"").append(escape(attribution.source()))
+                    .append("\",\"verified\":").append(attribution.verified()).append('}');
+        }
+        json.append("],\"stripped\":").append(state.strippedTotal).append('}');
+        return json.toString();
     }
 
-    /**
-     * 核对答复里的数字断言：金额之外的时间窗/折数等，必须能在召回片段里找到出处。
-     *
-     * <p>⚠️ <b>只告警不改写</b>：词面匹配会有误报（「7 天」对「七天内」），
-     * 改写用户可见文本的风险大于收益；数字<b>金额</b>的修正已由
-     * {@code FactGroundingMiddleware} 用真值完成。</p>
-     */
-    int countUnsupportedClaims(String text, List<Citation> found) {
-        if (text == null || text.isEmpty() || found.isEmpty()) {
-            return 0;
+    private static String escape(String text) {
+        if (text == null) {
+            return "";
         }
-        StringBuilder haystack = new StringBuilder();
-        for (Citation citation : found) {
-            haystack.append(citation.text()).append('\n');
-        }
-        Matcher m = NUMERIC_CLAIM.matcher(text);
-        int unsupported = 0;
-        while (m.find()) {
-            String claim = m.group();
-            if (!haystack.toString().contains(claim)) {
-                unsupported++;
-            }
-        }
-        if (unsupported > 0) {
-            unsupportedClaims.addAndGet(unsupported);
-            log.warn("[citation] 答复里有 {} 处数字断言在召回片段中找不到出处", unsupported);
-        }
-        return unsupported;
+        return text.replace("\\", "\\\\").replace("\"", "\\\"")
+                .replace("\n", " ").replace("\r", " ");
+    }
+
+    /** 文本块在本次调用里的缓冲键（框架给每个块的 blockId 都是常量 "text"）。 */
+    private static String blockKey(String source, String blockId) {
+        return source == null ? blockId : source + "|" + blockId;
+    }
+
+    /** 一轮的状态 —— <b>每轮对话一份</b>（放 RuntimeContext，不是中间件字段）。 */
+    private static final class TurnState {
+        /** 本轮真实召回的引用（按出现顺序）。 */
+        private final List<Citation> citations = Collections.synchronizedList(new ArrayList<>());
+        /** 模型自述的出处。 */
+        private final List<Attribution> attributions = Collections.synchronizedList(new ArrayList<>());
+        /** 每个文本块的剥离器（尾部保持）。 */
+        private final Map<String, AttributionStripper.Stream> strippers = new LinkedHashMap<>();
+        /** 本轮剥掉的出处标注条数。 */
+        private int strippedTotal;
     }
 }

@@ -103,7 +103,8 @@ class ChatStreamTimeoutTest {
         controller.handleTimeout(turn, turnId, emitter, null, new AtomicBoolean(false),
                 new StringBuffer("半截"), SESSION, lease, new AtomicBoolean(false));
 
-        verify(sessionService).recordAssistant(SESSION, USER, "半截", ChatStreamController.FINISH_ERROR);
+        // ★ 站 58：落库多带一个「出处证据」参数（这条路径没有检索 ⇒ 证据为 null）
+        verify(sessionService).recordAssistant(SESSION, USER, "半截", ChatStreamController.FINISH_ERROR, null);
         verify(auditSink).record(USER, SESSION, ChatStreamController.AUDIT_INTERRUPTED, "半截");
         verify(lease).close();
         verify(emitter).complete();
@@ -133,7 +134,7 @@ class ChatStreamTimeoutTest {
         verify(emitter, times(1)).complete();
         // 第二次不该再发帧、也不该再落库（finished 已经置位）
         verify(emitter, times(1)).send(any(SseEmitter.SseEventBuilder.class));
-        verify(sessionService, times(1)).recordAssistant(eq(SESSION), eq(USER), any(), any());
+        verify(sessionService, times(1)).recordAssistant(eq(SESSION), eq(USER), any(), any(), any());
     }
 
     @Test

@@ -19,6 +19,7 @@ import java.util.UUID;
  * @param content      正文（<b>出站已脱敏</b>）
  * @param finishReason 结束原因（框架写进消息元数据；用户消息为 null）
  * @param createdAtMs  创建时间戳
+ * @param answerEvidence ★ 站 58：本轮答复的<b>出处证据</b>（JSON）；<b>只落库，不进答复正文</b>
  */
 public record ChatMessage(
         Long id,
@@ -28,7 +29,17 @@ public record ChatMessage(
         String role,
         String content,
         String finishReason,
-        Long createdAtMs) {
+        Long createdAtMs,
+        String answerEvidence) {
+
+    /**
+     * ★ 站 58：<b>旧签名保留</b> —— 加一个分量会让所有 {@code new ChatMessage(...)} 调用点编译不过，
+     * 而这一列对绝大多数调用点是无意义的。
+     */
+    public ChatMessage(Long id, String messageId, String sessionId, String userId,
+                       String role, String content, String finishReason, Long createdAtMs) {
+        this(id, messageId, sessionId, userId, role, content, finishReason, createdAtMs, null);
+    }
 
     /** 角色：用户。 */
     public static final String ROLE_USER = "USER";
@@ -45,14 +56,20 @@ public record ChatMessage(
     /** 新建一条未落库的助手消息。 */
     public static ChatMessage assistant(String sessionId, String userId,
                                         String content, String finishReason) {
+        return assistant(sessionId, userId, content, finishReason, null);
+    }
+
+    /** 新建一条未落库的助手消息（带出处证据 —— ★ 站 58）。 */
+    public static ChatMessage assistant(String sessionId, String userId,
+                                        String content, String finishReason, String answerEvidence) {
         return new ChatMessage(null, newMessageId(), sessionId, userId,
-                ROLE_ASSISTANT, content, finishReason, Instant.now().toEpochMilli());
+                ROLE_ASSISTANT, content, finishReason, Instant.now().toEpochMilli(), answerEvidence);
     }
 
     /** 回填主键（落库后）。 */
     public ChatMessage withId(Long newId) {
         return new ChatMessage(newId, messageId, sessionId, userId,
-                role, content, finishReason, createdAtMs);
+                role, content, finishReason, createdAtMs, answerEvidence);
     }
 
     /** 业务消息号：时间戳 + 随机后缀，天然有序且不重复。 */

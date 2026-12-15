@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -34,6 +35,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * 证明的是「<b>接线也对</b>」——
  * 框架在工具执行时发出的 {@code ToolResultTextDeltaEvent} /
  * {@code ToolResultEndEvent} 确实被引用件采集到了。</p>
+ *
+ * <p>★ 站 58 改口径：出处<b>不再进答复正文</b>（只落 {@code answer_evidence} 列），
+ * 所以这里断言「答复里没有来源块、证据里有来源」。</p>
  */
 class KnowledgeCitationChainTest {
 
@@ -97,13 +101,17 @@ class KnowledgeCitationChainTest {
         governance.applyTo(builder);
         ReActAgent agent = builder.build();
 
-        Msg reply = agent.call("退款多久到账？",
-                RuntimeContext.builder().userId("u1").sessionId("u1-s").build()).block();
+        RuntimeContext context = RuntimeContext.builder().userId("u1").sessionId("u1-s").build();
+        Msg reply = agent.call("退款多久到账？", context).block();
 
         assertNotNull(reply, "应当拿到答复");
         String text = reply.getTextContent();
-        assertTrue(text.contains("参考来源"), "答复末尾应附来源：" + text);
-        assertTrue(text.contains("《退款到账时间》"), "应含召回片段标题：" + text);
-        assertTrue(text.contains("退款政策.md"), "应含来源文件：" + text);
+        // ★ 站 58：出处不进答复正文（只落 answer_evidence 列）
+        assertFalse(text.contains("参考来源"), "答复里不应有来源块：" + text);
+        assertFalse(text.contains("退款政策.md"), "答复里不应有来源文件路径：" + text);
+        String evidence = context.get(KnowledgeCitationMiddleware.EVIDENCE_KEY, String.class);
+        assertNotNull(evidence, "证据载荷应写进 RuntimeContext");
+        assertTrue(evidence.contains("退款到账时间"), "证据里应含召回片段标题：" + evidence);
+        assertTrue(evidence.contains("退款政策.md"), "证据里应含来源文件：" + evidence);
     }
 }

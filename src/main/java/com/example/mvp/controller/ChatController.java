@@ -131,8 +131,11 @@ public class ChatController {
             // ⚠️ 落库与审计是两个 try：消息落库失败不许把审计一起吃掉
             //   （审计是合规留痕，比消息体更重要）；审计失败也不许打断对话
             //   （用户已经拿到答复了，不能因为留痕失败而报错）。
+            // ★ 站 58：出处证据只落库，不进答复正文（用户看到的是答案，不是文件路径）
+            String answerEvidence = runtimeContext.get(
+                    com.example.mvp.agent.middleware.KnowledgeCitationMiddleware.EVIDENCE_KEY, String.class);
             try {
-                chatSessionService.recordAssistant(sessionId, userId, text, finishReason);
+                chatSessionService.recordAssistant(sessionId, userId, text, finishReason, answerEvidence);
             } catch (RuntimeException e) {
                 log.warn("[chat] 落库失败 sessionId={}: {}", sessionId, e.getMessage());
             }

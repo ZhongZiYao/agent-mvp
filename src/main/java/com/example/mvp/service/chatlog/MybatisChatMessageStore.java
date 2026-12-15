@@ -97,6 +97,8 @@ public class MybatisChatMessageStore implements ChatMessageStore {
         row.setRole(message.role());
         row.setContent(message.content());
         row.setFinishReason(message.finishReason());
+        // ★ 站 58：出处证据落这一列（只落库，不进答复正文）
+        row.setAnswerEvidence(message.answerEvidence());
         row.setCreateTime(message.createdAtMs() == null
                 ? LocalDateTime.now()
                 : LocalDateTime.ofInstant(Instant.ofEpochMilli(message.createdAtMs()), ZoneId.systemDefault()));
@@ -110,7 +112,7 @@ public class MybatisChatMessageStore implements ChatMessageStore {
                 : row.getCreateTime().atZone(ZoneId.systemDefault()).toInstant().toEpochMilli();
         return new ChatMessage(row.getId(), row.getMessageId(), row.getSessionId(),
                 row.getUserId(), row.getRole(), row.getContent(),
-                row.getFinishReason(), createdAtMs);
+                row.getFinishReason(), createdAtMs, row.getAnswerEvidence());
     }
 
     @Override
