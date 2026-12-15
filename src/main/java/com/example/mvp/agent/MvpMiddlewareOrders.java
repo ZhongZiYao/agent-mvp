@@ -140,6 +140,14 @@ public final class MvpMiddlewareOrders {
     public static final int KNOWLEDGE_CITATION = 123;
 
     /**
+     * ★ 站 57：模型→用户侧的自我纠错（完成态断言）。
+     *
+     * <p>比脱敏（125）更内 ⇒ 它追加的纠正说明也会被脱敏与敏感词检查过一遍；
+     * 比引用标注（123）更内 ⇒ <b>纠正说明排在参考来源之前</b>（纠正贴着模型原话，来源是页脚）。</p>
+     */
+    public static final int SELF_CORRECTION = 122;
+
+    /**
      * ★ 站 51：工具结果 PII 整形。
      *
      * <p>比工具护栏（118）更外：它改的是<b>喂给模型的消息</b>（工具结果），

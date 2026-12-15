@@ -42,7 +42,8 @@ class ToolGuardMiddlewareTest {
                                               List<String> patterns) {
         return new ToolGuardMiddleware(new GuardProperties(
                 GuardProperties.defaultLoop(),
-                new GuardProperties.Tool(Boolean.TRUE, inject, caps, patterns)));
+                new GuardProperties.Tool(Boolean.TRUE, inject, caps, patterns),
+                GuardProperties.defaultSelfCorrection()));
     }
 
     /** 默认规则（内置破坏性模式表）的护栏。 */

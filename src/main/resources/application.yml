@@ -192,6 +192,13 @@ mvp:
       - "走线下"
     blocked-reply: "${MVP_SENSITIVE_WORD_BLOCKED_REPLY:抱歉，这个回答里有些内容不太合适，我换个说法为你解答。}"
 
+    # ── 站 57：模型→用户侧的自我纠错 ────────────────────────────
+    # 拦「模型宣称系统做不到的事已经做完」（已退款 / 已到账 / 已发货 / 已取消 / 已开票）。
+    # ⚠️ 判定是词面级的，有误伤可能 ⇒ 可关：
+    #    MVP_GUARD_SELF_CORRECTION_ENABLED=false
+    self-correction:
+      enabled: ${MVP_GUARD_SELF_CORRECTION_ENABLED:true}
+
   # ── 站 11 阶段 B6 / 站 32 阶段一：整轮上下文预算 ──────────────
   # 一轮上下文的总预算（字符）—— 换模型只需要动这一个数。
   # 两道门都由它派生：裁剪门 0.5×（便宜、纯本地）/ 压缩门 0.8×（调模型，花钱）。
