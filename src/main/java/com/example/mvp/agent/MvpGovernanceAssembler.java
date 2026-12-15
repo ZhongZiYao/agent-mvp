@@ -6,7 +6,10 @@ import com.example.mvp.agent.middleware.InputGuardMiddleware;
 import com.example.mvp.agent.middleware.LoopGuardMiddleware;
 import com.example.mvp.agent.middleware.RedactionMiddleware;
 import com.example.mvp.agent.middleware.ToolAuditMiddleware;
+import com.example.mvp.agent.middleware.IndirectInjectionGuardMiddleware;
 import com.example.mvp.agent.middleware.ToolGuardMiddleware;
+import com.example.mvp.agent.middleware.ToolResultMaskingMiddleware;
+import com.example.mvp.agent.middleware.ToolRiskAuthorizationMiddleware;
 import com.example.mvp.agent.middleware.ToolScopeMiddleware;
 import com.example.mvp.config.AgentProperties;
 import com.example.mvp.config.GuardProperties;
@@ -80,6 +83,21 @@ public class MvpGovernanceAssembler {
     private final ToolAuditMiddleware toolAudit = new ToolAuditMiddleware(100);
 
     /**
+     * ★ 站 51：工具风险分级授权（{@code NEEDS_HUMAN} 级能力本轮不暴露）。
+     */
+    private final ToolRiskAuthorizationMiddleware toolRiskAuthorization = new ToolRiskAuthorizationMiddleware();
+
+    /**
+     * ★ 站 51：工具结果 PII 整形（喂给模型的那份里不夹手机号）。
+     */
+    private final ToolResultMaskingMiddleware toolResultMasking = new ToolResultMaskingMiddleware();
+
+    /**
+     * ★ 站 51：间接提示词注入防护（工具结果那一侧）。
+     */
+    private final IndirectInjectionGuardMiddleware indirectInjectionGuard = new IndirectInjectionGuardMiddleware();
+
+    /**
      * ★ 站 50：工具面按需激活。
      *
      * <p>工具目录全量、暴露按需 —— 每轮只把相关业务组的工具 schema 发给模型。</p>
@@ -121,9 +139,12 @@ public class MvpGovernanceAssembler {
         builder.middleware(auditTrail);      // order 150：审计，出站最后执行，记录最终发出的内容
         builder.middleware(redaction);       // order 125：脱敏，比审计更内 ⇒ 审计看到的是脱敏后的版本
         builder.middleware(factGrounding);   // order 124：数字接地校验，比脱敏更内 ⇒ 先修正金额、后脱敏
+        builder.middleware(toolRiskAuthorization); // order 121：风险分级，高风险能力本轮不给模型
         builder.middleware(inputGuard);      // order 120：入站拦截，命中即短路
         builder.middleware(toolGuard);       // order 118：工具入参护栏，在工具执行前改写入参
+        builder.middleware(toolResultMasking); // order 119：工具结果 PII 整形，喂给模型的那份不带个人信息
         builder.middleware(toolScope);       // order 117：工具面按需激活，本轮只把相关组的工具暴露给模型
+        builder.middleware(indirectInjectionGuard); // order 116：间接注入防护，工具结果当数据不当指令
         builder.middleware(loopGuard);       // order 115：循环守卫，比脱敏更内 ⇒ 说明能补进收尾文本块
         builder.middleware(toolAudit);       // order 100：工具调用审计
 
@@ -167,7 +188,8 @@ public class MvpGovernanceAssembler {
      * 那是框架排序之后的真正生效顺序。</p>
      */
     public List<MiddlewareBase> selfRegistered() {
-        return List.of(auditTrail, redaction, factGrounding, inputGuard, toolGuard, toolScope,
+        return List.of(auditTrail, redaction, factGrounding, toolRiskAuthorization, inputGuard,
+                toolResultMasking, toolGuard, toolScope, indirectInjectionGuard,
                 loopGuard, toolAudit, finalAnswerFilter);
     }
 

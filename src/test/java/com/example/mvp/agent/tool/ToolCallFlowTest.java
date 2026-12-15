@@ -232,12 +232,27 @@ class ToolCallFlowTest {
     }
 
     /** 断言 tool_result 是一条参数校验错误，且不含工具的真实返回（说明工具没被执行）。 */
+    /**
+     * 剥掉站 51 的隔离标签块（{@code <tool_data_xxx> ... </tool_data_xxx>}）。
+     *
+     * <p>★ 站 51 起，喂给模型的工具结果会被包进隔离标签（间接注入防护），
+     * 所以断言工具结果的<b>内容</b>前要先剥标签 ——
+     * 这里断言的是「工具返回了什么」，不是「模型看到的排版」。</p>
+     */
+    private static String stripSpotlight(String text) {
+        if (text == null) {
+            return null;
+        }
+        return text.replaceAll("(?s)^<tool_data_[a-z0-9]+>\\s*", "")
+                .replaceAll("(?s)\\s*</tool_data_[a-z0-9]+>$", "");
+    }
+
     private static void assertToolResultIsValidationError(List<ToolResultBlock> results, String label) {
         assertEquals(1, results.size(), label + "：应当只有一条 tool_result");
-        String output = results.get(0).getOutput().stream()
+        String output = stripSpotlight(results.get(0).getOutput().stream()
                 .filter(b -> b instanceof TextBlock)
                 .map(b -> ((TextBlock) b).getText())
-                .reduce("", String::concat);
+                .reduce("", String::concat));
         assertTrue(output.startsWith("Error: Parameter validation failed for tool 'query_order_status'"),
                 label + "：应当是参数校验错误，实际: " + output);
         assertFalse(output.contains("当前状态"),
