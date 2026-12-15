@@ -25,21 +25,22 @@ public interface AfterSaleRequestMapper extends BaseMapper<AfterSaleRequestDO> {
 
     /** 待人工复核的售后申请（人审视野：跨用户）。 */
     @Select("SELECT id, kind, order_no AS orderNo, user_id AS userId, reason, target_spec AS targetSpec, "
-            + "status, approver, approve_time AS approveTime, create_time AS createTime "
+            + "status, approver, approve_time AS approveTime, create_time AS createTime, "
+            + "approve_note AS approveNote "
             + "FROM cs_after_sale_request WHERE status = 'PENDING_REVIEW' ORDER BY id DESC LIMIT #{limit}")
     @InterceptorIgnore(tenantLine = "true")
     List<AfterSaleRequestDO> listPendingForApproval(@Param("limit") int limit);
 
     /** 查一行（人审视野）。 */
     @Select("SELECT id, kind, order_no AS orderNo, user_id AS userId, reason, target_spec AS targetSpec, "
-            + "status, approver, approve_time AS approveTime, create_time AS createTime "
-            + "FROM cs_after_sale_request WHERE id = #{id}")
+            + "status, approver, approve_time AS approveTime, create_time AS createTime, "
+            + "approve_note AS approveNote FROM cs_after_sale_request WHERE id = #{id}")
     @InterceptorIgnore(tenantLine = "true")
     AfterSaleRequestDO findForApproval(@Param("id") Long id);
 
     /** 状态流转（<b>CAS</b>）。 */
     @Update("UPDATE cs_after_sale_request SET status = #{target}, approver = #{operator}, "
-            + "approve_time = #{at}, update_time = #{at} "
+            + "approve_time = #{at}, approve_note = #{note}, update_time = #{at} "
             + "WHERE id = #{id} AND user_id = #{userId} AND status = #{expected}")
     @InterceptorIgnore(tenantLine = "true")
     int decideForApproval(@Param("id") Long id,
@@ -47,5 +48,6 @@ public interface AfterSaleRequestMapper extends BaseMapper<AfterSaleRequestDO> {
                           @Param("expected") String expected,
                           @Param("target") String target,
                           @Param("operator") String operator,
+                          @Param("note") String note,
                           @Param("at") LocalDateTime at);
 }

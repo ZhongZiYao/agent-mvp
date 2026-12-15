@@ -126,6 +126,19 @@ public class AfterSaleRequestDO {
         this.approveTime = approveTime;
     }
 
+    /**
+     * ★ 站 60：审批意见 / 驳回理由（用户侧可见）。
+     */
+    private String approveNote;
+
+    public String getApproveNote() {
+        return approveNote;
+    }
+
+    public void setApproveNote(String approveNote) {
+        this.approveNote = approveNote;
+    }
+
     public LocalDateTime getCreateTime() {
         return createTime;
     }

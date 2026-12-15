@@ -50,6 +50,22 @@ public class OrderTools {
     private final OrderService orderService;
 
     /**
+     * ★ 站 60：售后申请查询（<b>可选</b>；没有就不带这段）。
+     *
+     * <p><b>为什么订单查询要顺带返回售后申请进度</b>：真机上模型被问
+     * 「订单 X 的退货申请批了吗」时，<b>只会调 {@code query_order_status}</b>
+     * （问句里「订单」最显眼），压根不会串联到申请查询工具 ⇒
+     * 模型只看订单状态就作答 ⇒ <b>把「有申请」说成「没有申请」</b>（幻觉）。
+     * <br>⇒ 让<b>最可能被调用的那条路</b>把答案给足，就不依赖模型会不会串联工具。</p>
+     */
+    private com.example.mvp.service.AfterSaleService afterSaleService;
+
+    /** 装配用：注入售后申请查询（可选）。 */
+    public void setAfterSaleService(com.example.mvp.service.AfterSaleService afterSaleService) {
+        this.afterSaleService = afterSaleService;
+    }
+
+    /**
      * 构造。
      *
      * @param orderService 订单服务；<b>允许为 null</b> ——
@@ -115,6 +131,8 @@ public class OrderTools {
             if (order.getCreateTime() != null) {
                 sb.append("；下单时间：").append(order.getCreateTime().format(TIME));
             }
+            // ★ 站 60：顺带带上该订单的售后申请进度（模型最常走这条路 ⇒ 答案就在手边）
+            appendAfterSaleRequests(sb, order.getOrderNo(), userId);
             // ⚠️ 收货电话【不】在这里加 —— 出站脱敏由 RedactionMiddleware 统一处理。
             //    在这里脱敏会与中间件脱敏叠加，且审计留痕会记下未脱敏的原文。
             return sb.toString();
@@ -134,6 +152,35 @@ public class OrderTools {
      * @param context 运行时上下文（框架注入）
      * @return 订单摘要列表
      */
+    /**
+     * ★ 站 60：把该订单的售后申请（退货 / 换货）状态接在订单状态后面。
+     *
+     * <p>没有申请 ⇒ <b>什么都不加</b>（不要写「暂无申请」——
+     * 那会让模型把「没查到」说成「确定没有」）。</p>
+     */
+    private void appendAfterSaleRequests(StringBuilder sb, String orderNo, String userId) {
+        if (afterSaleService == null) {
+            return;
+        }
+        try {
+            java.util.List<com.example.mvp.dao.entity.AfterSaleRequestDO> requests =
+                    afterSaleService.listByOrder(orderNo, userId);
+            if (requests == null || requests.isEmpty()) {
+                return;
+            }
+            sb.append("；售后申请：").append(requests.size()).append(" 笔（");
+            for (int i = 0; i < requests.size(); i++) {
+                if (i > 0) {
+                    sb.append('、');
+                }
+                sb.append(afterSaleService.describeRequest(requests.get(i)));
+            }
+            sb.append('）');
+        } catch (RuntimeException e) {
+            // 查不到申请不该让「订单状态」整个查不出来 ⇒ 降级为不追加
+        }
+    }
+
     @Tool(
             name = "list_my_orders",
             description = "列出当前用户自己的订单（可按状态筛选，按下单时间倒序）。"

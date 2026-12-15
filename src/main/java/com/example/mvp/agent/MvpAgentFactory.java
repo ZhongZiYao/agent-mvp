@@ -180,6 +180,15 @@ public class MvpAgentFactory {
     /** ★ 站 14：退款工具（可选依赖，由 setter 装配）。 */
     private RefundTools refundTools;
 
+    /**
+     * ★ 站 60：售后服务（订单/退款查询要顺带返回售后申请进度时用）。
+     *
+     * <p>⚠️ 只在这里存，<b>不在 setter 里接线</b>：各个 {@code wireXxxTools} 的
+     * 执行顺序不保证，而退款查询工具是在另一个 setter 里建的 ⇒
+     * 接线统一放在 {@link #buildToolkit()}（那时两个工具都在）。</p>
+     */
+    private com.example.mvp.service.AfterSaleService afterSaleService;
+
     /** ★ 站 14：政策工具（可选依赖，由 setter 装配）。 */
     private KnowledgeTools knowledgeTools;
 
@@ -263,6 +272,10 @@ public class MvpAgentFactory {
         AfterSaleService afterSale = afterSaleProvider == null ? null : afterSaleProvider.getIfAvailable();
         InvoiceService invoice = invoiceProvider == null ? null : invoiceProvider.getIfAvailable();
         this.afterSaleTools = new AfterSaleTools(afterSale, invoice);
+        // ★ 站 60：只【存】起来，不在这里接线 ——
+        //   这个 setter 与 wireStation14Tools 的先后顺序不保证，
+        //   而退款查询工具是在那边建的 ⇒ 接线必须放在【两者都在】的地方（buildToolkit）。
+        this.afterSaleService = afterSale;
         this.complaintTools = new ComplaintTools(
                 complaintProvider == null ? null : complaintProvider.getIfAvailable());
         this.memberTools = new MemberTools(
@@ -430,6 +443,13 @@ public class MvpAgentFactory {
      */
     public Toolkit buildToolkit() {
         Toolkit toolkit = new Toolkit();
+        // ★ 站 60：订单查询与退款查询都顺带返回该订单的售后申请进度
+        //   （模型问「退货申请批了吗」时，选的可能是订单查询、也可能是退款查询
+        //     ⇒ 两条路上都得能拿到申请进度，才不依赖模型选对工具）。
+        if (afterSaleService != null) {
+            orderTools.setAfterSaleService(afterSaleService);
+            refundTools.setAfterSaleService(afterSaleService);
+        }
         // ★ 站 50：目录全量、暴露按需 —— 注册与分组都走 ToolCatalog，
         //   工具面成本测试走同一份代码，避免两边漂移。
         ToolCatalog.registerAll(toolkit, orderTools, logisticsTools, refundTools,

@@ -30,7 +30,8 @@ public class AfterSaleApprovalTarget implements ApprovalTarget {
 
         AfterSaleRequestDO findById(Long id);
 
-        int decide(Long id, String userId, String expected, String target, String operator, LocalDateTime at);
+        int decide(Long id, String userId, String expected, String target, String operator, String note,
+                   LocalDateTime at);
     }
 
     private final Store store;
@@ -50,8 +51,8 @@ public class AfterSaleApprovalTarget implements ApprovalTarget {
 
             @Override
             public int decide(Long id, String userId, String expected, String target, String operator,
-                              LocalDateTime at) {
-                return mapper.decideForApproval(id, userId, expected, target, operator, at);
+                              String note, LocalDateTime at) {
+                return mapper.decideForApproval(id, userId, expected, target, operator, note, at);
             }
         });
     }
@@ -89,7 +90,7 @@ public class AfterSaleApprovalTarget implements ApprovalTarget {
     @Override
     public boolean decide(Long id, String userId, ApprovalStatus expected, ApprovalStatus target,
                           String operator, String note, LocalDateTime at) {
-        return store.decide(id, userId, NATIVE_PENDING, target.name(), operator, at) == 1;
+        return store.decide(id, userId, NATIVE_PENDING, target.name(), operator, note, at) == 1;
     }
 
     /** 原生状态词 → 统一口径。 */
@@ -122,6 +123,6 @@ public class AfterSaleApprovalTarget implements ApprovalTarget {
                 row.getUserId(),
                 "售后申请（" + kind + "，订单 " + row.getOrderNo() + "，原因：" + row.getReason() + "）",
                 row.getCreateTime(), mapStatus(row.getStatus()),
-                row.getApprover(), row.getApproveTime(), null);
+                row.getApprover(), row.getApproveTime(), row.getApproveNote());
     }
 }

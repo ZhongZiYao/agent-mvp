@@ -9,6 +9,10 @@ import io.agentscope.core.agent.RuntimeContext;
 import io.agentscope.core.tool.Tool;
 import io.agentscope.core.tool.ToolParam;
 
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.List;
+
 /**
  * 售后域工具（退货 / 换货 / 价保 / 发票），对齐 customer_work 的 {@code AfterSalesTools}。
  *
@@ -29,6 +33,9 @@ import io.agentscope.core.tool.ToolParam;
  * 但模型先查一下状态更省一次失败往返 —— 顺序写进描述里，别指望模型自己猜。</p>
  */
 public class AfterSaleTools {
+
+    /** 时间展示格式（与退款工具同一口径）。 */
+    private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
 
     private final AfterSaleService afterSaleService;
     private final InvoiceService invoiceService;
@@ -144,6 +151,102 @@ public class AfterSaleTools {
         } catch (AbstractException e) {
             return "未查到：" + e.getMessage();
         }
+    }
+
+    /**
+     * ★ 站 60：<b>售后申请状态查询</b>（用户侧）。
+     *
+     * <p><b>为什么必须有它</b>：站 50 起的写工具只登记，审批在站 59 补上了 ——
+     * 但<b>用户问「我那笔退货批了吗」时，模型手里没有任何读工具</b>
+     * （退款有 {@code query_refund_status}，售后没有）⇒
+     * 模型只能反问用户「您的订单号是多少」，甚至编一个状态。
+     * <b>登记 + 审批都通了，缺的是「读」—— 用户问不出结果，闭环就是半截。</b></p>
+     *
+     * <p>⚠️ 输出里必须带上<b>复核意见 / 驳回理由</b>：
+     * 用户被驳回时最想知道的是「为什么」—— 没有理由，客服答不出来，用户也只会被挡回去。</p>
+     */
+    @Tool(
+            name = "query_after_sale_status",
+            description = "查询【退货 / 换货申请】本身的审核状态与复核结果（只读）。"
+                    + "★ 这不是订单状态：订单本身的物流/发货状态用 query_order_status；"
+                    + "**退货/换货申请**批了没有、到哪一步、为什么被驳回，用本工具。"
+                    + "当用户提到「退货」「换货」「寄回」「换一台」「申请批了吗」时**调用本工具**；"
+                    + "**即使你已经查过订单状态，也还要再调本工具**查申请本身的进度 —— "
+                    + "订单状态里没有任何申请进度，只查订单会漏掉申请这一半。"
+                    + "问「退款到账没有 / 钱什么时候退 / 退款进度」用 query_refund_status，不要用本工具。"
+                    + "orderNo 形如 SO202611250001，kind 可选（RETURN=退货 / EXCHANGE=换货），"
+                    + "不填表示该订单下的全部类型。"
+                    + "调用顺序：**不必先查订单** —— 本工具自己只返回当前用户名下的申请，"
+                    + "订单查不到时也照常调用（申请可能已经登记过，只是订单快照查不到）。"
+                    + "⚠️ 本工具【只读】：它不会推进任何流程；"
+                    + "「待人工复核」只代表申请已登记，**不代表退货/换货已安排、也不代表退款已到账**；"
+                    + "复核通过也只是「人工已同意」，回寄/换货仍需另行确认。")
+    public String queryAfterSaleStatus(
+            @ToolParam(name = "orderNo", description = "订单号，形如 SO202611250001")
+            String orderNo,
+            @ToolParam(name = "kind", description = "申请类型，可选：RETURN=退货 / EXCHANGE=换货；不填表示全部类型",
+                    required = false)
+            String kind,
+            RuntimeContext context) {
+
+        String userId = context == null ? null : context.getUserId();
+        if (userId == null || userId.isBlank()) {
+            return "无法确认当前用户身份，不能查询售后申请。请提示用户重新登录后再试。";
+        }
+        if (afterSaleService == null) {
+            return "当前未接入售后数据源，无法查询售后申请。请提示用户稍后再试，或转人工处理。";
+        }
+        try {
+            String safeOrderNo = ToolParamValidator.requireOrderNo(orderNo);
+            List<AfterSaleRequestDO> rows = afterSaleService.listByOrder(safeOrderNo, userId);
+            String wantedKind = kind == null || kind.isBlank() ? null : kind.trim().toUpperCase();
+            List<AfterSaleRequestDO> matched = new ArrayList<>();
+            for (AfterSaleRequestDO row : rows) {
+                if (wantedKind == null || wantedKind.equalsIgnoreCase(row.getKind())) {
+                    matched.add(row);
+                }
+            }
+            if (matched.isEmpty()) {
+                return "订单 " + safeOrderNo + " 名下没有你提交的"
+                        + (wantedKind == null ? "售后申请" : (wantedKind.equals("RETURN") ? "退货申请" : "换货申请"))
+                        + "。如需申请，请在订单详情页发起或联系人工客服。";
+            }
+            StringBuilder sb = new StringBuilder();
+            sb.append("订单 ").append(safeOrderNo).append(" 名下共有 ").append(matched.size())
+                    .append(" 笔售后申请：\n");
+            for (AfterSaleRequestDO row : matched) {
+                sb.append("- ").append(describe(row)).append('\n');
+            }
+            return sb.toString().trim();
+        } catch (AbstractException e) {
+            return "查询失败：" + e.getMessage();
+        }
+    }
+
+    /** 一笔售后申请的人话描述（含复核意见 / 驳回理由）。 */
+    private String describe(AfterSaleRequestDO row) {
+        StringBuilder sb = new StringBuilder();
+        sb.append(kindLabel(row.getKind()))
+                .append("申请（订单 ").append(row.getOrderNo()).append("）")
+                .append(" 状态：").append(afterSaleService.describeStatus(row));
+        if (row.getReason() != null && !row.getReason().isBlank()) {
+            sb.append("；申请原因：").append(row.getReason());
+        }
+        if (row.getCreateTime() != null) {
+            sb.append("；申请时间：").append(row.getCreateTime().format(TIME));
+        }
+        if (row.getApproveTime() != null) {
+            sb.append("；复核时间：").append(row.getApproveTime().format(TIME));
+        }
+        if (row.getApproveNote() != null && !row.getApproveNote().isBlank()) {
+            sb.append("；复核意见：").append(row.getApproveNote());
+        }
+        return sb.toString();
+    }
+
+    /** 申请类型的中文标签（与 {@code AfterSaleService#kindLabel} 同一口径）。 */
+    private static String kindLabel(String kind) {
+        return AfterSaleService.kindLabel(kind);
     }
 
     @Tool(
