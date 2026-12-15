@@ -37,8 +37,12 @@ PORT = int(os.environ.get("MVP_PORT", "8093"))
 ENV_DEFAULTS = {
     "MVP_KNOWLEDGE_ENABLED": "true",
     "ROCKETMQ_NAME_SERVER": "127.0.0.1:9876",
-    "MVP_MODEL_BASE_URL": "http://127.0.0.1:11434/v1",
-    "MVP_MODEL_MODEL": "qwen3:8b",
+    # ★ 站 61：**不要**在这里写死模型配置 ——
+    #   模型该由 .env / 环境变量 / application.yml 决定（默认是 MiniMax）。
+    #   这里硬写会【盖掉 .env】：环境变量的优先级高于 spring.config.import 进来的 .env
+    #   ⇒ 脚本起的实例跑的就不是你以为的那个模型（这条真踩过：脚本硬写 qwen3，
+    #     而 .env 里早已把本地模型那两行注释掉了）。
+    #   要跑本地模型就【显式导出】这两个变量（export MVP_MODEL_BASE_URL=... MVP_MODEL_MODEL=...）。
     "MVP_DATASOURCE_ENABLED": "true",
     "MVP_CHAT_LOG_STORE": "jdbc",
     "MVP_STATE_STORE": "redis",
