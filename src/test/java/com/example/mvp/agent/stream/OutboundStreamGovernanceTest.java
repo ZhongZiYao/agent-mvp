@@ -9,6 +9,7 @@ import com.example.mvp.agent.state.InMemoryAgentStateStore;
 
 import com.example.mvp.config.AgentProperties;
 import com.example.mvp.config.GuardProperties;
+import com.example.mvp.config.SensitiveWordProperties;
 import io.agentscope.core.ReActAgent;
 import io.agentscope.core.agent.RuntimeContext;
 import io.agentscope.core.event.AgentEvent;
@@ -85,7 +86,8 @@ class OutboundStreamGovernanceTest {
     /** 带脱敏治理件的 Agent —— 与生产装配同构。 */
     private static ReActAgent governedAgent(String text) {
         MvpGovernanceAssembler governance =
-                new MvpGovernanceAssembler(MvpTestFixtures.props(), GuardProperties.defaults(), null);
+                new MvpGovernanceAssembler(MvpTestFixtures.props(), GuardProperties.defaults(),
+                        SensitiveWordProperties.defaults(), null);
         ReActAgent.Builder builder = ReActAgent.builder()
                 .name("stream-governance")
                 .sysPrompt("test")
@@ -302,7 +304,8 @@ class OutboundStreamGovernanceTest {
     @DisplayName("站6-11：入站拦截在流式路径上也生效 —— 命中即短路，模型不被调用")
     void inputGuardShortCircuitsOnStreamPathToo() {
         MvpGovernanceAssembler governance =
-                new MvpGovernanceAssembler(MvpTestFixtures.props(), GuardProperties.defaults(), null);
+                new MvpGovernanceAssembler(MvpTestFixtures.props(), GuardProperties.defaults(),
+                        SensitiveWordProperties.defaults(), null);
         ReActAgent.Builder builder = ReActAgent.builder()
                 .name("guard")
                 .sysPrompt("test")

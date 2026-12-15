@@ -6,12 +6,14 @@ import com.example.mvp.agent.middleware.InjectionGuardMiddleware;
 import com.example.mvp.agent.middleware.KnowledgeCitationMiddleware;
 import com.example.mvp.agent.middleware.LoopGuardMiddleware;
 import com.example.mvp.agent.middleware.RedactionMiddleware;
+import com.example.mvp.agent.middleware.SensitiveWordMiddleware;
 import com.example.mvp.agent.middleware.ToolGuardMiddleware;
 import com.example.mvp.agent.middleware.ToolResultMaskingMiddleware;
 import com.example.mvp.agent.middleware.ToolRiskAuthorizationMiddleware;
 import com.example.mvp.agent.middleware.ToolScopeMiddleware;
 import com.example.mvp.config.AgentProperties;
 import com.example.mvp.config.GuardProperties;
+import com.example.mvp.config.SensitiveWordProperties;
 import io.agentscope.core.ReActAgent;
 import io.agentscope.core.agent.RuntimeContext;
 import io.agentscope.core.middleware.FinalAnswerFilterMiddleware;
@@ -75,6 +77,13 @@ public class MvpGovernanceAssembler {
     /** 自建治理件（站 14）：数字接地校验 —— 比脱敏更内（先修正、后脱敏）。 */
     private final FactGroundingMiddleware factGrounding = new FactGroundingMiddleware();
 
+    /**
+     * ★ 站 55：出站内容风控（敏感词拦截）—— 比脱敏更外、审计更内。
+     *
+     * <p>检查的是用户真正看到的那段文本；审计留痕里记的是拦下之后的版本。</p>
+     */
+    private final SensitiveWordMiddleware sensitiveWord;
+
     /** 自建治理件（站 3）：入站拦截 —— 命中即短路，不调用模型。 */
     private final InjectionGuardMiddleware injectionGuard = new InjectionGuardMiddleware();
 
@@ -117,11 +126,13 @@ public class MvpGovernanceAssembler {
 
     public MvpGovernanceAssembler(AgentProperties properties,
                                   GuardProperties guardProperties,
+                                  SensitiveWordProperties sensitiveWordProperties,
                                   ObjectProvider<MiddlewareBase> pluggableMiddlewares) {
         this.properties = properties;
         this.pluggableMiddlewares = pluggableMiddlewares;
         this.toolGuard = new ToolGuardMiddleware(guardProperties);
         this.loopGuard = new LoopGuardMiddleware(guardProperties);
+        this.sensitiveWord = new SensitiveWordMiddleware(sensitiveWordProperties);
     }
 
     /**
@@ -139,6 +150,7 @@ public class MvpGovernanceAssembler {
         // 这里的挂载先后【不影响】执行顺序（框架会按 order() 降序重排），
         // 但按「从外到内」的顺序书写，读代码的人一眼能对上语义。
         builder.middleware(auditTrail);      // order 150：审计，出站最后执行，记录最终发出的内容
+        builder.middleware(sensitiveWord);   // order 126：内容风控，比审计更内 ⇒ 审计看到的是拦下后的版本
         builder.middleware(redaction);       // order 125：脱敏，比审计更内 ⇒ 审计看到的是脱敏后的版本
         builder.middleware(factGrounding);   // order 124：数字接地校验，比脱敏更内 ⇒ 先修正金额、后脱敏
         builder.middleware(knowledgeCitation);   // order 123：知识引用标注与来源核对
@@ -189,8 +201,9 @@ public class MvpGovernanceAssembler {
      * 那是框架排序之后的真正生效顺序。</p>
      */
     public List<MiddlewareBase> selfRegistered() {
-        return List.of(auditTrail, redaction, factGrounding, knowledgeCitation, toolRiskAuthorization,
-                injectionGuard, toolResultMasking, toolGuard, toolScope, loopGuard, finalAnswerFilter);
+        return List.of(auditTrail, sensitiveWord, redaction, factGrounding, knowledgeCitation,
+                toolRiskAuthorization, injectionGuard, toolResultMasking, toolGuard, toolScope,
+                loopGuard, finalAnswerFilter);
     }
 
     /** 站 3：自建的三个治理件，供真机观测与测试断言。 */
@@ -201,6 +214,11 @@ public class MvpGovernanceAssembler {
     /** 站 3：脱敏中间件。 */
     public RedactionMiddleware redaction() {
         return redaction;
+    }
+
+    /** ★ 站 55：出站内容风控（敏感词拦截）中间件。 */
+    public SensitiveWordMiddleware sensitiveWord() {
+        return sensitiveWord;
     }
 
     /** 站 14：数字接地校验中间件。 */

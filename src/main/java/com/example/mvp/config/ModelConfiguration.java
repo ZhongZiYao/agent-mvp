@@ -39,6 +39,8 @@ import org.springframework.context.annotation.Configuration;
         LongTermMemoryProperties.class,
         // 站 13：治理护栏参数（循环守卫 + 工具护栏）
         GuardProperties.class,
+        // ★ 站 55：出站内容风控参数（敏感词词表与兜底话术）
+        SensitiveWordProperties.class,
         // 站 19：RAG 参数（向量库 / 嵌入模型 / 召回条数 / 阈值 / 切块）
         RagProperties.class,
         // 站 23：精排 + 证据闸门参数
