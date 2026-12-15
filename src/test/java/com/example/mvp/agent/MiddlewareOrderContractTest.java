@@ -5,6 +5,7 @@ import com.example.mvp.agent.middleware.FactGroundingMiddleware;
 import com.example.mvp.agent.middleware.InjectionGuardMiddleware;
 import com.example.mvp.agent.middleware.LoopGuardMiddleware;
 import com.example.mvp.agent.middleware.RedactionMiddleware;
+import com.example.mvp.agent.middleware.SensitiveWordMiddleware;
 import com.example.mvp.agent.middleware.ToolGuardMiddleware;
 import com.example.mvp.agent.state.InMemoryAgentStateStore;
 
@@ -248,6 +249,40 @@ class MiddlewareOrderContractTest {
                         + " 脱敏@" + redactionPos);
         assertTrue(groundingPos < guardPos,
                 "接地校验必须在输入拦截【之外】，实际: 接地@" + groundingPos + " 拦截@" + guardPos);
+    }
+
+    @Test
+    @DisplayName("站55-40：站 55 的相对次序 —— 内容风控比脱敏更外、比审计更内")
+    void station55OrderingHolds() {
+        assertTrue(MvpMiddlewareOrders.SENSITIVE_WORD > MvpMiddlewareOrders.REDACTION,
+                "内容风控必须比脱敏更外 —— 它检查的是用户真正看到的那段文本（已经过脱敏），"
+                        + "而且治理件自己追加的内容（如引用标注块）也在检查范围内");
+        assertTrue(MvpMiddlewareOrders.SENSITIVE_WORD < MvpMiddlewareOrders.AUDIT,
+                "内容风控必须比审计更内 —— 审计留痕里记的应是拦下之后的版本，"
+                        + "排反了留痕里就躺着一段违规原文");
+    }
+
+    @Test
+    @DisplayName("站55-41：真实装配出来的生效链里，内容风控已挂上且位置符合契约")
+    void sensitiveWordIsMountedInTheRightPlace() {
+        AgentProperties properties = MvpTestFixtures.props();
+        MvpGovernanceAssembler governance = MvpTestFixtures.governance(properties);
+        MvpAgentFactory factory = new MvpAgentFactory(new MvpTestFixtures.CapturingModel(),
+                properties, governance, new InMemoryAgentStateStore());
+
+        ReActAgent agent = factory.create("u1", "u1-s");
+        List<MiddlewareBase> effective = agent.getMiddlewares();
+
+        int sensitivePos = positionOf(effective, SensitiveWordMiddleware.class);
+        int redactionPos = positionOf(effective, RedactionMiddleware.class);
+        int auditPos = positionOf(effective, AuditTrailMiddleware.class);
+
+        assertTrue(sensitivePos >= 0, "内容风控必须装上（否则违规内容直接出网），实际链: " + effective);
+        assertTrue(sensitivePos < redactionPos,
+                "内容风控必须在脱敏【之外】（列表里更靠前 = 更外），实际: 风控@" + sensitivePos
+                        + " 脱敏@" + redactionPos);
+        assertTrue(sensitivePos > auditPos,
+                "内容风控必须在审计【之内】，实际: 风控@" + sensitivePos + " 审计@" + auditPos);
     }
 
     /** 某个类型的中间件在生效链里的位置；找不到返回 -1。 */

@@ -15,8 +15,8 @@
 | 维度 | 数字 |
 |---|---|
 | 主源码 / 测试源码 | 214 个 java / 81 个 java（80 个测试类） |
-| 测试规模 | 后端 **474 条**、前端 **60 条**（本轮全量实测，0 失败 0 错误） |
-| 治理中间件 | **9 层**（自写）+ 1 个框架件（默认不挂） |
+| 测试规模 | 后端 **646 条**、前端 **60 条**（站 55 全量实测，0 失败 0 错误） |
+| 治理中间件 | **12 层**（自写）+ 1 个框架件（默认不挂） |
 | 长期记忆 | 14 个类（读侧 + 写侧 + 合规 + 工具） |
 | 数据库 | 13 张表，11 个 Flyway 迁移（V2~V12） |
 | 工具 | 4 个业务工具 + 1 个记忆工具 + 参数校验器 |
@@ -46,19 +46,23 @@
 | **工具面成本门禁** | `agent/tool/ToolSurfaceCostTest` | ★ 站 50 后改为**两个口径**：目录全量 25 个 ≈ **7773 token（97%）**、单轮有效 12 个 ≈ **3712 token（46%）**【实测】；工具按 7 个业务组注册、每轮按内容规则路由（`ToolScopeMiddleware`），单轮 token 上限 55% 有门禁 |
 | 中断恢复 | `enablePendingToolRecovery` | 框架件，进程重启后补跑未完成工具 |
 
-### 2. 治理中间件链（9 层，顺序是契约）
+### 2. 治理中间件链（12 层，顺序是契约）
 
 | order | 中间件 | 作用 | 关键设计 |
 |---|---|---|---|
 | 150 | `AuditTrailMiddleware` | 审计留痕 | **最外** ⇒ 出站时它看到的是**最终发出的**内容 |
+| 126 | `SensitiveWordMiddleware` | **出站内容风控** | ★ 站 55：BLOCK 整条替换 / MASK 逐字打码；比脱敏更外、审计更内 |
 | 125 | `RedactionMiddleware` | PII 脱敏 | 按 text block 整段缓冲 + **尾部保持（hold-back）**，长度不匹配时 fail-closed |
 | 124 | `FactGroundingMiddleware` | 数字接地校验 | 比脱敏**更内** ⇒ 先修正金额、后脱敏，顺序不打架 |
-| 120 | `InputGuardMiddleware` | 入站拦截 | 命中即短路，**不调模型**（省 token、阻断越界） |
+| 123 | `KnowledgeCitationMiddleware` | **知识引用标注** | ★ 站 54：附本轮真实召回的来源；出处不在召回集合 ⇒ 标记「来源未核实」 |
+| 121 | `ToolRiskAuthorizationMiddleware` | 工具风险分级授权 | ★ 站 51：`NEEDS_HUMAN` 级能力本轮不暴露 |
+| 120 | `InjectionGuardMiddleware` | 注入防护 | ★ 站 53（合并）：入站 fail-closed 短路 + 间接 fail-open 隔离标记 |
+| 119 | `ToolResultMaskingMiddleware` | 工具结果 PII 整形 | ★ 站 51：喂给模型的那份工具结果里不带手机号 |
 | 118 | `ToolGuardMiddleware` | 工具入参护栏 | 工具执行前改写入参（数值上限、破坏性规则） |
+| 117 | `ToolScopeMiddleware` | 工具面按需激活 | ★ 站 50：每轮只把相关业务组的工具暴露给模型 |
 | 115 | `LoopGuardMiddleware` | 循环守卫 | 只观测不改写（框架不改写 AgentState） |
 | 111 | `UserMemoryMiddleware` | **长期记忆注入** | 人设之后、第一条用户消息之前 |
 | 110 | `ContextCompactionMiddleware` | **上下文治理** | 一个预算派生两道门 |
-| 100 | `ToolAuditMiddleware` | 工具调用审计 | 工具被怎么调的 |
 
 **顺序契约**：`agent/MvpMiddlewareOrders.java` ＋ `MiddlewareOrderContractTest`。
 框架语义已用字节码钉死（`build()` 里 `order()` 降序重排 ⇒ **数值越大越靠外**），
@@ -224,7 +228,7 @@
 |---|---|---|---|---|
 | B1 | **意图识别 → 工具面收窄** | `JevToolScopeMiddleware` + `intent→专家映射` | ⚠️ **站 50 做了规则版** | 工具扩到 25 个后，「按需暴露」从优化变成**前提**（目录 97% ⇒ 全量塞进去会吃满预算）。当前用关键词规则路由（零依赖、可单测），**分类器仍是可替换位**：接口已留，换成 Jev 意图不动结构 |
 | B2 | **意图分类器（专用轻量 Agent）** | Jev（`typesafe` 能力） | ❌ | 但我们做过一次「专用轻量 Agent」的**教训**（复用工厂会带进 30 个工具）⇒ 可以做成一个反例+正例的对外讲解的故事 |
-| B3 | **敏感词 / 输出安全** | `SENSITIVE_WORD` 中间件 + 出站过滤 | ⚠️ 只有 PII 脱敏 | 加一个敏感词表 + 出站拦截，是「合规客服」的最小闭环 |
+| B3 | **敏感词 / 输出安全** | `SENSITIVE_WORD` 中间件 + 出站过滤 | ✅ **站 55 已做** | `SensitiveWordMiddleware`(126)：配置词表分两档（BLOCK 整条替换 / MASK 逐字打码），流式走**精确前缀滑窗**、fail-closed；**刻意不做**词库后台与命中日志落库 |
 | B4 | **语义缓存** | `semanticcache` 能力 | ❌ | 直接省模型调用费 |
 | B5 | **槽位填充** | `slotfilling` 能力 | ✅ **站 50 已做** | `SlotFillingService`（表单 + 槽位 + 进度落 `cs_slot_filling_progress`），退款表单：订单号正则抽取 + 原因自由文本追问；**刻意不发起退款**（不绕开资格校验闸） |
 | B6 | **转人工 / 死信 / CSAT / badcase** | `handoff` / `deadletter` / `csat` / `badcase` 四个能力 | ⚠️ **站 50 做了转人工** | `transfer_to_human` + `cs_handoff` 工单；**受理 ≠ 坐席已接入 ≠ 问题已解决**，描述里写死了这层。死信/CSAT/badcase 仍缺 |
@@ -266,7 +270,7 @@
 | 3 | **转人工（B6）** | 客服 demo 的说服力天花板；配合已有的审计/落库/会话，闭环很短 |
 | 4 | **意图→工具面收窄（B1）** | ⚠️ 先改口径：我们工具面只占 18%（不是 customer_work 的 54%）⇒ 它的价值是**让模型少选错工具**（正确性），不是省钱 |
 | 5 | **token 计量（C5）** | 没有它，所有「省了多少」都说不清；是后面语义缓存/路由的前置 |
-| 6 | **敏感词（B3）** | 合规最小闭环，改动小 |
+| 6 | **敏感词（B3）** | ✅ **站 55 已做**（合规最小闭环，改动小） |
 | 7 | **多 Agent 编排（C1）** | 工程量最大、争议最多，**建议最后做**（且要配合用户对编排的想法） |
 
 ---
@@ -285,7 +289,7 @@
 
 ---
 
-## 五、附录：中间件逐层判定（我们 11 层 vs customer_work 27 层 vs ragent 6 层）
+## 五、附录：中间件逐层判定（我们 12 层 vs customer_work 27 层 vs ragent 6 层）
 
 > **层数不是指标**。「这个 Agent 会不会做危险的事」才是。
 > ragent 只 6 层（trace / userMemory / compaction / confirmDenial / skillMasking / toolBatch），
@@ -299,7 +303,7 @@
 | 150 `AUDIT` | `AuditTrailMiddleware` | ✅ |
 | 140 / 135 提示词注入（直接 / 间接） | ★ 站 53 合并为 `InjectionGuardMiddleware`(120)：入站 fail-closed 短路 + 间接 fail-open 隔离标记与告警 | ✅ 已补 |
 | 137 `KNOWLEDGE_CITATION` | ★ 站 54 `KnowledgeCitationMiddleware`(123) | ✅ 答复附本轮真实召回的来源；模型自述的出处不在召回集合 ⇒ 标记「来源未核实」 |
-| 130 `SENSITIVE_WORD` | ❌（只有 PII 脱敏） | ❌ **真缺口** |
+| 130 `SENSITIVE_WORD` | ★ 站 55 `SensitiveWordMiddleware`(126)：BLOCK 整条替换 / MASK 逐字打码，流式精确前缀滑窗、fail-closed | ✅ 已补（**只做出站**，口径取自 B3；词库后台与命中日志落库仍未做） |
 | 125 `MASKING` | 出站 = `RedactionMiddleware`；★ 站 51 工具结果 = `ToolResultMaskingMiddleware`(119，喂给模型的那份不带 PII) | ✅ |
 | 120 `SUBJECT_TOOL_AUTHORIZATION` | `userId` 只能从 `RuntimeContext` 取（模型填不了）＋ DAO 层 `user_id` 拦截器；★ 站 51 另有 `ToolRiskAuthorizationMiddleware`(121，按风险分级授权) | ✅ 等价且更强 |
 | 115 `HUMAN_APPROVAL` | ★ 站 50「只登记不执行」＋ 站 51 `NEEDS_HUMAN` 级工具本轮不暴露（`cancel_order` ⇒ 引导转人工） | ⚠️ **部分**：没有「挂起等人批」的通道，只有「登记 + 转人工」 |
@@ -312,8 +316,9 @@
 | 65 / 60 `MODEL_COMPLETION` / `DYNAMIC_OPTIONS` | ❌ | ➖ n/a |
 | 50 `CONTEXT_BUDGET` | `ContextCompactionMiddleware`(110) | ✅ |
 
-**结论（站 54 更新）：2 个真缺口** —— ① 敏感词 ② 自我纠错
-（间接注入站 51/53 补上；直接注入站 53 升级为真检测；知识引用标注站 54 补上）。
+**结论（站 55 更新）：1 个真缺口** —— 只剩**自我纠错**（100 `SELF_CORRECTION`：
+护栏全在「工具→模型」侧，缺「**模型→用户**」侧）
+（间接注入站 51/53 补上；直接注入站 53 升级为真检测；知识引用标注站 54 补上；敏感词出站拦截站 55 补上）。
 其余各层要么用别的机制等价覆盖，要么因为「我们只读、不办理」而**不需要**。
 
 ### 「够不够」的两问两答

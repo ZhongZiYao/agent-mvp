@@ -3,6 +3,7 @@ package com.example.mvp.agent;
 import com.example.mvp.agent.state.InMemoryAgentStateStore;
 import com.example.mvp.config.AgentProperties;
 import com.example.mvp.config.GuardProperties;
+import com.example.mvp.config.SensitiveWordProperties;
 import io.agentscope.core.message.Msg;
 import io.agentscope.core.message.TextBlock;
 import io.agentscope.core.model.ChatResponse;
@@ -67,7 +68,19 @@ public final class MvpTestFixtures {
 
     /** 治理装配器（可指定护栏参数）。 */
     public static MvpGovernanceAssembler governance(AgentProperties properties, GuardProperties guardProperties) {
-        return new MvpGovernanceAssembler(properties, guardProperties, null);
+        return governance(properties, guardProperties, SensitiveWordProperties.defaults());
+    }
+
+    /**
+     * 治理装配器（可指定护栏参数与敏感词参数）。
+     *
+     * <p>★ 站 55：敏感词参数也走这一个入口 —— 否则测试里会出现
+     * 「装配时用了哪套词表」说不清的情况（治理件只接在一条路上的老坑）。</p>
+     */
+    public static MvpGovernanceAssembler governance(AgentProperties properties,
+                                                     GuardProperties guardProperties,
+                                                     SensitiveWordProperties sensitiveWordProperties) {
+        return new MvpGovernanceAssembler(properties, guardProperties, sensitiveWordProperties, null);
     }
 
     /**
