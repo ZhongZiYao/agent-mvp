@@ -15,10 +15,10 @@
 | 维度 | 数字 |
 |---|---|
 | 主源码 / 测试源码 | 214 个 java / 81 个 java（80 个测试类） |
-| 测试规模 | 后端 **674 条**、前端 **60 条**（站 57 全量实测，0 失败 0 错误） |
+| 测试规模 | 后端 **704 条**、前端 **60 条**（站 62 全量实测，0 失败 0 错误） |
 | 治理中间件 | **13 层**（自写）+ 1 个框架件（默认不挂） |
 | 长期记忆 | 14 个类（读侧 + 写侧 + 合规 + 工具） |
-| 数据库 | 13 张表，11 个 Flyway 迁移（V2~V12） |
+| 数据库 | 13 张表 ＋ `postgres/migrations/V2~V20`（★ **本项目没有 Flyway**：改表两条路 = `postgres/init/01-schema.sql`（新环境）＋ 手工 `psql -f` 迁移（已有库））｜★ 站 62：**4 个外键**（申请/轨迹 ⇒ 必须挂在真实订单上）＋ **启动自检** |
 | 工具 | 4 个业务工具 + 1 个记忆工具 + 参数校验器 |
 | HTTP 接口 | 17 个 |
 | 前端 | 3 个视图（登录 / 对话 / 长期记忆）＋ 知识管理台 |
@@ -195,13 +195,14 @@
 |---|---|
 | Docker | 多阶段构建 + compose（PG / Redis / RocketMQ / MinIO / Ollama / MinerU） |
 | CI | GitHub Actions（`build-and-test`） |
-| 迁移 | Flyway V2~V12（V12 = 删 consent 表） |
+| 迁移 | `postgres/migrations/V2~V20`（V12 = 删 consent 表；**无 Flyway**，见上表）＋ `postgres/init/01-schema.sql` 基线 |
 | 装配快照 | `GET /api/assembly` |
 | 链路追踪 | `TraceInterceptor`（traceId 贯穿 HTTP → 审计 → 落库）＋ `OperationLogAspect`（方法耗时） |
 | 工具面开销 | `ToolSurfaceCostTest` 统计工具 schema 的 token 占比（**加工具的代价落在每一轮对话上**） |
+| ★ **数据一致性**（站 62） | 4 个外键（申请/轨迹 ⇒ 真实订单，`ON DELETE CASCADE`）＋ `DataConsistencyChecker` **启动自检**（孤儿行 / 审批位 / 状态矛盾三类，**逐项独立**、只报不拦）＋ `scripts/check-data-consistency.sql` 只读校验 |
 | 真机验证脚本 | `scripts/verify_memory_no_loss.py`、`scripts/demo_long_term_memory.py`、`scripts/verify_rag*.py`、`scripts/restart_app.py` |
 | 取证探针 | `scripts/probe_upstream_messages.py`（假模型服务，把上行请求体 dump 落盘） |
-| 文档 | `docs/notes/` 47 篇 + `docs/learning/` 4 篇 |
+| 文档 | `docs/notes/` 48 篇 + `docs/learning/` 4 篇 |
 
 ---
 
@@ -219,7 +220,7 @@
 | A2 | **工具批量/并行调用** | `AgentToolBatchMiddleware` | — | ❌ | 模型一次要查 3 个订单时，我们只能串行 |
 | A3 | **Skill 机制** | `SkillLoadTool` + `AgentSkillMaskingMiddleware` | — | ❌ | 「按场景加载提示词片段」，比把人设写死更灵活 |
 | A4 | **AG-UI 出口** | ❌ | ✅ 25 处（`customer-channel`） | ❌ | AG-UI 是当下 Agent 前端的事实标准，对外呈现有直接价值 |
-| A5 | **工具审批 / 人工介入** | `approval` 能力（人工审批）+ 框架 `TOOL_SUSPENDED`（**用户确认**，是另一件事） | ★ 站 59：人工审批闭环（待审队列 → 批准/驳回 → 状态流转 → 用户问得出结果），限管理员 + CAS + 审计 | ✅ 人工审批已做 | ⚠️ 售后缺用户侧查询工具（退款有 `query_refund_status`）；框架的 `TOOL_SUSPENDED`（高危动作先问用户）未做 |
+| A5 | **工具审批 / 人工介入** | `approval` 能力（人工审批）+ 框架 `TOOL_SUSPENDED`（**用户确认**，是另一件事） | ★ 站 59：人工审批闭环（待审队列 → 批准/驳回 → 状态流转 → 用户问得出结果），限管理员 + CAS + 审计 | ✅ 人工审批已做（★ 站 60 补上售后用户侧查询） | ⚠️ ★ 站 62 记下：**发票申请还没进审批队列**（表/工具/服务/审批位都齐了，只差这一步）；答复前的状态断言只覆盖**完成态**（站 57）⇒ **审批状态**（已通过/已驳回）没有对应断言；框架的 `TOOL_SUSPENDED`（高危动作先问用户）未做 |
 | A6 | **Prompt Cache** | ✅ Anthropic 客户端打 `cache_control` 断点 | — | ❌ | 我们走 MiniMax，无该参数 ⇒ 只能讲「知道它是什么、为什么用不了」 |
 | A7 | **工具结果缺失恢复** | `AgentMissingToolResults` | 框架 `enablePendingToolRecovery` | ✅ 已开框架件 | —— |
 
@@ -244,6 +245,7 @@
 | C1 | **多 Agent 编排** | ❌ | ✅ `MultiAgentOrchestrator` + 子智能体 | ❌ | ★ 用户已明确「先不做」；但可以做一次**框架真空区**的最小验证（`core` 有 `SubagentEventBus` 无编排器） |
 | C2 | **状态存储落 PG** | ✅ `PgAgentStateStore` | ✅ | 我们用 Redis（框架扩展件） | Redis 版有坑：`State` 必须能被 Jackson 双向往返；PG 版省一个中间件 |
 | C3 | **分布式 ID / 幂等** | `framework/distributedid` + `framework/idempotent` | ✅ | ❌ | 幂等：同一 `sessionId` 重复提交的消息不该记两次 |
+| C8 | **schema 基线与迁移链对齐** | —— | ✅ | ⚠️ ★ 站 62：★ `postgres/init/01-schema.sql` 是 **V12 及之前的基线** ⇒ **V13~V20 的表/列不在里面** | **新环境起容器会缺表** ⇒ 下一格候选（要么把 init 补齐，要么上 Flyway） |
 | C4 | **取消 / 断连** | `framework/cancellation` | ✅ | ⚠️ 有中断但没做「用户关页面 ⇒ 取消模型调用」 |
 | C5 | **token 计量** | `infra-ai/token` | ✅ 指标 | ⚠️ 只有工具面成本统计 | 每次调用记 prompt/completion token 才能算真成本 |
 | C6 | **VLM / 多模态** | `infra-ai/vlm` | — | ❌ | 电商客服场景（商品图咨询）天然适配 |

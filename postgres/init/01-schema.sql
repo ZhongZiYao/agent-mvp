@@ -205,6 +205,8 @@ CREATE TABLE IF NOT EXISTS cs_refund (
     status       VARCHAR(16)    NOT NULL DEFAULT 'APPLYING',
     approver     VARCHAR(64),
     approve_time TIMESTAMP,
+    -- ★ 站 60/62：审批意见 / 驳回理由（用户侧可见；V19 加的列，init 基线要跟上）
+    approve_note VARCHAR(512),
     create_time  TIMESTAMP      NOT NULL DEFAULT now(),
     update_time  TIMESTAMP      NOT NULL DEFAULT now(),
     CONSTRAINT uk_refund_no UNIQUE (refund_no)
@@ -250,6 +252,52 @@ COMMENT ON COLUMN cs_logistics_trace.location      IS '节点所在城市/网点
 COMMENT ON COLUMN cs_logistics_trace.description   IS '节点描述（如「已揽收」）';
 COMMENT ON COLUMN cs_logistics_trace.create_time   IS '入库时间';
 CREATE INDEX IF NOT EXISTS idx_trace_order ON cs_logistics_trace (order_no, seq);
+
+-- ── 站 62：申请/轨迹 → 订单的外键 ───────────────────────────────────
+--
+-- ★ 为什么需要（这一条正是「申请行挂在不存在的订单上」的根治）：
+--   没有外键时，删订单不会连带删它的申请/轨迹 ⇒ 留下【悬挂行】；
+--   而申请是【按单号查】的、不与订单联动 ⇒ 用户能查到一笔挂在不存在订单上的申请。
+--
+-- ★ 语义说明（别把它读反了）：
+--   - 每条申请/轨迹【必须】挂在真实存在的订单上 ⇒ 订单不能凭空消失；
+--   - 一个订单【可以没有】申请/轨迹（不是所有订单都退款过）⇒ 这正是外键允许的。
+--
+-- ⚠️ ON DELETE CASCADE：订单没了 ⇒ 它的申请/轨迹【没有意义】⇒ 连带删（与业务语义一致）。
+--   若将来要「删订单但保留退款历史」（对账需要），把 CASCADE 改成 RESTRICT 并在删订单前先处理申请。
+-- ⚠️ 想【清空】这几张表时：TRUNCATE 要带 CASCADE（或先清子表再清 cs_order）——
+--   外键会拦住不带 CASCADE 的 TRUNCATE。
+--
+-- ⚠️ 建表顺序：cs_order 必须在上面几张表【之前】建（外键要引用它）—— 本文件里 cs_order 在前 ✔
+-- ⚠️ 本 init 脚本是【基线 schema】（V12 及之前），V13+ 的表（cs_after_sale_request /
+--    cs_invoice_request / cs_complaint …）由迁移脚本建 ⇒ 这里加约束前【先判表在不在】，
+--    否则新环境初始化会因为「表不存在」而整份失败。
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_cs_refund_order') THEN
+        ALTER TABLE cs_refund ADD CONSTRAINT fk_cs_refund_order
+            FOREIGN KEY (order_no) REFERENCES cs_order(order_no) ON DELETE CASCADE;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_cs_logistics_trace_order') THEN
+        ALTER TABLE cs_logistics_trace ADD CONSTRAINT fk_cs_logistics_trace_order
+            FOREIGN KEY (order_no) REFERENCES cs_order(order_no) ON DELETE CASCADE;
+    END IF;
+    IF to_regclass('cs_after_sale_request') IS NOT NULL
+       AND NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_cs_after_sale_order') THEN
+        ALTER TABLE cs_after_sale_request ADD CONSTRAINT fk_cs_after_sale_order
+            FOREIGN KEY (order_no) REFERENCES cs_order(order_no) ON DELETE CASCADE;
+    END IF;
+    IF to_regclass('cs_invoice_request') IS NOT NULL
+       AND NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_cs_invoice_request_order') THEN
+        ALTER TABLE cs_invoice_request ADD CONSTRAINT fk_cs_invoice_request_order
+            FOREIGN KEY (order_no) REFERENCES cs_order(order_no) ON DELETE CASCADE;
+    END IF;
+END
+$$;
+CREATE INDEX IF NOT EXISTS idx_cs_refund_order_no ON cs_refund (order_no);
+CREATE INDEX IF NOT EXISTS idx_cs_after_sale_order_no ON cs_after_sale_request (order_no);
+CREATE INDEX IF NOT EXISTS idx_cs_invoice_request_order_no ON cs_invoice_request (order_no);
+CREATE INDEX IF NOT EXISTS idx_cs_logistics_trace_order_no ON cs_logistics_trace (order_no);
 
 -- ── 知识库（RAG 的业务侧）──────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS cs_knowledge (
