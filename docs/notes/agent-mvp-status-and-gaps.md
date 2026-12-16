@@ -203,7 +203,7 @@
 | ★ **数据一致性**（站 62） | 4 个外键（申请/轨迹 ⇒ 真实订单，`ON DELETE CASCADE`）＋ `DataConsistencyChecker` **启动自检**（孤儿行 / 审批位 / 状态矛盾三类，**逐项独立**、只报不拦）＋ `scripts/check-data-consistency.sql` 只读校验 |
 | 真机验证脚本 | `scripts/verify_memory_no_loss.py`、`scripts/demo_long_term_memory.py`、`scripts/verify_rag*.py`、`scripts/restart_app.py` |
 | 取证探针 | `scripts/probe_upstream_messages.py`（假模型服务，把上行请求体 dump 落盘） |
-| 文档 | `docs/notes/` 49 篇 + `docs/learning/` 4 篇 |
+| 文档 | `docs/notes/` 50 篇 + `docs/learning/` 4 篇 |
 
 ---
 
@@ -247,7 +247,7 @@
 | C2 | **状态存储落 PG** | ✅ `PgAgentStateStore` | ✅ | 我们用 Redis（框架扩展件） | Redis 版有坑：`State` 必须能被 Jackson 双向往返；PG 版省一个中间件 |
 | C3 | **分布式 ID / 幂等** | `framework/distributedid` + `framework/idempotent` | ✅ | ❌ | 幂等：同一 `sessionId` 重复提交的消息不该记两次 |
 | C8 | **schema 基线与迁移链对齐** | —— | ✅ | ✅ ★ 站 63 已解：**上了 Flyway**（单一真相 + 启动时自动应用） | —— |
-| C9 | **死表 `cs_knowledge_vector_v5`** | —— | —— | ⚠️ 存量库多一张死表（V3 对齐前的旧向量表，**68 行**历史向量数据），新库不建它 | 唯一剩下的两库差异 ⇒ 清掉要人工确认（**删数据**）⇒ 待用户拍板 |
+| C9 | **死表 `cs_knowledge_vector_v5`** | —— | —— | ✅ ★ 站 64 已清（`V22` 迁移，用户拍板）⇒ **两库结构差异归零** | —— |
 | C4 | **取消 / 断连** | `framework/cancellation` | ✅ | ⚠️ 有中断但没做「用户关页面 ⇒ 取消模型调用」 |
 | C5 | **token 计量** | `infra-ai/token` | ✅ 指标 | ⚠️ 只有工具面成本统计 | 每次调用记 prompt/completion token 才能算真成本 |
 | C6 | **VLM / 多模态** | `infra-ai/vlm` | — | ❌ | 电商客服场景（商品图咨询）天然适配 |
