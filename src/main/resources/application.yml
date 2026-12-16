@@ -63,6 +63,35 @@ spring:
       minimum-idle: 2
       connection-timeout: 10000
 
+  # ── 站 63：Flyway（schema 的唯一真相）───────────────────────────────
+  # ★ 为什么上它：本项目此前【没有 Flyway】——
+  #   新库靠 `postgres/init/01-schema.sql`（容器初始化脚本）建表，
+  #   老库靠 `postgres/migrations/V*.sql` 手工 `psql -f` ⇒ 【两份 schema 真相】⇒ 必然漂移
+  #   （站 62 实测：新环境起容器会缺 V13~V20 的表/列）。
+  #   ⇒ 站 63 起：迁移文件统一放 `classpath:db/migration`，应用启动时自动应用。
+  #
+  # ⚠️ enabled 为什么跟着【数据库开关】走：
+  #   `spring.datasource.url` 一直配着 ⇒ Spring 永远会建 DataSource
+  #   ⇒ Flyway 会在启动时**真连库**⇒ 没装数据库时应用就起不来了
+  #   ⇒ 必须与 `mvp.datasource.enabled` 同源（默认关 ⇒ 「不装数据库也能跑」这条便利保留）。
+  #   需要单独关掉 Flyway（应急）时：MVP_FLYWAY_ENABLED=false。
+  #
+  # ⚠️ baseline-on-migrate + baseline-version=7：
+  #   存量库（非空、无 flyway 记录）被标记成「V1~V7 都已应用」⇒ **V8~V21 在它上面跑一遍**。
+  #   为什么是 7 而不是 20：★ 实测过 —— 存量库里【长期记忆那几张表早就建好了】，
+  #   但【V13 的 cs_handoff / V16 的 cs_member 等四张表从来没建过】⇒
+  #   标成 20 就等于「假装它们建过了」⇒ 那四张表永远补不上；
+  #   标成 7 ⇒ V8~V20 全部重跑（都是幂等写法）⇒ **存量库把缺的表补齐，两边同源**。
+  #   空库（新环境）⇒ 走正常路径，把 V1 + V8~V20 全跑一遍。
+  flyway:
+    enabled: ${MVP_FLYWAY_ENABLED:${MVP_DATASOURCE_ENABLED:false}}
+    locations: classpath:db/migration
+    baseline-on-migrate: true
+    baseline-version: 7
+    # ⚠️ 别把 validate 关掉 —— 迁移文件被改过（校验和不一致）时必须**报错**，
+    #   而不是悄悄跳过（那等于让两台机器的 schema 分叉却没人知道）。
+    validate-on-migrate: true
+
 mybatis-plus:
   mapper-locations: classpath*:/mapper/**/*.xml
   type-aliases-package: com.example.mvp.dao.entity

@@ -143,8 +143,8 @@ public class DataConsistencyChecker implements ApplicationRunner {
         for (String failure : verdict.failures) {
             detail.append("；【查不了】").append(failure);
         }
-        log.error("[consistency] ★ 数据不一致共 {} 处{} ⇒ 跑 postgres/migrations/V20__application_consistency.sql 修，"
-                + "并查 scripts/check-data-consistency.sql 的明细", verdict.total, detail);
+        log.error("[consistency] ★ 数据不一致共 {} 处{} ⇒ 写一个新迁移（src/main/resources/db/migration/V21__xxx.sql），"
+                + "Flyway 会在下次启动时自动应用；并查 scripts/check-data-consistency.sql 的明细", verdict.total, detail);
     }
 
     /**

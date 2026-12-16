@@ -17,6 +17,7 @@ import com.example.mvp.service.rag.KnowledgeIngestService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Service;
 
 import java.nio.charset.StandardCharsets;
@@ -60,13 +61,28 @@ public class KnowledgeIndexService {
     private final KnowledgeIngestService ingestService;
     private final KnowledgeChunkWriter chunkWriter;
 
+    /**
+     * ★ 站 63：{@code ingestService} 是<b>可选</b>依赖（{@code @Nullable}）。
+     *
+     * <p>为什么：{@code KnowledgeIngestService} 被 {@code mvp.rag.enabled} 条件化，
+     * 而本类被 {@code mvp.knowledge.enabled} 条件化 ⇒ 两个开关<b>不是同一个</b> ⇒
+     * {@code mvp.rag.enabled=false} 时 Spring 找不到这个 bean ⇒
+     * <b>构造器注入直接失败 ⇒ 整个应用起不来</b>（实测：NoSuchBeanDefinitionException）。</p>
+     *
+     * <p>而这与项目自己的约定冲突：{@code RagConfig} 的注释写着
+     * 「关掉 RAG 时，应用要能<b>照常起来</b> —— 不装向量检索也能跑」⇒
+     * <b>那是 bug，不是设计</b>。</p>
+     *
+     * <p>⇒ 依赖改成可选：没有它就<b>只写块行</b>（关键词路的语料照常可用），
+     * 跳过向量写入 —— <b>降级，而不是起不来</b>。</p>
+     */
     public KnowledgeIndexService(KnowledgeDocumentMapper documentMapper,
                                  KnowledgeMapper knowledgeMapper,
                                  FileStorage storage,
                                  ParserRegistry parserRegistry,
                                  ChunkingService chunkingService,
                                  ChunkerProperties chunkerProperties,
-                                 KnowledgeIngestService ingestService,
+                                 @Nullable KnowledgeIngestService ingestService,
                                  KnowledgeChunkWriter chunkWriter) {
         this.documentMapper = documentMapper;
         this.knowledgeMapper = knowledgeMapper;
@@ -144,7 +160,14 @@ public class KnowledgeIndexService {
         chunkWriter.replace(docId, blocks);
 
         // ④ 增量索引（只碰这个文档的分块）
-        int written = ingestService.ingestDoc(docId, blocks);
+        // ★ 站 63：向量路关掉时没有 KnowledgeIngestService ⇒ 只写块行、跳过向量写入
+        //   （块行是【关键词路】的语料 ⇒ 政策工具照样查得到 ⇒ 降级，不是失能）
+        int written = 0;
+        if (ingestService != null) {
+            written = ingestService.ingestDoc(docId, blocks);
+        } else {
+            log.warn("[knowledge] 向量检索已关闭（mvp.rag.enabled=false）⇒ 只写块行，关键词路可用：docId={}", docId);
+        }
 
         log.info("[knowledge] 索引完成：docId={} ⇒ {} 个块 / {} 条解析块", docId, blocks.size(), written);
         return new IndexResult(blocks.size(), written);
@@ -157,7 +180,10 @@ public class KnowledgeIndexService {
      * 块行没了但分块还在 ⇒ 召回到的是「已经没有出处」的内容。</p>
      */
     public void deleteDocument(String docId) {
-        ingestService.deleteDoc(docId);
+        // ★ 站 63：同上 —— 没有向量路就没有向量分块要删
+        if (ingestService != null) {
+            ingestService.deleteDoc(docId);
+        }
         chunkWriter.delete(docId);
         log.info("[knowledge] 已清理文档的索引：docId={}", docId);
     }

@@ -1,4 +1,30 @@
 -- =============================================================================
+-- ★ 站 63：<b>Flyway V1 基线</b> —— 整个 schema 的起点。
+--
+-- 【本文件是什么】
+--   原 `postgres/init/01-schema.sql` 的内容（★ 取的是**站 62 之前**的版本），
+--   一字未改 —— 只换了头部说明。
+--   那份脚本是【给新库建表】用的容器初始化脚本；站 63 起 <b>Flyway 接管 schema</b>，
+--   它就退役了 ⇒ 迁移文件从「手工 psql -f」变成「启动时自动应用」。
+--
+-- 【为什么基线里【不能】出现 V13+ 的表】
+--   V1 跑的时候，V13~V20 还没跑 ⇒ 此时的库里没有 cs_after_sale_request 等表
+--   ⇒ 基线里任何指向它们的 DDL（建表 / 建索引 / 加外键）都会直接报错
+--   ⇒ ★ 实测踩到：站 62 曾在 init 里加过【指向 V13+ 表的 CREATE INDEX】，
+--     在 Flyway 下 V1 直接失败（relation "cs_after_sale_request" does not exist）
+--     ⇒ 那几条现在归 V20（它建完表再加索引/外键），基线里一条不留。
+--
+-- 【Flyway 链长这样】
+--   V1（基线，含 V2~V12 的效果） → V13 … V20 → V21+（以后新增的都在 db/migration/）
+--   ⇒ 版本号有跳跃（没有 V2~V12），这是【折叠】的结果，不是漏文件。
+--
+-- ⚠️ 存量库怎么接上：Flyway 的 `baseline-on-migrate=true` + `baseline-version=20`
+--   ⇒ 已有的库被标记成「V1~V20 都已应用」，之后只跑 V21 起的增量。
+--
+-- ⚠️ 本文件【不再】由 postgres 容器执行（那条路已退役）：
+--   现在的流程是 —— 应用启动 ⇒ Flyway 读 `classpath:db/migration` ⇒ 自动建库/升级。
+-- =============================================================================
+
 -- agent-mvp —— PostgreSQL 初始化（postgres 容器首次启动时自动执行）
 --
 -- ★ 为什么从 MySQL 换到 PostgreSQL（站 10）
@@ -205,8 +231,6 @@ CREATE TABLE IF NOT EXISTS cs_refund (
     status       VARCHAR(16)    NOT NULL DEFAULT 'APPLYING',
     approver     VARCHAR(64),
     approve_time TIMESTAMP,
-    -- ★ 站 60/62：审批意见 / 驳回理由（用户侧可见；V19 加的列，init 基线要跟上）
-    approve_note VARCHAR(512),
     create_time  TIMESTAMP      NOT NULL DEFAULT now(),
     update_time  TIMESTAMP      NOT NULL DEFAULT now(),
     CONSTRAINT uk_refund_no UNIQUE (refund_no)
@@ -252,52 +276,6 @@ COMMENT ON COLUMN cs_logistics_trace.location      IS '节点所在城市/网点
 COMMENT ON COLUMN cs_logistics_trace.description   IS '节点描述（如「已揽收」）';
 COMMENT ON COLUMN cs_logistics_trace.create_time   IS '入库时间';
 CREATE INDEX IF NOT EXISTS idx_trace_order ON cs_logistics_trace (order_no, seq);
-
--- ── 站 62：申请/轨迹 → 订单的外键 ───────────────────────────────────
---
--- ★ 为什么需要（这一条正是「申请行挂在不存在的订单上」的根治）：
---   没有外键时，删订单不会连带删它的申请/轨迹 ⇒ 留下【悬挂行】；
---   而申请是【按单号查】的、不与订单联动 ⇒ 用户能查到一笔挂在不存在订单上的申请。
---
--- ★ 语义说明（别把它读反了）：
---   - 每条申请/轨迹【必须】挂在真实存在的订单上 ⇒ 订单不能凭空消失；
---   - 一个订单【可以没有】申请/轨迹（不是所有订单都退款过）⇒ 这正是外键允许的。
---
--- ⚠️ ON DELETE CASCADE：订单没了 ⇒ 它的申请/轨迹【没有意义】⇒ 连带删（与业务语义一致）。
---   若将来要「删订单但保留退款历史」（对账需要），把 CASCADE 改成 RESTRICT 并在删订单前先处理申请。
--- ⚠️ 想【清空】这几张表时：TRUNCATE 要带 CASCADE（或先清子表再清 cs_order）——
---   外键会拦住不带 CASCADE 的 TRUNCATE。
---
--- ⚠️ 建表顺序：cs_order 必须在上面几张表【之前】建（外键要引用它）—— 本文件里 cs_order 在前 ✔
--- ⚠️ 本 init 脚本是【基线 schema】（V12 及之前），V13+ 的表（cs_after_sale_request /
---    cs_invoice_request / cs_complaint …）由迁移脚本建 ⇒ 这里加约束前【先判表在不在】，
---    否则新环境初始化会因为「表不存在」而整份失败。
-DO $$
-BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_cs_refund_order') THEN
-        ALTER TABLE cs_refund ADD CONSTRAINT fk_cs_refund_order
-            FOREIGN KEY (order_no) REFERENCES cs_order(order_no) ON DELETE CASCADE;
-    END IF;
-    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_cs_logistics_trace_order') THEN
-        ALTER TABLE cs_logistics_trace ADD CONSTRAINT fk_cs_logistics_trace_order
-            FOREIGN KEY (order_no) REFERENCES cs_order(order_no) ON DELETE CASCADE;
-    END IF;
-    IF to_regclass('cs_after_sale_request') IS NOT NULL
-       AND NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_cs_after_sale_order') THEN
-        ALTER TABLE cs_after_sale_request ADD CONSTRAINT fk_cs_after_sale_order
-            FOREIGN KEY (order_no) REFERENCES cs_order(order_no) ON DELETE CASCADE;
-    END IF;
-    IF to_regclass('cs_invoice_request') IS NOT NULL
-       AND NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_cs_invoice_request_order') THEN
-        ALTER TABLE cs_invoice_request ADD CONSTRAINT fk_cs_invoice_request_order
-            FOREIGN KEY (order_no) REFERENCES cs_order(order_no) ON DELETE CASCADE;
-    END IF;
-END
-$$;
-CREATE INDEX IF NOT EXISTS idx_cs_refund_order_no ON cs_refund (order_no);
-CREATE INDEX IF NOT EXISTS idx_cs_after_sale_order_no ON cs_after_sale_request (order_no);
-CREATE INDEX IF NOT EXISTS idx_cs_invoice_request_order_no ON cs_invoice_request (order_no);
-CREATE INDEX IF NOT EXISTS idx_cs_logistics_trace_order_no ON cs_logistics_trace (order_no);
 
 -- ── 知识库（RAG 的业务侧）──────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS cs_knowledge (
