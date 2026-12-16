@@ -17,7 +17,8 @@
 # 与苍穹外卖的四处【有意改动】：
 #   ① 容器名前缀 sky- → mvp-（避免与本机其它容器冲突）
 #   ② 密钥从硬编码改为环境变量（.env 提供），不落文件
-#   ③ MySQL 建表脚本从 ./sql/sky.sql 单文件 → ./postgres/init 目录（可放多个脚本）
+#   ③ MySQL 建表脚本从 ./sql/sky.sql 单文件 → 容器初始化目录
+#      （★ 站 63：PG 这一侧已交给 Flyway，见下方 postgres 段的说明）
 #   ④ 额外加了 app 服务（默认不启动），本地开发仍用 mvn spring-boot:run
 #
 # ⚠️ 去掉了 version 字段 —— 苍穹外卖那份有，但 Compose v2 已废弃该字段
@@ -48,10 +49,12 @@ services:
       - "${POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres-data:/var/lib/postgresql/data
-      # 首次启动自动执行 SQL；如需重置库，删除 postgres-data 卷再 up。
-      # ⚠️ 官方镜像用 psql -v ON_ERROR_STOP=1 跑这些脚本 —— 有一条失败就整体失败，
-      #    不会留下「建了一半的库」。
-      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+      # ★ 站 63：这里【不再挂 init 脚本】——
+      #   schema 由 Flyway 建（应用启动时自动应用 classpath:db/migration 里的迁移）。
+      #   以前是「容器首次启动跑 postgres/init/01-schema.sql」⇒ 那份脚本只覆盖到 V12 时代
+      #   ⇒ 新环境会缺 V13~V20 的表（站 62 实测过的坑）。
+      #   ⇒ 现在新库是空的，应用起来时 Flyway 从 V1 基线建到最新。
+      # ⚠️ 如需重置库：删除 postgres-data 卷再 up（= 从零让 Flyway 建一遍）。
     networks:
       - mvp-net
     healthcheck:

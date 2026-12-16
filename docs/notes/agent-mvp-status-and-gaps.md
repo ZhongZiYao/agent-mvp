@@ -15,10 +15,10 @@
 | 维度 | 数字 |
 |---|---|
 | 主源码 / 测试源码 | 214 个 java / 81 个 java（80 个测试类） |
-| 测试规模 | 后端 **704 条**、前端 **60 条**（站 62 全量实测，0 失败 0 错误） |
+| 测试规模 | 后端 **711 条**、前端 **60 条**（站 63 全量实测，0 失败 0 错误） |
 | 治理中间件 | **13 层**（自写）+ 1 个框架件（默认不挂） |
 | 长期记忆 | 14 个类（读侧 + 写侧 + 合规 + 工具） |
-| 数据库 | 13 张表 ＋ `postgres/migrations/V2~V20`（★ **本项目没有 Flyway**：改表两条路 = `postgres/init/01-schema.sql`（新环境）＋ 手工 `psql -f` 迁移（已有库））｜★ 站 62：**4 个外键**（申请/轨迹 ⇒ 必须挂在真实订单上）＋ **启动自检** |
+| 数据库 | 21 张表 ＋ **Flyway**（★ 站 63 起：schema 的**唯一真相** = `src/main/resources/db/migration/`，应用启动时自动应用；链 = `V1` 基线 → `V7` → `V8~V12` → `V13~V20` → `V21`，**16 个文件**；`baseline-version=7` ⇒ 存量库补齐 4 张从未建过的表）｜★ 站 62：**4 个外键** ＋ **启动自检** |
 | 工具 | 4 个业务工具 + 1 个记忆工具 + 参数校验器 |
 | HTTP 接口 | 17 个 |
 | 前端 | 3 个视图（登录 / 对话 / 长期记忆）＋ 知识管理台 |
@@ -195,14 +195,15 @@
 |---|---|
 | Docker | 多阶段构建 + compose（PG / Redis / RocketMQ / MinIO / Ollama / MinerU） |
 | CI | GitHub Actions（`build-and-test`） |
-| 迁移 | `postgres/migrations/V2~V20`（V12 = 删 consent 表；**无 Flyway**，见上表）＋ `postgres/init/01-schema.sql` 基线 |
+| 迁移 | ★ 站 63：**Flyway**（`classpath:db/migration`：`V1__baseline.sql` ＋ `V7` ＋ `V8~V20` ＋ `V21`）；`baseline-on-migrate=true` + `baseline-version=7` ⇒ 存量库从 V8 起重跑（幂等）⇒ **两边同源**；`V2~V6` 的效果已被 V1 基线吸收 ⇒ 归档在 `postgres/migrations/_folded_into_v1/`（**不再执行**） |
 | 装配快照 | `GET /api/assembly` |
 | 链路追踪 | `TraceInterceptor`（traceId 贯穿 HTTP → 审计 → 落库）＋ `OperationLogAspect`（方法耗时） |
 | 工具面开销 | `ToolSurfaceCostTest` 统计工具 schema 的 token 占比（**加工具的代价落在每一轮对话上**） |
+| ★ **RAG 开关**（站 63） | `mvp.rag.enabled=false` ⇒ **应用照常启动**（此前直接 `NoSuchBeanDefinitionException` 起不来，违反项目自己写下的约定）；无向量路时只写块行（关键词路可用） |
 | ★ **数据一致性**（站 62） | 4 个外键（申请/轨迹 ⇒ 真实订单，`ON DELETE CASCADE`）＋ `DataConsistencyChecker` **启动自检**（孤儿行 / 审批位 / 状态矛盾三类，**逐项独立**、只报不拦）＋ `scripts/check-data-consistency.sql` 只读校验 |
 | 真机验证脚本 | `scripts/verify_memory_no_loss.py`、`scripts/demo_long_term_memory.py`、`scripts/verify_rag*.py`、`scripts/restart_app.py` |
 | 取证探针 | `scripts/probe_upstream_messages.py`（假模型服务，把上行请求体 dump 落盘） |
-| 文档 | `docs/notes/` 48 篇 + `docs/learning/` 4 篇 |
+| 文档 | `docs/notes/` 49 篇 + `docs/learning/` 4 篇 |
 
 ---
 
@@ -245,7 +246,8 @@
 | C1 | **多 Agent 编排** | ❌ | ✅ `MultiAgentOrchestrator` + 子智能体 | ❌ | ★ 用户已明确「先不做」；但可以做一次**框架真空区**的最小验证（`core` 有 `SubagentEventBus` 无编排器） |
 | C2 | **状态存储落 PG** | ✅ `PgAgentStateStore` | ✅ | 我们用 Redis（框架扩展件） | Redis 版有坑：`State` 必须能被 Jackson 双向往返；PG 版省一个中间件 |
 | C3 | **分布式 ID / 幂等** | `framework/distributedid` + `framework/idempotent` | ✅ | ❌ | 幂等：同一 `sessionId` 重复提交的消息不该记两次 |
-| C8 | **schema 基线与迁移链对齐** | —— | ✅ | ⚠️ ★ 站 62：★ `postgres/init/01-schema.sql` 是 **V12 及之前的基线** ⇒ **V13~V20 的表/列不在里面** | **新环境起容器会缺表** ⇒ 下一格候选（要么把 init 补齐，要么上 Flyway） |
+| C8 | **schema 基线与迁移链对齐** | —— | ✅ | ✅ ★ 站 63 已解：**上了 Flyway**（单一真相 + 启动时自动应用） | —— |
+| C9 | **死表 `cs_knowledge_vector_v5`** | —— | —— | ⚠️ 存量库多一张死表（V3 对齐前的旧向量表，**68 行**历史向量数据），新库不建它 | 唯一剩下的两库差异 ⇒ 清掉要人工确认（**删数据**）⇒ 待用户拍板 |
 | C4 | **取消 / 断连** | `framework/cancellation` | ✅ | ⚠️ 有中断但没做「用户关页面 ⇒ 取消模型调用」 |
 | C5 | **token 计量** | `infra-ai/token` | ✅ 指标 | ⚠️ 只有工具面成本统计 | 每次调用记 prompt/completion token 才能算真成本 |
 | C6 | **VLM / 多模态** | `infra-ai/vlm` | — | ❌ | 电商客服场景（商品图咨询）天然适配 |

@@ -50,8 +50,9 @@ class CorpusConsistencyTest {
 
     /** 迁移文件（按执行顺序，后面的覆盖前面的）。 */
     private static final List<Path> MIGRATIONS = List.of(
-            Path.of("postgres", "migrations", "V4__knowledge_corpus_expansion.sql"),
-            Path.of("postgres", "migrations", "V5__knowledge_corpus_expansion_v2.sql"));
+            // ★ 站 63：迁移文件搬到了 Flyway 的标准位置 / 归档目录
+            Path.of("postgres", "migrations", "_folded_into_v1", "V4__knowledge_corpus_expansion.sql"),
+            Path.of("postgres", "migrations", "_folded_into_v1", "V5__knowledge_corpus_expansion_v2.sql"));
 
     @Test
     @DisplayName("语料文档树：51 份，文件名 = doc_id，首段与迁移逐字一致（后一个迁移覆盖前一个）")

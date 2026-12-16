@@ -148,7 +148,7 @@ FOREIGN KEY (order_no) REFERENCES cs_order(order_no) ON DELETE CASCADE
 
 | 缺口 | 机理 | 影响 |
 |---|---|---|
-| **init 脚本落后于迁移链** | `postgres/init/01-schema.sql` 是 **V12 及之前的基线** ⇒ V13~V20 的表/列（`cs_after_sale_request` / `cs_invoice_request` / `cs_complaint` / `cs_member` / `cs_product` / `cs_handoff` / `approve_note`）**不在里面** | **新环境起容器会缺表** ⇒ 下一格候选 |
+| **init 脚本落后于迁移链** | `postgres/init/01-schema.sql` 是 **V12 及之前的基线** ⇒ V13~V20 的表/列（`cs_after_sale_request` / `cs_invoice_request` / `cs_complaint` / `cs_member` / `cs_product` / `cs_handoff` / `approve_note`）**不在里面** | ~~新环境起容器会缺表~~ ⇒ **★ 站 63 已解**：上了 Flyway（迁移统一在 `src/main/resources/db/migration/`，启动时自动应用），init 脚本退役 |
 | `mvp.rag.enabled=false` 起不来 | `KnowledgeIndexService` 依赖 `KnowledgeIngestService`，而后者被 `@ConditionalOnProperty(mvp.rag.enabled=true)` 条件化 | 关掉向量检索 = 应用直接启动失败（实测） |
 | 答复前的状态核对只覆盖**完成态** | 站 57 的 `SelfCorrectionMiddleware` 只断言「已退款/已到账/已发货/已取消/已开票」 | **审批状态**（已通过/已驳回）没有对应断言 ⇒ 下一格候选 |
 | 发票申请未进审批队列 | 站 59 勘误留下的 | 表、工具、服务、申请单号、审批位都齐了，**只差「进队列」这一步** |

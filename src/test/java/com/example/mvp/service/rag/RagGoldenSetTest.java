@@ -41,7 +41,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class RagGoldenSetTest {
 
-    /** 语料表在 init SQL 里的 doc_id 形态。 */
+    /** 语料表在 V1 基线（Flyway 的 schema 起点）里的 doc_id 形态。 ★ 站 63：原为 init SQL。 */
     private static final Pattern DOC_ID = Pattern.compile("'(kb-[a-z0-9-]+)'");
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
@@ -61,10 +61,10 @@ class RagGoldenSetTest {
         return (List<Map<String, Object>>) root.get("cases");
     }
 
-    /** 语料里的 doc_id（从 init SQL 里解析 —— 那是语料的真相来源）。 */
+    /** 语料里的 doc_id（从 V1 基线里解析 —— 那是语料的真相来源）。 ★ 站 63：原为 init SQL。 */
     private static Set<String> corpusDocIds() throws Exception {
-        Path sql = Path.of("postgres", "init", "01-schema.sql");
-        assertTrue(Files.exists(sql), "找不到 init SQL：" + sql.toAbsolutePath());
+        Path sql = Path.of("src", "main", "resources", "db", "migration", "V1__baseline.sql");
+        assertTrue(Files.exists(sql), "找不到 V1 基线（Flyway 的 schema 起点）：" + sql.toAbsolutePath());
         String text = Files.readString(sql, StandardCharsets.UTF_8);
         Set<String> ids = new LinkedHashSet<>();
         Matcher matcher = DOC_ID.matcher(text);
@@ -146,20 +146,20 @@ class RagGoldenSetTest {
     }
 
     @Test
-    @DisplayName("站21-07 / 站25-01：两份语料副本（init SQL 与 V5 迁移）必须逐字一致")
+    @DisplayName("站21-07 / 站25-01：两份语料副本（V1 基线与 V5 迁移）必须逐字一致")
     void theTwoCorpusCopiesAgree() throws Exception {
-        // ★ 为什么要有这条：语料存在【两个文件】里（init SQL 给新库、V4 迁移给存量库）。
+        // ★ 为什么要有这条：语料存在【两个文件】里（V1 基线给新库、V4/V5 迁移给存量库）。
         //   改了一份忘了另一份 ⇒ 静默通过，而真机跑的是 V4 落库的那份
         //   ⇒ 评测集量的是「A 版语料」，线上跑的是「B 版语料」，两边都不报错。
-        Map<String, String> init = corpusFrom(Path.of("postgres", "init", "01-schema.sql"));
+        Map<String, String> init = corpusFrom(Path.of("src", "main", "resources", "db", "migration", "V1__baseline.sql"));
         // ★ 站 25：真相来源换成 V5（它带全量语料；V4 只带站 21 那 24 条，是历史存档）
-        Map<String, String> migration = corpusFrom(Path.of("postgres", "migrations",
+        Map<String, String> migration = corpusFrom(Path.of("postgres", "migrations", "_folded_into_v1",
                 "V5__knowledge_corpus_expansion_v2.sql"));
         assertEquals(init.keySet(), migration.keySet(),
                 "两份语料的 doc_id 集合不一致（改了一份忘了另一份）");
         for (String docId : init.keySet()) {
             assertEquals(init.get(docId), migration.get(docId),
-                    "语料内容不一致：" + docId + "（init SQL 与 V4 迁移必须是同一份）");
+                    "语料内容不一致：" + docId + "（V1 基线与 V5 迁移必须是同一份）");
         }
     }
 
@@ -191,11 +191,11 @@ class RagGoldenSetTest {
     }
 
     @Test
-    @DisplayName("站21-06：评测集与 init SQL 的 doc_id 集合必须一致（两边同源，别各写各的）")
+    @DisplayName("站21-06：评测集与 V1 基线的 doc_id 集合必须一致（两边同源，别各写各的）")
     void goldenSetAndInitSqlAgree() throws Exception {
         Set<String> corpus = corpusDocIds();
         assertEquals(51, corpus.size(),
-                "语料条数变了（init SQL 是真相来源）—— 评测集也要跟着复核");
+                "语料条数变了（V1 基线是真相来源）—— 评测集也要跟着复核");
     }
 
     // ─────────────────── 站 34：答复口径的判据（mustInclude / mustMatchAny）──────────
@@ -247,7 +247,7 @@ class RagGoldenSetTest {
     @Test
     @DisplayName("站34-02：答复判据必须与语料同源（改政策忘了改判据 ⇒ 门禁红）")
     void answerCriteriaComeFromTheCorpus() throws Exception {
-        Map<String, String> corpus = corpusFrom(Path.of("postgres", "init", "01-schema.sql"));
+        Map<String, String> corpus = corpusFrom(Path.of("src", "main", "resources", "db", "migration", "V1__baseline.sql"));
         List<String> problems = new ArrayList<>();
         for (Map<String, Object> one : cases(goldenSet())) {
             @SuppressWarnings("unchecked")

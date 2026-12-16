@@ -8,10 +8,14 @@ import java.sql.Statement;
 /**
  * ★ 站 26：把一个 SQL 迁移文件应用到本机 PG —— <b>没有 psql 时的替代方案</b>。
  *
+ * <p>★ <b>站 63 之后本脚本是【应急工具】，不是常规路径</b>：
+ * 迁移已由 Flyway 接管（应用启动时自动应用 {@code src/main/resources/db/migration/} 里的文件）
+ * ⇒ 常规改表只要<b>加一个迁移文件</b>，不需要手工执行任何 SQL。</p>
+ *
  * <p>用法（单文件源码模式，不需要编译）：</p>
  * <pre>
  * java -cp "$(cat target/cp-run.txt)" scripts/ApplySql.java \
- *      postgres/migrations/V5__knowledge_corpus_expansion_v2.sql
+ *      src/main/resources/db/migration/V20__application_consistency.sql
  * </pre>
  *
  * <p>⚠️ <b>为什么这个文件在 {@code scripts/} 而不是 {@code target/}</b>：

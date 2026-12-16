@@ -326,6 +326,29 @@
     </dependency>
 
     <!--
+      ★ 站 63：<b>Flyway</b> —— 让【迁移】成为 schema 的唯一真相。
+
+      为什么上它：本项目此前【没有 Flyway】（init 脚本给新库建表 + 迁移文件给老库补表）
+      ⇒ 两份 schema 真相 ⇒ 必然漂移（实测：新环境起容器会缺 V13~V20 的表）。
+
+      ⚠️ 两个要点（Boot 4 / Flyway 10+ 的变化，别踩）：
+      ① <b>spring-boot-starter-flyway 只带 flyway-core</b>；
+         PostgreSQL 的支持从 Flyway 10 起拆成独立模块
+         ⇒ 必须同时引 flyway-database-postgresql，否则运行期报
+           「Unsupported Database: PostgreSQL 17.x」。
+      ② 版本由 Spring Boot 的 BOM 管理（4.1.3 ⇒ Flyway 12.4.0）⇒ <b>不要自己钉版本</b>，
+         钉了会和 Boot 的自动配置脱节。
+    -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-flyway</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.flywaydb</groupId>
+      <artifactId>flyway-database-postgresql</artifactId>
+    </dependency>
+
+    <!--
       ★ 站 9：鉴权依赖。
 
       jjwt 0.13.x 的三个坐标必须同时给（api 是编译期接口，impl/ jackson 是运行期实现），
