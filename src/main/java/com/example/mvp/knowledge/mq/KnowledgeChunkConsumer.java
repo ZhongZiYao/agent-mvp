@@ -1,6 +1,7 @@
 package com.example.mvp.knowledge.mq;
 
 import com.example.mvp.knowledge.service.KnowledgeAdminService;
+import com.example.mvp.service.DeadLetterService;
 import org.apache.rocketmq.spring.annotation.RocketMQMessageListener;
 import org.apache.rocketmq.spring.core.RocketMQListener;
 import org.slf4j.Logger;
@@ -33,8 +34,19 @@ public class KnowledgeChunkConsumer implements RocketMQListener<String> {
 
     private final KnowledgeAdminService adminService;
 
+    /**
+     * ★ 站 68：死信留痕用的服务（可选 —— 没有数据源时消费者本来就不存在）。
+     */
+    private DeadLetterService deadLetterService;
+
     public KnowledgeChunkConsumer(KnowledgeAdminService adminService) {
         this.adminService = adminService;
+    }
+
+    /** ★ 站 68：注入死信服务（可选；单测里直接 new 时不注入也能跑）。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setDeadLetterService(DeadLetterService deadLetterService) {
+        this.deadLetterService = deadLetterService;
     }
 
     @Override
@@ -48,6 +60,15 @@ public class KnowledgeChunkConsumer implements RocketMQListener<String> {
             return;
         }
         // ★ 失败要抛出去 ⇒ RocketMQ 会重试（临时故障自愈）；文档行上的 last_error 同步落库
-        adminService.runIndex(docId, "mq");
+        // ★ 站 68：★ 重试是有限的 ⇒ 重试耗尽消息就没了 ⇒ 先把失败【留痕】再抛
+        try {
+            adminService.runIndex(docId, "mq");
+        } catch (RuntimeException e) {
+            if (deadLetterService != null) {
+                deadLetterService.record("knowledge-chunk", docId,
+                        e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
+            }
+            throw e;
+        }
     }
 }
