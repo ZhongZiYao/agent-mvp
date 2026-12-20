@@ -68,8 +68,9 @@ public class RefundRequestTools {
 
     @Tool(
             name = "submit_refund_request",
-            description = "登记一条待人工复核的退款申请（只写申请单，不执行支付）。"
-                    + "当用户已明确要退款、且 check_refund_eligibility 已返回具备资格时调用。"
+            description = "★ 当用户已明确要退款、且 check_refund_eligibility 已返回具备资格时，"
+                    + "调用本工具登记退款申请（只写申请单，不执行支付）—— 受理不代表获批。"
+                    + ""
                     + "orderNo 形如 SO202611250001；reason 写用户的退款原因；amount 可选，默认按订单全额。"
                     + "⚠️ 本工具【不执行退款、不承诺到账】：它只是把申请登记下来等待人工复核。"
                     + "申请被受理不代表退款获批，更不代表资金已到账 —— 向用户复述时必须说清这一点。"

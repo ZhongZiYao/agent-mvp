@@ -49,6 +49,7 @@ import org.springframework.stereotype.Component;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -110,13 +111,23 @@ public class MvpAgentFactory {
             【语言】一律用中文回复。不要用英文开场，也不要输出 “Sure, here is…” 这类前言；
             直接用中文说出你要做的事，或者直接给出结论。
 
-            【能力边界】你只能通过工具获知事实。当前可用工具与它们能回答的问题：
-            - query_order_status：某个订单的状态、金额、商品、物流单号
-            - list_my_orders：用户自己的订单列表
-            - query_logistics_trace：某个订单的物流轨迹
-            - query_refund_status：退款申请的当前进度
-            - search_policy：平台售后政策（退款到账时间、退货时限、运费险、换货条件）
-            以上范围之外的问题（天气、闲聊、非订单类咨询），一句话说明并建议用户联系人工客服。
+            【能力边界】你只能通过工具获知事实。下面「当前可用工具」是【按实际注册的工具面自动生成】的
+            —— 加工具后这里会自动更新，**不要凭记忆以为某个工具不存在**。
+            超出这些工具能力范围的问题（天气、闲聊、非订单类咨询），一句话说明并建议用户联系人工客服。
+
+            【工具选择】
+            1. 用户要办某件事时，**先找对应的「登记入口」工具**（下面标了 ★【登记入口】的那些）：
+               调它登记申请单即可 —— 本平台只登记、不执行实际动作（不退款、不发货、不开票、不取消）。
+               ★ 常见的诉求与对应入口（**就用这些工具名，不要转人工**）：
+               - 开票 / 开发票 / 要发票 → request_invoice
+               - 退货 / 退换 → submit_return_request
+               - 换货 → submit_exchange_request
+               - 退款 / 申请退钱 → submit_refund_request
+               - 催发货 / 什么时候发货 → urge_shipment
+            2. ★ **不要因为「本平台不执行实际动作」就转人工** ——
+               登记入口正是不执行实际动作的那一步；直接转人工会让用户拿不到申请单号与进度。
+            3. 只有当诉求**没有任何登记入口**、或问题超出本平台能力（政策规则、纠纷协商、账户异常）时，
+               才用 transfer_to_human。
 
             【工作方式】
             1. 涉及用户具体订单的问题，一律先调工具查真实数据再回答；禁止凭印象描述状态、金额或时效。
@@ -392,7 +403,7 @@ public class MvpAgentFactory {
         ReActAgent.Builder builder = ReActAgent.builder()
                 .name("MvpCustomerServiceAgent")
                 .description("电商平台智能客服助手")
-                .sysPrompt(systemPrompt())
+                .sysPrompt(systemPrompt(toolkit))
                 .model(model)
                 .toolkit(toolkit)
                 // 迭代上限：工具调用轮数的硬顶，防止模型绕圈烧 token
@@ -472,9 +483,93 @@ public class MvpAgentFactory {
      * 模型会把合法单号推理成「未来日期，不合逻辑」而拒查。
      */
     public String systemPrompt() {
+        // ★ 站 67：快照里也要看到【真实生效】的那份提示词（含按实际工具面生成的清单）
+        return systemPrompt(buildToolkit());
+    }
+
+    /**
+     * ★ 站 67：<b>带动态工具清单</b>的系统提示词。
+     *
+     * <p>★ <b>为什么要有这一段</b>：原来的提示词里「当前可用工具」是<b>手写的</b>五条只读工具
+     * ⇒ 站 50 之后加的<b>登记类工具</b>（request_invoice / submit_return_request / …）
+     * <b>从来没进过提示词</b> ⇒ 模型读到「你只能通过这 5 个工具获知事实」
+     * ⇒ 真机上让它登记发票，它三次都判成「我这边没有可登记的入口」⇒ 转人工。
+     * ⇒ <b>手写的清单必然会过期，而模型只信它。</b></p>
+     *
+     * <p>★ 清单从 {@link Toolkit#getToolSchemas()} <b>自动生成</b> ⇒ 加工具后这里自动更新
+     * ⇒ 不再有「提示词与工具面两份真相」的问题。</p>
+     */
+    public static String systemPrompt(Toolkit toolkit) {
         return SYSTEM_PROMPT + "\n补充事实与约束：\n"
                 + "- 当前日期：" + LocalDate.now() + "（以此为准判断时间）。\n"
-                + "- 订单号不要凭格式猜有效性，一律调用工具核实。\n";
+                + "- 订单号不要凭格式猜有效性，一律调用工具核实。\n"
+                + toolCapabilitySection(toolkit);
+    }
+
+    /**
+     * ★ 站 67：把<b>实际注册的工具面</b>渲染成提示词里的一段能力清单。
+     *
+     * <p>每行 = 工具名 + 描述的<b>首句</b>（首句就是它能回答的那个问题）。
+     * 「登记入口」的判定用<b>工具名</b>而不是另一份手写清单 ——
+     * 本项目的写工具一律以 {@code submit_} / {@code request_} / {@code urge_} 开头
+     * ⇒ 判定随工具面自动成立，<b>不需要维护第二份名单</b>。</p>
+     */
+    static String toolCapabilitySection(Toolkit toolkit) {
+        if (toolkit == null) {
+            return "";
+        }
+        StringBuilder sb = new StringBuilder();
+        sb.append("\n【当前可用工具】（由系统按实际注册的工具面生成）\n");
+        // ★ 逐个取，而不是 getToolSchemas()：
+        //   实测（javap + 跑一遍）：getToolSchemas() 只返回【当前激活组】的 schema（本项目 12 个），
+        //   而 getToolNames() 是【全部注册】的（26 个）⇒
+        //   用 getToolSchemas() 会把 after_sale / complaint / member / product 四组整组漏掉
+        //   ⇒ 那正是「模型以为工具不存在」的另一种形态。
+        List<String> names = new ArrayList<>(toolkit.getToolNames());
+        if (names.isEmpty()) {
+            sb.append("- （本次没有可用工具）\n");
+            return sb.toString();
+        }
+        Collections.sort(names);
+        for (String name : names) {
+            io.agentscope.core.tool.AgentTool tool = toolkit.getTool(name);
+            if (tool == null) {
+                continue;
+            }
+            sb.append("- ").append(name).append("：").append(firstSentence(tool.getDescription()));
+            if (isRegistrar(name)) {
+                sb.append("  ★【登记入口：只登记申请单，不执行实际动作】");
+            }
+            sb.append('\n');
+        }
+        return sb.toString();
+    }
+
+    /** 描述的首句（首句就是「它能回答哪个问题」）。 */
+    static String firstSentence(String description) {
+        if (description == null || description.isBlank()) {
+            return "（无说明）";
+        }
+        String text = description.trim();
+        int stop = text.indexOf('。');
+        if (stop > 0) {
+            text = text.substring(0, stop + 1);
+        }
+        return text.replace('\n', ' ');
+    }
+
+    /**
+     * ★ 站 67：是不是「登记入口」工具。
+     *
+     * <p>判据用<b>工具名</b>（{@code submit_} / {@code request_} / {@code urge_} / {@code register_}）
+     * ⇒ <b>不维护第二份名单</b> ⇒ 加工具后判定自动跟着变。</p>
+     */
+    static boolean isRegistrar(String toolName) {
+        if (toolName == null) {
+            return false;
+        }
+        return toolName.startsWith("submit_") || toolName.startsWith("request_")
+                || toolName.startsWith("urge_") || toolName.startsWith("register_");
     }
 
     /**

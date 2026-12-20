@@ -47,8 +47,9 @@ public class AfterSaleTools {
 
     @Tool(
             name = "submit_return_request",
-            description = "登记一条待人工复核的退货申请（只写申请单，不回寄、不退款）。"
-                    + "当用户明确要退货时调用；登记前应先用 query_order_status 确认订单存在且属于当前用户，"
+            description = "★ 当用户明确要退货时，调用本工具登记退货申请"
+                    + "（只写申请单，不回寄、不退款）—— 申请被受理不代表退货获批。"
+                    + "登记前应先用 query_order_status 确认订单存在且属于当前用户，"
                     + "orderNo 形如 SO202611250001，reason 写用户的退货原因（原话即可）。"
                     + "⚠️ 本工具【不执行回寄、不退款、不发通知】：回寄地址、运费规则与寄回期限需另行核实；"
                     + "申请被受理不代表退货获批，更不代表退款到账 —— 向用户复述时必须说清这一点。"
@@ -80,8 +81,9 @@ public class AfterSaleTools {
 
     @Tool(
             name = "submit_exchange_request",
-            description = "登记一条待人工复核的换货申请（只写申请单，不换货、不发货）。"
-                    + "当用户明确要换货时调用；登记前应先用 query_order_status 确认订单存在且属于当前用户，"
+            description = "★ 当用户明确要换货时，调用本工具登记换货申请"
+                    + "（只写申请单，不换货、不发货）—— 申请被受理不代表换货获批。"
+                    + "登记前应先用 query_order_status 确认订单存在且属于当前用户，"
                     + "orderNo 形如 SO202611250001，reason 写用户的换货原因，"
                     + "targetSpec 可选，填要换成的规格/颜色/尺码（如「白色 / 标准版」）。"
                     + "⚠️ 本工具【不换货、不发货、不回寄】：库存、换货资格与发货安排需另行核实；"
@@ -286,8 +288,9 @@ public class AfterSaleTools {
 
     @Tool(
             name = "request_invoice",
-            description = "登记一条待开具的发票申请（只写申请单，不开票、不重开、不发送）。"
-                    + "当用户要开发票时调用；登记前应先用 query_order_status 确认订单存在且属于当前用户，"
+            description = "★ 当用户要开发票 / 要发票 / 申请开票时，调用本工具登记发票申请"
+                    + "（只写申请单，不开票、不重开、不发送）—— 本平台不开票，但申请可以登记。"
+                    + "登记前应先用 query_order_status 确认订单存在且属于当前用户，"
                     + "orderNo 形如 SO202611250001，invoiceTitle 是发票抬头（个人姓名或公司名称），"
                     + "taxNo 可选（纳税人识别号，个人开票可不填）。"
                     + "⚠️ 本工具【只登记申请】：受理不代表发票已开具、重开或发送 —— "

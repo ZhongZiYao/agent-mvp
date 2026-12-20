@@ -88,7 +88,35 @@ public class ToolScopeMiddleware implements MiddlewareBase {
             return next.apply(input);
         }
         try {
-            List<ToolSchema> narrowed = narrow(toolkitOf(agent), input.tools(), groups);
+            Toolkit toolkit = toolkitOf(agent);
+            // ★ 站 67：先【激活】本轮命中的组，再取工具面 ——
+            //   原来只做「收窄 input.tools()」，而 input.tools() 里【只有默认激活组】的工具
+            //   ⇒ after_sale / complaint / member / product 四组【从来没被模型看见过】
+            //   ⇒ 路由命中了也没用（真机实测：模型调 request_invoice 被框架拒绝 ——
+            //     「Unauthorized tool call: 'request_invoice' is not available」）。
+            //
+            //   ★ 激活用框架的 setActiveGroups（框架本来就有这个机制，站内没人用过）。
+            //   ★ 竞态：toolkit 是【每个请求新建】的（工厂每次 create 一个 Agent + 一个 Toolkit）
+            //     ⇒ 不会跨请求互相影响；同一请求内多轮推理各自按本轮的关键词重算 ⇒ 一致。
+            if (toolkit != null) {
+                toolkit.setActiveGroups(groups);
+            }
+            // ★ 站 67（★ 决定性的一处）：把激活组写进【状态的 ToolContextState】——
+            //   框架执行期判定「这个工具可不可用」读的就是这里
+            //   （javap 反编译 ToolExecutor#resolveActiveGroups：
+            //     RuntimeContext.getAgentState().getToolContext().getActivatedGroups()），
+            //   ⚠️ 不是 toolkit 的 activeGroups ⇒ 只调 setActiveGroups 不够
+            //   ⇒ 真机症状：模型看得见 request_invoice（我们已让它看得见）、
+            //     调它却被框架拒绝：「Unauthorized tool call: 'request_invoice' is not available」。
+            //   ⇒ 两处都要写：toolkit（决定【看得见】）+ 状态（决定【调得动】）。
+            if (ctx != null) {
+                io.agentscope.core.state.AgentState agentState = ctx.getAgentState();
+                if (agentState != null && agentState.getToolContext() != null) {
+                    agentState.getToolContext().setActivatedGroups(new ArrayList<>(groups));
+                }
+            }
+            List<ToolSchema> all = toolkit == null ? input.tools() : toolkit.getToolSchemas();
+            List<ToolSchema> narrowed = narrow(toolkit, all, groups);
             if (narrowed == null) {
                 return next.apply(input);
             }
@@ -150,7 +178,10 @@ public class ToolScopeMiddleware implements MiddlewareBase {
         List<ToolSchema> narrowed = tools.stream()
                 .filter(tool -> allowed.contains(tool.getName()) || !grouped.contains(tool.getName()))
                 .toList();
-        if (narrowed.isEmpty() || narrowed.size() == tools.size()) {
+        // ★ 站 67：只有「一个工具都不剩」才放弃收窄。
+        //   旧写法「数量没变就放弃」在【先激活】之后会把新激活的工具又还回去
+        //   ⇒ 激活等于白做（这正是站 50 那套路由从未生效的原因之一）。
+        if (narrowed.isEmpty()) {
             return null;
         }
         return narrowed;
