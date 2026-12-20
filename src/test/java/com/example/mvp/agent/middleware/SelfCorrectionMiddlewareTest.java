@@ -41,6 +41,15 @@ class SelfCorrectionMiddlewareTest {
     /** 订单真的已发货时的输出。 */
     private static final String ORDER_SHIPPED = "订单 SO2026120894433701：当前状态：已发货；商品：机械键盘；金额：128.00 元";
 
+    // ── 站 65：审批态断言用的【真实工具输出】（照抄三处 describeStatus 的措辞）──
+    /** 退款申请被批准后的真实输出（RefundService#describeStatus：APPROVED）。 */
+    private static final String REFUND_APPROVED = "退款单 RF20261216000123（订单 SO2026120894433701）"
+            + " 状态：审核已通过，等待退款执行（资金尚未到账，到账时间以支付渠道为准）；退款金额：299.00 元";
+    /** 售后申请被驳回后的真实输出（AfterSaleService#describeStatus：REJECTED）。 */
+    private static final String AFTER_SALE_REJECTED = "退货申请（订单 SO2026120894433701） 状态：复核未通过；申请原因：拍错了";
+    /** 发票已开具的真实输出（InvoiceService#describeStatus：ISSUED）。 */
+    private static final String INVOICE_ISSUED = "发票申请（订单 SO2026120894433701） 状态：已开具";
+
     private static SelfCorrectionMiddleware middleware() {
         return new SelfCorrectionMiddleware(GuardProperties.defaults());
     }
@@ -304,5 +313,119 @@ class SelfCorrectionMiddlewareTest {
         assertTrue(reply.contains("款项尚未到账"), "应纠正到账：" + reply);
         assertTrue(reply.contains("发货状态未得到查询结果支撑"), "应纠正发货：" + reply);
         assertEquals(3, mw.correctedOperations().size());
+    }
+
+    // ──────────────────────────────────────────────────────────────
+    // 站 65：审批态断言（站 57 只拦完成态 ⇒ 审批态没人管）
+    // ──────────────────────────────────────────────────────────────
+
+    @Test
+    @DisplayName("站65-01：★审批通过 · 无据 ⇒ 追加纠正说明（模型凭空说「审核已通过」）")
+    void approvalApprovedWithoutEvidenceGetsCorrection() {
+        SelfCorrectionMiddleware mw = middleware();
+        RuntimeContext context = ctx();
+        List<AgentEvent> out = drive(mw, context, "",
+                List.of(result("您的退款申请审核已通过，我们会尽快为您处理。")));
+
+        String reply = finalText(out);
+        assertTrue(reply.contains("更正"), "无据的审批断言应被纠正：" + reply);
+        assertTrue(reply.contains("审批结果未得到查询结果支撑"), "纠正说明要说清是审批状态没依据：" + reply);
+        assertEquals(1, mw.correctedCount());
+        assertTrue(mw.correctedOperations().contains("审批通过"),
+                "分类应记成「审批通过」：" + mw.correctedOperations());
+    }
+
+    @Test
+    @DisplayName("站65-02：★审批通过 · 有据 ⇒ 放行（转述工具真实状态不是编造）")
+    void approvalApprovedWithEvidencePassesThrough() {
+        SelfCorrectionMiddleware mw = middleware();
+        RuntimeContext context = ctx();
+        List<AgentEvent> out = drive(mw, context, REFUND_APPROVED,
+                List.of(result("您的退款申请审核已通过，资金到账时间以支付渠道为准。")));
+
+        assertEquals(0, mw.correctedCount(),
+                "工具结果里确实有「审核已通过」⇒ 不该纠正：" + finalText(out));
+    }
+
+    @Test
+    @DisplayName("站65-03：★审批驳回 · 无据 ⇒ 追加纠正说明")
+    void approvalRejectedWithoutEvidenceGetsCorrection() {
+        SelfCorrectionMiddleware mw = middleware();
+        RuntimeContext context = ctx();
+        List<AgentEvent> out = drive(mw, context, "",
+                List.of(result("您的售后申请已被驳回了。")));
+
+        String reply = finalText(out);
+        assertTrue(reply.contains("更正"), "无据的驳回断言应被纠正：" + reply);
+        assertEquals(1, mw.correctedCount());
+        assertTrue(mw.correctedOperations().contains("审批驳回"),
+                "分类应记成「审批驳回」：" + mw.correctedOperations());
+    }
+
+    @Test
+    @DisplayName("站65-04：★审批驳回 · 有据 ⇒ 放行（售后的真实措辞是「复核未通过」）")
+    void approvalRejectedWithEvidencePassesThrough() {
+        SelfCorrectionMiddleware mw = middleware();
+        RuntimeContext context = ctx();
+        List<AgentEvent> out = drive(mw, context, AFTER_SALE_REJECTED,
+                List.of(result("您的售后申请复核未通过，原因是拍错了。")));
+
+        assertEquals(0, mw.correctedCount(),
+                "工具结果里确实有「复核未通过」⇒ 不该纠正：" + finalText(out));
+    }
+
+    @Test
+    @DisplayName("站65-05：★发票「已开具」有据 ⇒ 放行（★ 修掉原「开票」断言的误伤）")
+    void invoiceIssuedWithEvidencePassesThrough() {
+        SelfCorrectionMiddleware mw = middleware();
+        RuntimeContext context = ctx();
+        List<AgentEvent> out = drive(mw, context, INVOICE_ISSUED,
+                List.of(result("您的发票已开具，抬头与您登记的一致。")));
+
+        assertEquals(0, mw.correctedCount(),
+                "★ 发票的真实文案就是「已开具」⇒ 模型如实转述不该被纠正：" + finalText(out));
+    }
+
+    @Test
+    @DisplayName("站65-06：条件句不误伤（「如果审核已通过…」是【提及】不是断言）")
+    void conditionalSentenceIsNotAClaim() {
+        SelfCorrectionMiddleware mw = middleware();
+        RuntimeContext context = ctx();
+        List<AgentEvent> out = drive(mw, context, "",
+                List.of(result("如果审核已通过，我们就第一时间通知您。")));
+
+        assertEquals(0, mw.correctedCount(),
+                "条件句不是断言 ⇒ 不该纠正：" + finalText(out));
+    }
+
+    @Test
+    @DisplayName("站65-07：「未通过审核」要判成【驳回】方向，不能判成「审批通过」")
+    void notApprovedIsNotApprovedClaim() {
+        SelfCorrectionMiddleware mw = middleware();
+        RuntimeContext context = ctx();
+        List<AgentEvent> out = drive(mw, context, "",
+                List.of(result("您的申请未通过审核，原因是发票抬头不符。")));
+
+        // ★ 这句话本身是【审批状态陈述】⇒ 无据时该拦（拦住是对的）
+        assertEquals(1, mw.correctedCount(),
+                "无据的审批状态陈述该拦：" + finalText(out));
+        // ★ 但方向不能搞反：它是「驳回」，不是「通过」
+        assertTrue(mw.correctedOperations().contains("审批驳回"),
+                "应判成「审批驳回」：" + mw.correctedOperations());
+        assertFalse(mw.correctedOperations().contains("审批通过"),
+                "★ 方向不能搞反：「未通过」不是「通过」：" + mw.correctedOperations());
+    }
+
+    @Test
+    @DisplayName("站65-08：回归 —— 完成态断言不受影响（站 57 的行为不变）")
+    void completionAssertionStillWorks() {
+        SelfCorrectionMiddleware mw = middleware();
+        RuntimeContext context = ctx();
+        List<AgentEvent> out = drive(mw, context, "",
+                List.of(result("您的订单已发货。")));
+
+        assertEquals(1, mw.correctedCount());
+        assertTrue(mw.correctedOperations().contains("发货"),
+                "完成态断言仍要拦：" + mw.correctedOperations());
     }
 }
