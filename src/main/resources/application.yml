@@ -285,6 +285,16 @@ mvp:
     # 定时清理开关（清理间隔由 cleanup-interval-ms 控制）
     cleanup-enabled: ${MVP_LONG_TERM_MEMORY_CLEANUP_ENABLED:true}
 
+  # ── 站 69：MCP 工具接入（工具面可扩展）────────────────────
+  # ★ 外部服务按 MCP 协议提供工具 ⇒ 本项目【不改 Java 代码】就能多出能力。
+  #   本项目自带一个最小的只读 server：scripts/mcp_policy_server.py（零依赖，stdio 传输）。
+  #   ⚠️ MCP 走 stdio = 起一个子进程 ⇒ command 要能在 PATH 上找到（CI 上是 python3）。
+  #   ⚠️ 开关关掉或 server 不可用 ⇒ 不挂 MCP 工具，应用照常起（可选能力不拖垮启动）。
+  mcp:
+    enabled: ${MVP_MCP_ENABLED:false}
+    command: ${MVP_MCP_COMMAND:python}
+    args: ${MVP_MCP_ARGS:scripts/mcp_policy_server.py}
+
   # ── 站 5：会话状态存储选型 ────────────────────────────────
   # 框架给了接口 + 四个现成实现（InMemory / JsonFile / Redis / MySQL），
   # 持久化不用自造 —— 这里只做选型：

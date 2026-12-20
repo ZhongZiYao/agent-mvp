@@ -204,6 +204,12 @@ public class MvpAgentFactory {
     private KnowledgeTools knowledgeTools;
 
     /**
+     * ★ 站 69：MCP 客户端（可选）——
+     * 走 setter 注入 ⇒ 本类在测试里十几处直接 {@code new MvpAgentFactory(...)} 不用改。
+     */
+    private McpPolicyClient mcpPolicyClient;
+
+    /**
      * ★ 站 50：退款域新工具（可选依赖，由 setter 装配）。
      *
      * <p>两个工具合起来是一条<b>闭环</b>：资格校验 → 登记申请 → 查进度；
@@ -298,6 +304,12 @@ public class MvpAgentFactory {
                 orderActionProvider == null ? null : orderActionProvider.getIfAvailable());
         this.productTools = new ProductTools(
                 productProvider == null ? null : productProvider.getIfAvailable());
+    }
+
+    /** ★ 站 69：注入 MCP 客户端（可选；没有就不挂 MCP 工具）。 */
+    @Autowired(required = false)
+    public void setMcpPolicyClient(McpPolicyClient mcpPolicyClient) {
+        this.mcpPolicyClient = mcpPolicyClient;
     }
 
     /** ★ 站 27：注入 RAG 参数（可选依赖，缺失也不影响启动）。 */
@@ -474,6 +486,19 @@ public class MvpAgentFactory {
                 refundRequestTools, refundIntakeTools, knowledgeTools,
                 rememberMemoryTool, handoffTools, afterSaleTools, complaintTools,
                 memberTools, orderActionTools, productTools);
+        // ★ 站 69：把【外部 MCP server 的工具】也挂进工具面 ——
+        //   这是「工具面可扩展」的落地：外部服务按 MCP 协议提供工具，本项目不改代码。
+        //   ⚠️ MCP 不可用 ⇒ 跳过（不挂），应用照常起（不让一个可选能力拖垮启动）。
+        if (mcpPolicyClient != null) {
+            io.agentscope.core.tool.mcp.McpClientWrapper wrapper = mcpPolicyClient.wrapper();
+            if (wrapper != null) {
+                try {
+                    toolkit.registerMcpClient(wrapper).block();
+                } catch (Exception e) {
+                    // ★ 注册失败 ⇒ 本次不挂（应用照常起；McpPolicyClient 里已经记过日志）
+                }
+            }
+        }
         return toolkit;
     }
     /**
