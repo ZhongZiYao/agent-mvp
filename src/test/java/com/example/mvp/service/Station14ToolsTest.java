@@ -6,6 +6,7 @@ import com.example.mvp.service.rag.RagChunk;
 import com.example.mvp.agent.tool.LogisticsTools;
 import com.example.mvp.agent.tool.OrderTools;
 import com.example.mvp.agent.tool.RefundTools;
+import com.example.mvp.dao.entity.InvoiceRequestDO;
 import com.example.mvp.dao.entity.KnowledgePO;
 import com.example.mvp.dao.entity.LogisticsTracePO;
 import com.example.mvp.dao.entity.OrderPO;
@@ -82,6 +83,57 @@ class Station14ToolsTest {
                 return all.stream().filter(o -> status.equals(o.getStatus())).limit(limit).toList();
             }
         }));
+    }
+
+    /**
+     * ★ 站 66：订单查询工具也要带发票申请状态。
+     *
+     * <p>真机实测的形状：模型问「我的订单 SO… 的发票申请批了吗」走的是
+     * {@code query_order_status}（问句里「订单」最显眼），
+     * <b>不是</b>退款查询工具 ⇒ 发票状态必须挂在这条路上。</p>
+     */
+    private static OrderTools ordersWithInvoice(InvoiceRequestDO invoice) {
+        OrderTools tools = ordersOwnedByAlice();
+        tools.setInvoiceService(new InvoiceService(null, new InvoiceService.InvoiceQuery() {
+            @Override
+            public Optional<InvoiceRequestDO> findPending(String orderNo, String userId) {
+                return Optional.empty();
+            }
+
+            @Override
+            public void insert(InvoiceRequestDO row) {
+                // 不落库（单测不连库）
+            }
+
+            @Override
+            public List<InvoiceRequestDO> listByOrder(String orderNo, String userId) {
+                return invoice != null && "u-alice".equals(userId) ? List.of(invoice) : List.of();
+            }
+        }));
+        return tools;
+    }
+
+    @Test
+    @DisplayName("站66-09：订单查询的输出里也要带发票申请状态与复核意见")
+    void orderQueryAlsoShowsInvoiceRequests() {
+        InvoiceRequestDO invoice = new InvoiceRequestDO();
+        invoice.setId(3L);
+        invoice.setInvoiceNo("IV20261220001");
+        invoice.setOrderNo("SO202611250001");
+        invoice.setUserId("u-alice");
+        invoice.setInvoiceTitle("杭州某某科技有限公司");
+        invoice.setStatus(InvoiceService.STATUS_APPROVED);
+        invoice.setApproveNote("同意开票");
+        invoice.setApproveTime(LocalDateTime.now());
+        invoice.setCreateTime(LocalDateTime.now().minusDays(1));
+
+        OrderTools tools = ordersWithInvoice(invoice);
+
+        String out = tools.queryOrderStatus("SO202611250001", ctx("u-alice"));
+
+        assertTrue(out.contains("IV20261220001"), "★ 输出里要有发票申请单号：" + out);
+        assertTrue(out.contains("复核已通过"), "★ 发票的审批状态要能看到：" + out);
+        assertTrue(out.contains("同意开票"), "★ 复核意见要能看到：" + out);
     }
 
     @Test
@@ -191,6 +243,46 @@ class Station14ToolsTest {
         return new RefundTools(orderService, refundService);
     }
 
+    /**
+     * ★ 站 66：带发票服务的退款查询工具。
+     *
+     * <p>「发票」关键词落在 after_sale 工具组，但用户可能拿订单号去问退款工具
+     * ⇒ 发票申请的状态也必须在那份输出里（站 60 的「模型选哪个查询工具都拿得到」）。</p>
+     */
+    private static RefundTools refundToolsWithInvoice(RefundPO refund, InvoiceRequestDO invoice) {
+        OrderService orderService = new OrderService((orderNo, uid) ->
+                Optional.of(order(orderNo, uid, "PAID", null)));
+        RefundService refundService = new RefundService(new RefundService.RefundQuery() {
+            @Override
+            public Optional<RefundPO> findByRefundNo(String refundNo, String userId) {
+                return refund != null && "u-alice".equals(userId) && refundNo.equals(refund.getRefundNo())
+                        ? Optional.of(refund) : Optional.empty();
+            }
+
+            @Override
+            public List<RefundPO> listByOrderNo(String orderNo, String userId) {
+                return refund != null && "u-alice".equals(userId) ? List.of(refund) : List.of();
+            }
+        });
+        InvoiceService invoiceService = new InvoiceService(null, new InvoiceService.InvoiceQuery() {
+            @Override
+            public Optional<InvoiceRequestDO> findPending(String orderNo, String userId) {
+                return Optional.empty();
+            }
+
+            @Override
+            public void insert(InvoiceRequestDO row) {
+                // 不落库（单测不连库）
+            }
+
+            @Override
+            public List<InvoiceRequestDO> listByOrder(String orderNo, String userId) {
+                return invoice != null && "u-alice".equals(userId) ? List.of(invoice) : List.of();
+            }
+        });
+        return new RefundTools(orderService, refundService, invoiceService);
+    }
+
     private static RefundPO refund(String status) {
         RefundPO po = new RefundPO();
         po.setRefundNo("RF202611250001");
@@ -236,6 +328,30 @@ class Station14ToolsTest {
 
         assertTrue(out.contains("没有退款申请"), "实际: " + out);
         assertTrue(out.contains("人工"), "没有退款单时不能假装能办理，要指向人工");
+    }
+
+    @Test
+    @DisplayName("站66-08：退款查询的输出里也要带发票申请状态与复核意见（用户问发票批了吗）")
+    void refundQueryAlsoShowsInvoiceRequests() {
+        InvoiceRequestDO invoice = new InvoiceRequestDO();
+        invoice.setId(3L);
+        invoice.setInvoiceNo("IV20261220001");
+        invoice.setOrderNo("SO202611250002");
+        invoice.setUserId("u-alice");
+        invoice.setInvoiceTitle("杭州某某科技有限公司");
+        invoice.setStatus(InvoiceService.STATUS_APPROVED);
+        invoice.setApproveNote("同意开票");
+        invoice.setApproveTime(LocalDateTime.now());
+        invoice.setCreateTime(LocalDateTime.now().minusDays(1));
+
+        RefundTools tools = refundToolsWithInvoice(refund("APPLYING"), invoice);
+
+        String out = tools.queryRefundStatus("SO202611250002", null, ctx("u-alice"));
+
+        assertTrue(out.contains("IV20261220001"), "★ 输出里要有发票申请单号：" + out);
+        assertTrue(out.contains("复核已通过"), "★ 发票的审批状态要能看到：" + out);
+        assertTrue(out.contains("同意开票"), "★ 复核意见要能看到：" + out);
+        assertTrue(out.contains("杭州某某科技有限公司"), "发票抬头要能看到：" + out);
     }
 
     // ================= 政策检索 =================

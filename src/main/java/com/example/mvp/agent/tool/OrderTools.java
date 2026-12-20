@@ -60,9 +60,24 @@ public class OrderTools {
      */
     private com.example.mvp.service.AfterSaleService afterSaleService;
 
+    /**
+     * ★ 站 66：发票服务（可选）——
+     *
+     * <p>★ <b>为什么订单查询也要带发票申请</b>：真机实测里，模型问「我的订单 SO… 的发票申请批了吗」
+     * 走的是 <b>{@code query_order_status}</b>（它带了订单号），<b>不是</b>退款查询工具
+     * ⇒ 只在退款查询工具里带发票，模型照样查不到。
+     * ⇒ 站 60 的纪律（「模型选哪个查询工具都拿得到」）在这里要补齐第三条线。</p>
+     */
+    private com.example.mvp.service.InvoiceService invoiceService;
+
     /** 装配用：注入售后申请查询（可选）。 */
     public void setAfterSaleService(com.example.mvp.service.AfterSaleService afterSaleService) {
         this.afterSaleService = afterSaleService;
+    }
+
+    /** ★ 站 66：注入发票服务（可选；没有数据源时工具走降级路径）。 */
+    public void setInvoiceService(com.example.mvp.service.InvoiceService invoiceService) {
+        this.invoiceService = invoiceService;
     }
 
     /**
@@ -133,6 +148,8 @@ public class OrderTools {
             }
             // ★ 站 60：顺带带上该订单的售后申请进度（模型最常走这条路 ⇒ 答案就在手边）
             appendAfterSaleRequests(sb, order.getOrderNo(), userId);
+            // ★ 站 66：发票申请也带上一份（模型可能只走订单查询这条路）
+            appendInvoiceRequests(sb, order.getOrderNo(), userId);
             // ⚠️ 收货电话【不】在这里加 —— 出站脱敏由 RedactionMiddleware 统一处理。
             //    在这里脱敏会与中间件脱敏叠加，且审计留痕会记下未脱敏的原文。
             return sb.toString();
@@ -158,6 +175,34 @@ public class OrderTools {
      * <p>没有申请 ⇒ <b>什么都不加</b>（不要写「暂无申请」——
      * 那会让模型把「没查到」说成「确定没有」）。</p>
      */
+    /**
+     * ★ 站 66：把该订单的<b>发票申请</b>状态接在订单信息后面。
+     *
+     * <p>没有申请 ⇒ <b>什么都不加</b>（不写「暂无申请」——
+     * 那会让模型把「没查到」说成「确定没有」；站 60 定下的口径）。</p>
+     */
+    private void appendInvoiceRequests(StringBuilder sb, String orderNo, String userId) {
+        if (invoiceService == null) {
+            return;
+        }
+        try {
+            java.util.List<com.example.mvp.dao.entity.InvoiceRequestDO> requests =
+                    invoiceService.listByOrder(orderNo, userId);
+            if (requests == null || requests.isEmpty()) {
+                return;
+            }
+            sb.append("\n该订单另有发票申请 ").append(requests.size()).append(" 笔：");
+            for (int i = 0; i < requests.size(); i++) {
+                if (i > 0) {
+                    sb.append('、');
+                }
+                sb.append(invoiceService.describeRequest(requests.get(i)));
+            }
+        } catch (RuntimeException e) {
+            // 查不到发票申请不该让「订单查询」整个查不出来 ⇒ 降级为不追加
+        }
+    }
+
     private void appendAfterSaleRequests(StringBuilder sb, String orderNo, String userId) {
         if (afterSaleService == null) {
             return;

@@ -12,6 +12,7 @@ import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.ThreadLocalRandom;
 
@@ -35,6 +36,15 @@ public class InvoiceService {
     /** 状态：待开具（本服务唯一写入的状态）。 */
     public static final String STATUS_PENDING_REVIEW = "PENDING_REVIEW";
 
+    /**
+     * ★ 站 66：<b>复核通过（待人工开具）</b>。
+     *
+     * <p>⚠️ <b>为什么不能复用 {@code ISSUED}</b>：{@code ISSUED} 是「票已开」的<b>渠道事实态</b>，
+     * 而本平台<b>不开票</b> ⇒ 两者混用就是把「人批了」说成「票开了」——
+     * 正是站 65 那类「状态说错」的幻觉。</p>
+     */
+    public static final String STATUS_APPROVED = "APPROVED";
+
     private static final DateTimeFormatter NO_FMT = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
 
     /** 窄接口 —— 生产走 MyBatis，单测注入假实现。 */
@@ -45,6 +55,21 @@ public class InvoiceService {
 
         /** 写入一条申请。 */
         void insert(InvoiceRequestDO row);
+
+        /**
+         * ★ 站 66：该订单上的<b>全部</b>发票申请（用户侧查询用 —— 不限状态）。
+         *
+         * <p>为什么不限状态：用户问「我的发票批了吗」时，
+         * <b>已驳回</b>的那条也要能看到（否则用户永远不知道自己被驳回了）。</p>
+         *
+         * <p>⚠️ <b>做成 default 而不是抽象方法</b>：窄接口加抽象方法 ⇒
+         * 所有实现方（含别处的测试假实现）都得改 ⇒ 就是站 7 记过的
+         * 「改一处、动全身」。default 让<b>既有实现不受影响</b>
+         * （没有这个能力的实现方一律返回空列表 ⇒ 降级而不是编译不过）。</p>
+         */
+        default List<InvoiceRequestDO> listByOrder(String orderNo, String userId) {
+            return List.of();
+        }
     }
 
     private final OrderService orderService;
@@ -71,6 +96,17 @@ public class InvoiceService {
                     throw new ServiceException(ErrorCode.INTERNAL_ERROR, "发票服务不可用（数据库未配置）");
                 }
                 mapper.insert(row);
+            }
+
+            @Override
+            public List<InvoiceRequestDO> listByOrder(String orderNo, String userId) {
+                if (mapper == null) {
+                    throw new ServiceException(ErrorCode.INTERNAL_ERROR, "发票服务不可用（数据库未配置）");
+                }
+                return mapper.selectList(new LambdaQueryWrapper<InvoiceRequestDO>()
+                        .eq(InvoiceRequestDO::getOrderNo, orderNo)
+                        .eq(InvoiceRequestDO::getUserId, userId)
+                        .orderByAsc(InvoiceRequestDO::getId));
             }
         });
     }
@@ -142,9 +178,55 @@ public class InvoiceService {
         }
         return switch (status) {
             case STATUS_PENDING_REVIEW -> "待开具（受理不代表发票已开具、重开或发送）";
+            // ★ 站 66：审批通过 ⇒ 复核通过、但**票还没开**（本平台不开票）
+            //   措辞含「复核已通过」⇒ 与站 65 的【审批通过】证据词对齐
+            //   ⇒ 模型如实转述它时，自检件认得出「有据」，不会误伤。
+            case STATUS_APPROVED -> "复核已通过（待人工开具，本平台不代为开票）";
             case "ISSUED" -> "已开具";
             case "REJECTED" -> "申请未通过";
             default -> "状态未知（" + status + "）";
         };
+    }
+
+    /**
+     * ★ 站 66：该订单上的发票申请（<b>不限状态</b>，含已驳回的那条）。
+     *
+     * <p>用户问「我的发票批了吗 / 为什么被驳回」时，用户侧工具要能答得出来
+     * ⇒ 已驳回的那条也必须能看到。</p>
+     */
+    public List<InvoiceRequestDO> listByOrder(String orderNo, String userId) {
+        if (orderNo == null || orderNo.isBlank() || userId == null || userId.isBlank()) {
+            return List.of();
+        }
+        return query.listByOrder(orderNo, userId);
+    }
+
+    /**
+     * ★ 站 66：一笔发票申请的人话描述（<b>含复核意见 / 驳回理由</b>）。
+     *
+     * <p>与 {@code RefundService#describe} / {@code AfterSaleService#describeRequest} 同口径：
+     * 用户被驳回时最想知道「为什么」⇒ 理由必须能被用户看到。</p>
+     */
+    public String describeRequest(InvoiceRequestDO row) {
+        if (row == null) {
+            return "状态未知";
+        }
+        StringBuilder sb = new StringBuilder();
+        sb.append("发票申请 ").append(row.getInvoiceNo())
+                .append("（订单 ").append(row.getOrderNo()).append("）")
+                .append(" 状态：").append(describeStatus(row));
+        if (row.getInvoiceTitle() != null && !row.getInvoiceTitle().isBlank()) {
+            sb.append("；发票抬头：").append(row.getInvoiceTitle());
+        }
+        if (row.getCreateTime() != null) {
+            sb.append("；申请时间：").append(row.getCreateTime().format(NO_FMT));
+        }
+        if (row.getApproveTime() != null) {
+            sb.append("；复核时间：").append(row.getApproveTime().format(NO_FMT));
+        }
+        if (row.getApproveNote() != null && !row.getApproveNote().isBlank()) {
+            sb.append("；复核意见：").append(row.getApproveNote());
+        }
+        return sb.toString();
     }
 }

@@ -207,9 +207,15 @@ public class AfterSaleTools {
                 }
             }
             if (matched.isEmpty()) {
-                return "订单 " + safeOrderNo + " 名下没有你提交的"
-                        + (wantedKind == null ? "售后申请" : (wantedKind.equals("RETURN") ? "退货申请" : "换货申请"))
-                        + "。如需申请，请在订单详情页发起或联系人工客服。";
+                // ★ 站 66：售后没有也要把【发票申请】带上 ——
+                //   用户问的是「这个订单的申请批了吗」，发票是其中一条线
+                //   ⇒ 不能因为「没有售后申请」就把发票状态一起吞掉。
+                StringBuilder empty = new StringBuilder();
+                empty.append("订单 ").append(safeOrderNo).append(" 名下没有你提交的")
+                        .append(wantedKind == null ? "售后申请" : (wantedKind.equals("RETURN") ? "退货申请" : "换货申请"))
+                        .append("。如需申请，请在订单详情页发起或联系人工客服。");
+                appendInvoiceRequests(empty, safeOrderNo, userId);
+                return empty.toString();
             }
             StringBuilder sb = new StringBuilder();
             sb.append("订单 ").append(safeOrderNo).append(" 名下共有 ").append(matched.size())
@@ -217,9 +223,38 @@ public class AfterSaleTools {
             for (AfterSaleRequestDO row : matched) {
                 sb.append("- ").append(describe(row)).append('\n');
             }
+            // ★ 站 66：发票申请也带上一份（「发票」关键词本来就落在这一组工具里）
+            appendInvoiceRequests(sb, safeOrderNo, userId);
             return sb.toString().trim();
         } catch (AbstractException e) {
             return "查询失败：" + e.getMessage();
+        }
+    }
+
+    /**
+     * ★ 站 66：把该订单的<b>发票申请</b>状态接在后面。
+     *
+     * <p>没有申请 ⇒ <b>什么都不加</b>（不写「暂无申请」——
+     * 那会让模型把「没查到」说成「确定没有」）。</p>
+     */
+    private void appendInvoiceRequests(StringBuilder sb, String orderNo, String userId) {
+        if (invoiceService == null || orderNo == null || orderNo.isBlank()) {
+            return;
+        }
+        try {
+            List<InvoiceRequestDO> requests = invoiceService.listByOrder(orderNo, userId);
+            if (requests == null || requests.isEmpty()) {
+                return;
+            }
+            sb.append("\n该订单另有发票申请 ").append(requests.size()).append(" 笔：");
+            for (int i = 0; i < requests.size(); i++) {
+                if (i > 0) {
+                    sb.append('、');
+                }
+                sb.append(invoiceService.describeRequest(requests.get(i)));
+            }
+        } catch (RuntimeException e) {
+            // 查不到发票申请不该让「售后申请」整个查不出来 ⇒ 降级为不追加
         }
     }
 
@@ -257,7 +292,11 @@ public class AfterSaleTools {
                     + "taxNo 可选（纳税人识别号，个人开票可不填）。"
                     + "⚠️ 本工具【只登记申请】：受理不代表发票已开具、重开或发送 —— "
                     + "不能向用户承诺「已开票」「已寄出」。"
-                    + "⚠️ 该订单已有待开具的发票申请时，本工具会【拒绝登记】，此时应把拒绝原因如实转述。")
+                    + "⚠️ 该订单已有待开具的发票申请时，本工具会【拒绝登记】，此时应把拒绝原因如实转述。"
+                    // ★ 站 66：真机两次都选了【转人工】而不是本工具 ⇒ 加这句把「入口」讲清楚：
+                    //   「只登记、不开票」被模型读成了「平台没有开票入口」⇒ 用户拿不到申请单号。
+                    + "★ 用户说「开发票 / 要发票 / 发票怎么开」时，【本工具就是入口】："
+                    + "登记后由人工复核并开具；转人工会让用户拿不到申请单号与进度。")
     public String requestInvoice(
             @ToolParam(name = "orderNo", description = "订单号，形如 SO202611250001")
             String orderNo,

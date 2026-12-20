@@ -22,7 +22,15 @@ public enum ApprovalKind {
     REFUND("退款申请"),
 
     /** 售后申请：退货 / 换货（{@code cs_after_sale_request}）。 */
-    AFTER_SALE("售后申请");
+    AFTER_SALE("售后申请"),
+
+    /**
+     * ★ 站 66：发票申请（{@code cs_invoice_request}）。
+     *
+     * <p>站 59 的勘误里写着「发票其实有工具与服务，缺的是<b>进队列</b>这一步」——
+     * 这一站补的就是它 ⇒ 退款 / 售后 / 发票三条线的审批口径从此一致。</p>
+     */
+    INVOICE("发票申请");
 
     private final String label;
 

@@ -25,7 +25,7 @@ public final class ToolCatalog {
         registerAll(toolkit,
                 new OrderTools(null),
                 new LogisticsTools(null, null),
-                new RefundTools(null, null),
+                new RefundTools(null, null, null),
                 new RefundRequestTools(null, null),
                 new RefundIntakeTools(null),
                 new KnowledgeTools(null),

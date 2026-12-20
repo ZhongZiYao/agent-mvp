@@ -2,6 +2,7 @@ package com.example.mvp.agent.tool;
 
 import com.example.mvp.dao.entity.RefundPO;
 import com.example.mvp.exception.AbstractException;
+import com.example.mvp.service.InvoiceService;
 import com.example.mvp.service.OrderService;
 import com.example.mvp.service.RefundService;
 import io.agentscope.core.agent.RuntimeContext;
@@ -27,6 +28,14 @@ public class RefundTools {
 
     private final OrderService orderService;
     private final RefundService refundService;
+    /**
+     * ★ 站 66：发票服务（可选）。
+     *
+     * <p>用户问「我的发票批了吗」时，模型可能选<b>这个</b>工具（订单号是它给的）
+     * ⇒ 发票申请的状态也必须在这里能看到
+     * ⇒ 站 60 的「模型选哪个查询工具都拿得到」原则，三条线一致。</p>
+     */
+    private final InvoiceService invoiceService;
 
     /**
      * ★ 站 60：售后申请查询（<b>可选</b>；没有就不带这段）。
@@ -46,8 +55,19 @@ public class RefundTools {
     }
 
     public RefundTools(OrderService orderService, RefundService refundService) {
+        this(orderService, refundService, null);
+    }
+
+    /**
+     * ★ 站 66：带发票服务的构造器。
+     *
+     * <p>保留两参构造器 ⇒ 十几处直接 {@code new RefundTools(...)} 的测试不用改
+     * （站 7 记过的反面教材：改一处、动全身）。</p>
+     */
+    public RefundTools(OrderService orderService, RefundService refundService, InvoiceService invoiceService) {
         this.orderService = orderService;
         this.refundService = refundService;
+        this.invoiceService = invoiceService;
     }
 
     /**
@@ -65,7 +85,9 @@ public class RefundTools {
                     + "orderNo（订单号，形如 SO202611250001）与 refundNo（退款单号，形如 RF202611250001）至少给一个；"
                     + "两个都给时以 refundNo 为准。"
                     + "⚠️ 本工具只能查，不能发起退款；「申请中」不等于「已通过」，「审核通过」也不等于「资金已到账」，"
-                    + "到账时间一律以支付渠道实际处理为准，不要向用户承诺。")
+                    + "到账时间一律以支付渠道实际处理为准，不要向用户承诺。"
+                    + "★ 站 66：本工具的输出里还包含该订单的【售后申请】与【发票申请】状态 —— "
+                    + "用户问「退货批了吗」「发票批了吗」时用同一个订单号查即可。")
     public String queryRefundStatus(
             @ToolParam(name = "orderNo", description = "订单号，形如 SO202611250001；与 refundNo 二选一", required = false)
             String orderNo,
@@ -118,6 +140,7 @@ public class RefundTools {
                 // ★ 站 60：没有退款申请，【但可能有退货 / 换货申请】—— 同样要带出来，
                 //   否则模型会把「有退货申请」说成「查不到任何申请」（真机 ③ 就死在这条提前返回上）。
                 appendAfterSaleRequests(sb, safeOrderNo, userId);
+                appendInvoiceRequests(sb, safeOrderNo, userId);
                 sb.append("如需申请退款，请联系人工客服协助办理。");
                 return sb.toString();
             }
@@ -129,6 +152,8 @@ public class RefundTools {
             }
             // ★ 站 60：顺带带上该订单上的售后申请（退货/换货）—— 模型选哪个查询工具都拿得到
             appendAfterSaleRequests(sb, safeOrderNo, userId);
+            // ★ 站 66：发票申请也带上一份（口径同上：三条线，用户问哪条都查得到）
+            appendInvoiceRequests(sb, safeOrderNo, userId);
             return sb.toString().trim();
         } catch (AbstractException e) {
             return "查询失败：" + e.getMessage();
@@ -160,6 +185,34 @@ public class RefundTools {
             }
         } catch (RuntimeException e) {
             // 查不到售后申请不该让「退款进度」整个查不出来 ⇒ 降级为不追加
+        }
+    }
+
+    /**
+     * ★ 站 66：把该订单的<b>发票申请</b>状态接在后面。
+     *
+     * <p>没有申请 ⇒ <b>什么都不加</b>（不写「暂无申请」——
+     * 那会让模型把「没查到」说成「确定没有」；这是站 60 就定下的口径）。</p>
+     */
+    private void appendInvoiceRequests(StringBuilder sb, String orderNo, String userId) {
+        if (invoiceService == null || orderNo == null || orderNo.isBlank()) {
+            return;
+        }
+        try {
+            java.util.List<com.example.mvp.dao.entity.InvoiceRequestDO> requests =
+                    invoiceService.listByOrder(orderNo, userId);
+            if (requests == null || requests.isEmpty()) {
+                return;
+            }
+            sb.append("\n该订单另有发票申请 ").append(requests.size()).append(" 笔：");
+            for (int i = 0; i < requests.size(); i++) {
+                if (i > 0) {
+                    sb.append('、');
+                }
+                sb.append(invoiceService.describeRequest(requests.get(i)));
+            }
+        } catch (RuntimeException e) {
+            // 查不到发票申请不该让「退款进度」整个查不出来 ⇒ 降级为不追加
         }
     }
 

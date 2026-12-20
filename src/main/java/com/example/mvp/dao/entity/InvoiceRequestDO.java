@@ -46,6 +46,13 @@ public class InvoiceRequestDO {
     /** 开票时间；还没开票时为空。 */
     private LocalDateTime approveTime;
 
+    /**
+     * ★ 站 66：审批意见 / 驳回理由（用户侧可见）。
+     *
+     * <p>列是站 20（V20 迁移）加的，但 DO 一直没这个字段 ⇒ 审批意见<b>写进去读不出来</b>。</p>
+     */
+    private String approveNote;
+
     private LocalDateTime createTime;
 
     private LocalDateTime updateTime;
@@ -116,6 +123,14 @@ public class InvoiceRequestDO {
 
     public LocalDateTime getApproveTime() {
         return approveTime;
+    }
+
+    public String getApproveNote() {
+        return approveNote;
+    }
+
+    public void setApproveNote(String approveNote) {
+        this.approveNote = approveNote;
     }
 
     public void setApproveTime(LocalDateTime approveTime) {

@@ -272,6 +272,9 @@ public class MvpAgentFactory {
         AfterSaleService afterSale = afterSaleProvider == null ? null : afterSaleProvider.getIfAvailable();
         InvoiceService invoice = invoiceProvider == null ? null : invoiceProvider.getIfAvailable();
         this.afterSaleTools = new AfterSaleTools(afterSale, invoice);
+        // ★ 站 66：订单查询工具也要能查到发票申请状态
+        //   （真机实测：模型问「订单 SO… 的发票批了吗」走的是 query_order_status）
+        this.orderTools.setInvoiceService(invoice);
         // ★ 站 60：只【存】起来，不在这里接线 ——
         //   这个 setter 与 wireStation14Tools 的先后顺序不保证，
         //   而退款查询工具是在那边建的 ⇒ 接线必须放在【两者都在】的地方（buildToolkit）。
@@ -340,12 +343,16 @@ public class MvpAgentFactory {
     public void wireStation14Tools(ObjectProvider<LogisticsTraceService> traceProvider,
                                    ObjectProvider<RefundService> refundProvider,
                                    ObjectProvider<KnowledgeService> knowledgeProvider,
-                                   ObjectProvider<PolicySearch> policySearchProvider) {
+                                   ObjectProvider<PolicySearch> policySearchProvider,
+                                   ObjectProvider<InvoiceService> invoiceProvider) {
         LogisticsTraceService traceService = traceProvider == null ? null : traceProvider.getIfAvailable();
         RefundService refundService = refundProvider == null ? null : refundProvider.getIfAvailable();
+        // ★ 站 66：发票服务在这里解析（不是在上一个 setter 里）——
+        //   两个 setter 的先后顺序不保证，而退款工具是在这边建的 ⇒ 必须在这里拿。
+        InvoiceService invoiceService = invoiceProvider == null ? null : invoiceProvider.getIfAvailable();
         KnowledgeService knowledgeService = knowledgeProvider == null ? null : knowledgeProvider.getIfAvailable();
         this.logisticsTools = new LogisticsTools(orderService, traceService);
-        this.refundTools = new RefundTools(orderService, refundService);
+        this.refundTools = new RefundTools(orderService, refundService, invoiceService);
         // ★ 站 19：向量召回是【可选依赖】—— mvp.rag.enabled=false 时它不存在，
         //   工具就只剩关键词直查那条路（降级而不是启动失败）。
         PolicySearch policySearch = policySearchProvider == null ? null : policySearchProvider.getIfAvailable();

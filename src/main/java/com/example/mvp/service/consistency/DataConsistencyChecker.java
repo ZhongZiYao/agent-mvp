@@ -65,7 +65,9 @@ public class DataConsistencyChecker implements ApplicationRunner {
                     + "AND (approver IS NULL OR approve_time IS NULL))"
                     + " + (SELECT count(*) FROM cs_after_sale_request WHERE status IN ('APPROVED','REJECTED') "
                     + "AND (approver IS NULL OR approve_time IS NULL))"
-                    + " + (SELECT count(*) FROM cs_invoice_request WHERE status = 'REJECTED' "
+                    // ★ 站 66：发票多了【APPROVED】（复核通过、待人工开具）这个人工决定态
+                    //   ⇒ 「决定态缺审批位」要把 APPROVED 一并算上（ISSUED 仍是渠道事实态，不算）
+                    + " + (SELECT count(*) FROM cs_invoice_request WHERE status IN ('APPROVED','REJECTED') "
                     + "AND (approver IS NULL OR approve_time IS NULL))",
             // ③ 待审态却带着审批位或审批意见（状态与审批信息矛盾）
             "SELECT (SELECT count(*) FROM cs_refund WHERE status = 'APPLYING' "
