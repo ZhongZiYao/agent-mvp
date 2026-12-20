@@ -53,7 +53,16 @@ public class UserScopeLineHandler implements TenantLineHandler {
             //   与 cs_knowledge_document 同理：被自动补条件就会报「列不存在」。
             //   ⚠️ 注意【记忆表本身 cs_long_term_memory 不在白名单里】——
             //   让拦截器自动补 user_id ⇒ 用户隔离在 SQL 层自动生效（少一处手写 where）。
-            "cs_long_term_memory_cursor");
+            "cs_long_term_memory_cursor",
+            // ★ 站 70：知识缺口闭环的两张表 —— 知识缺口与候选规则是【全局】的
+            //   （政策对所有用户一致 ⇒ 同一个问题没命中，对所有用户都是缺口）。
+            //   ⚠️ cs_knowledge_candidate【没有 user_id 列】⇒ 不进名单 ⇒ INSERT 被自动补
+            //     user_id ⇒ 报「column "user_id" does not exist」（★ 站 28 同款，
+            //     站 70 又踩了一次）。
+            //   ⚠️ cs_knowledge_gap 的 user_id 列只是【来源用户】的记录，不用于过滤
+            //     ⇒ 同样进名单（否则管理端只看得到自己的缺口）。
+            "cs_knowledge_gap",
+            "cs_knowledge_candidate");
 
     @Override
     public Expression getTenantId() {

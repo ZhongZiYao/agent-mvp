@@ -115,7 +115,30 @@ public class KnowledgeTools {
             Integer topK) {
         // ⚠️ 刻意【不】注入 RuntimeContext：政策是全局的（对所有用户一致），
         //    工具签名里没有身份参数，模型也就无从「替用户选身份」。
-        return doSearch(query, category, topK);
+        String out = doSearch(query, category, topK);
+        // ★ 站 70：★ 没命中 ⇒ 记一条【知识缺口】（全局，不按用户分桶）
+        //   ⇒ 采集失败【绝不影响】检索结果（工具照常返回）⇒ try/catch 包住。
+        if (gapService != null && out != null && out.contains("未检索到")) {
+            try {
+                gapService.recordMiss(query, category, "NOT_HIT", null, null);
+            } catch (RuntimeException e) {
+                // ★ 采集是【副产品】⇒ 失败只记日志，不能让用户等不到答案
+            }
+        }
+        return out;
+    }
+
+    /**
+     * ★ 站 70：知识缺口采集器（可选）。
+     *
+     * <p>检索【没命中】⇒ 记一条缺口 ⇒ 人工复评 ⇒ 候选规则 ⇒ 发布（差距表 B8 的闭环）。</p>
+     */
+    private com.example.mvp.service.KnowledgeGapService gapService;
+
+    /** ★ 站 70：注入知识缺口服务（可选；单测里不注入也能跑）。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setGapService(com.example.mvp.service.KnowledgeGapService gapService) {
+        this.gapService = gapService;
     }
 
     /** 实际检索逻辑（与工具签名解耦，方便单测直接调用）。 */
