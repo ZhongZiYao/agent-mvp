@@ -58,6 +58,8 @@ public class ExpertDispatchMetrics {
      * @param costMs         本轮耗时
      * @param tokens         本轮 token（prompt + completion）
      * @param toolCalls      本轮工具调用次数
+     * @param rubricHit      本轮命中了几条 rubric
+     * @param rubricTotal    该用例的 rubric 条数
      */
     public record TurnFact(String caseId,
                            boolean dispatched,
@@ -65,7 +67,14 @@ public class ExpertDispatchMetrics {
                            boolean shouldDispatch,
                            long costMs,
                            long tokens,
-                           int toolCalls) {
+                           int toolCalls,
+                           int rubricHit,
+                           int rubricTotal) {
+
+        /** rubric 是否全部命中（严格口径）。 */
+        public boolean rubricPassed() {
+            return rubricTotal > 0 && rubricHit >= rubricTotal;
+        }
     }
 
     private final TurnTraceMapper turnMapper;
@@ -99,6 +108,9 @@ public class ExpertDispatchMetrics {
         gain.put("avgCostMsDelta", treatedGroup.avgCostMs() - controlGroup.avgCostMs());
         gain.put("avgTokensDelta", treatedGroup.avgTokens() - controlGroup.avgTokens());
         gain.put("avgToolCallsDelta", round(treatedGroup.avgToolCalls() - controlGroup.avgToolCalls()));
+        // ★ 站 79：严格口径的增益（rubric 通过率 / 覆盖率）
+        gain.put("rubricPassRateDelta", round(treatedGroup.rubricPassRate() - controlGroup.rubricPassRate()));
+        gain.put("rubricCoverageDelta", round(treatedGroup.rubricCoverage() - controlGroup.rubricCoverage()));
         gain.put("口径", "增益 = 派单组 − 对照组；两组是【同一批问法】、同一模型、"
                 + "只差「派单开关」这一个变量");
         out.put("gain", gain);
@@ -118,7 +130,9 @@ public class ExpertDispatchMetrics {
                 "命中率 = 派了单的轮次里答复命中期望事实的比例",
                 "答案增益 = 派单组答对率 − 对照组答对率",
                 "耗时成本 = 派单组平均轮耗时 − 对照组平均轮耗时",
-                "「答对」= 答复含该用例任一期望事实关键词（宽松代理指标，非人工判定）"));
+                "「答对」= 答复含该用例任一期望事实关键词（宽松代理指标，非人工判定）",
+                "★ 站 79 新增两个口径：rubric 通过率 = rubric 全部命中的轮次 ÷ 总轮次；"
+                        + "rubric 覆盖率 = 平均命中条数 ÷ rubric 总条数（连续指标，能看出「更全」）"));
         return out;
     }
 
@@ -136,6 +150,9 @@ public class ExpertDispatchMetrics {
         long totalCostMs;
         long totalTokens;
         int totalToolCalls;
+        int rubricPassed;
+        int rubricHits;
+        int rubricTotal;
 
         double answerRate() {
             return turns == 0 ? 0d : (double) answered / turns;
@@ -147,6 +164,16 @@ public class ExpertDispatchMetrics {
 
         double dispatchRate() {
             return turns == 0 ? 0d : (double) dispatched / turns;
+        }
+
+        /** rubric 通过率（严格口径：全部命中才算通过）。 */
+        double rubricPassRate() {
+            return turns == 0 ? 0d : (double) rubricPassed / turns;
+        }
+
+        /** rubric 覆盖率（平均命中数 ÷ 总条数）—— 能看出「更全」但不一定更对。 */
+        double rubricCoverage() {
+            return rubricTotal == 0 ? 0d : (double) rubricHits / rubricTotal;
         }
 
         double dispatchAccuracy() {
@@ -179,6 +206,11 @@ public class ExpertDispatchMetrics {
             m.put("avgCostMs", avgCostMs());
             m.put("avgTokens", avgTokens());
             m.put("avgToolCalls", round(avgToolCalls()));
+            // ★ 站 79：三个口径同时报（口径演进可追溯）
+            m.put("rubricPassRate", round(rubricPassRate()));
+            m.put("rubricCoverage", round(rubricCoverage()));
+            m.put("rubricHits", rubricHits);
+            m.put("rubricTotal", rubricTotal);
             return m;
         }
     }
@@ -203,12 +235,15 @@ public class ExpertDispatchMetrics {
             boolean dispatched = turn.getExpertCalls() != null && turn.getExpertCalls() > 0;
             long tokens = (turn.getPromptTokens() == null ? 0 : turn.getPromptTokens())
                     + (turn.getCompletionTokens() == null ? 0 : turn.getCompletionTokens());
+            int rubricHit = countHits(answer, evalCase.rubric());
             facts.add(new TurnFact(sample.caseId(), dispatched,
                     matches(answer, evalCase.expectedFacts()),
                     evalCase.shouldDispatch(),
                     turn.getCostMs() == null ? 0 : turn.getCostMs(),
                     tokens,
-                    turn.getToolCalls() == null ? 0 : turn.getToolCalls()));
+                    turn.getToolCalls() == null ? 0 : turn.getToolCalls(),
+                    rubricHit,
+                    evalCase.rubric().size()));
         }
         return facts;
     }
@@ -243,6 +278,11 @@ public class ExpertDispatchMetrics {
             g.totalCostMs += f.costMs();
             g.totalTokens += f.tokens();
             g.totalToolCalls += f.toolCalls();
+            g.rubricHits += f.rubricHit();
+            g.rubricTotal += f.rubricTotal();
+            if (f.rubricPassed()) {
+                g.rubricPassed++;
+            }
         }
         return g;
     }
@@ -262,6 +302,20 @@ public class ExpertDispatchMetrics {
         }
         return messages.get(messages.size() - 1).getContent() == null
                 ? "" : messages.get(messages.size() - 1).getContent();
+    }
+
+    /** 答复命中了几条 rubric（★ 站 79：严格口径的原料）。 */
+    static int countHits(String answer, List<String> rubric) {
+        if (answer == null || rubric == null || rubric.isEmpty()) {
+            return 0;
+        }
+        int hit = 0;
+        for (String fact : rubric) {
+            if (fact != null && !fact.isBlank() && answer.contains(fact)) {
+                hit++;
+            }
+        }
+        return hit;
     }
 
     /** 答复是否命中任一期望事实关键词。 */

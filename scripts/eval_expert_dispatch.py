@@ -130,6 +130,14 @@ def main() -> int:
     cases = http("GET", "/api/expert/dispatch/cases", token=token, port=port)["data"]
     print("用例 %d 条" % len(cases))
 
+    # ★ 站 79：把问法里的 {orderNo} 换成【这个用户的真实订单号】
+    #   （演示订单号带 userId ⇒ 写死的订单号永远查不到 ⇒ 派单场景根本没被覆盖）
+    orders = http("GET", "/api/expert/dispatch/orders", token=token, port=port)["data"]
+    order_no = orders[0]["orderNo"] if orders else ""
+    print("真实订单号：%s（共 %d 笔）" % (order_no, len(orders)))
+    for case in cases:
+        case["text"] = case["text"].replace("{orderNo}", order_no)
+
     print("组 A：派单开")
     restart(port, True)
     treated = run_group(port, token, cases)

@@ -45,17 +45,71 @@ class ExpertDispatchMetricsTest {
     }
 
     @Test
+    @DisplayName("★ 站79-05：★ rubric 口径：通过率（全命中）与覆盖率（连续）")
+    void rubricMetrics() {
+        List<ExpertDispatchMetrics.TurnFact> facts = List.of(
+                // rubric 2 条全中 ⇒ 通过
+                new ExpertDispatchMetrics.TurnFact("c1", true, true, true, 1000, 100, 3, 2, 2),
+                // rubric 2 条中 1 条 ⇒ 没通过，但覆盖一半
+                new ExpertDispatchMetrics.TurnFact("c2", true, false, true, 2000, 200, 4, 1, 2),
+                // rubric 2 条全中
+                new ExpertDispatchMetrics.TurnFact("c3", false, true, false, 500, 50, 2, 2, 2),
+                // rubric 2 条全没中
+                new ExpertDispatchMetrics.TurnFact("c4", false, false, false, 600, 60, 1, 0, 2));
+
+        ExpertDispatchMetrics.Group g = ExpertDispatchMetrics.groupOf(facts);
+        assertEquals(2, g.rubricPassed, "★ rubric 全命中的轮次");
+        assertEquals(0.5d, g.rubricPassRate(), 1e-9, "★ rubric 通过率");
+        assertEquals(5, g.rubricHits, "★ 命中的 rubric 条数合计");
+        assertEquals(8, g.rubricTotal, "★ rubric 条数合计");
+        assertEquals(0.625d, g.rubricCoverage(), 1e-9, "★ rubric 覆盖率 = 命中数 ÷ 总条数");
+    }
+
+    @Test
+    @DisplayName("★ 站79-06：★ rubric 全命中才算通过；一条都没命中时不算通过")
+    void rubricPassedRule() {
+        ExpertDispatchMetrics.TurnFact all = new ExpertDispatchMetrics.TurnFact(
+                "c", false, false, false, 1, 1, 0, 3, 3);
+        ExpertDispatchMetrics.TurnFact part = new ExpertDispatchMetrics.TurnFact(
+                "c", false, false, false, 1, 1, 0, 2, 3);
+        ExpertDispatchMetrics.TurnFact none = new ExpertDispatchMetrics.TurnFact(
+                "c", false, false, false, 1, 1, 0, 0, 3);
+        assertTrue(all.rubricPassed(), "★ 全部命中才算通过");
+        assertFalse(part.rubricPassed(), "★ 缺一条就不算通过");
+        assertFalse(none.rubricPassed(), "★ 一条没中不算通过");
+    }
+
+    @Test
+    @DisplayName("★ 站79-07：★ 每条用例都有 rubric，且问法里的订单号占位符可替换")
+    void everyCaseHasRubricAndPlaceholderWorks() {
+        for (ExpertDispatchEvalCases.EvalCase c : ExpertDispatchEvalCases.all()) {
+            assertFalse(c.rubric().isEmpty(), "用例缺 rubric：" + c.id());
+            // ⚠️ 不强求每条都 ≥2 条：有些问法只有一个可判事实（如「退货运费谁承担」）
+        }
+        // ★ 但【关键用例】必须有多条 —— 它们才是「答复更全」能被测出来的地方
+        for (String key : List.of("refund-02", "refund-06")) {
+            ExpertDispatchEvalCases.EvalCase c = ExpertDispatchEvalCases.byId(key);
+            assertTrue(c.rubric().size() >= 2,
+                    "★ 关键用例的 rubric 少于两条就退化成单点判定（测不出「更全」）：" + key);
+        }
+        ExpertDispatchEvalCases.EvalCase c = ExpertDispatchEvalCases.byId("refund-06");
+        assertTrue(c.text().contains("{orderNo}"), "★ 用例问法应带订单号占位符：" + c.text());
+        assertTrue(c.textWith("SO123").contains("SO123"), "★ 占位符应被替换");
+        assertFalse(c.textWith("SO123").contains("{orderNo}"), "★ 替换后不该还有占位符");
+    }
+
+    @Test
     @DisplayName("★ 站78-05：★ 四个指标的口径（纯函数，离线可测）")
     void metricDefinitions() {
         List<ExpertDispatchMetrics.TurnFact> facts = List.of(
                 // 派了、答对、该派
-                new ExpertDispatchMetrics.TurnFact("c1", true, true, true, 1000, 100, 3),
+                new ExpertDispatchMetrics.TurnFact("c1", true, true, true, 1000, 100, 3, 2, 2),
                 // 派了、没答对、该派
-                new ExpertDispatchMetrics.TurnFact("c2", true, false, true, 2000, 200, 4),
+                new ExpertDispatchMetrics.TurnFact("c2", true, false, true, 2000, 200, 4, 1, 2),
                 // 没派、答对、不该派
-                new ExpertDispatchMetrics.TurnFact("c3", false, true, false, 500, 50, 2),
+                new ExpertDispatchMetrics.TurnFact("c3", false, true, false, 500, 50, 2, 2, 2),
                 // 没派、没答对、不该派
-                new ExpertDispatchMetrics.TurnFact("c4", false, false, false, 600, 60, 1));
+                new ExpertDispatchMetrics.TurnFact("c4", false, false, false, 600, 60, 1, 0, 2));
 
         ExpertDispatchMetrics.Group g = ExpertDispatchMetrics.groupOf(facts);
         assertEquals(4, g.turns, "★ 总轮次");
@@ -74,11 +128,11 @@ class ExpertDispatchMetricsTest {
     void overAndMissDispatch() {
         List<ExpertDispatchMetrics.TurnFact> facts = List.of(
                 // 不该派却派了 ⇒ 过度派单
-                new ExpertDispatchMetrics.TurnFact("c1", true, true, false, 100, 10, 1),
+                new ExpertDispatchMetrics.TurnFact("c1", true, true, false, 100, 10, 1, 1, 1),
                 // 该派却没派 ⇒ 漏派
-                new ExpertDispatchMetrics.TurnFact("c2", false, true, true, 100, 10, 1),
+                new ExpertDispatchMetrics.TurnFact("c2", false, true, true, 100, 10, 1, 1, 1),
                 // 正确：不该派且没派
-                new ExpertDispatchMetrics.TurnFact("c3", false, true, false, 100, 10, 1));
+                new ExpertDispatchMetrics.TurnFact("c3", false, true, false, 100, 10, 1, 1, 1));
 
         ExpertDispatchMetrics.Group g = ExpertDispatchMetrics.groupOf(facts);
         assertEquals(1, g.overDispatch, "★ 过度派单计数");

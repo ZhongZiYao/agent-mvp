@@ -1,8 +1,11 @@
 package com.example.mvp.controller;
 
 import com.example.mvp.common.Result;
+import com.example.mvp.security.AuthInterceptor;
 import com.example.mvp.service.ExpertDispatchEvalCases;
 import com.example.mvp.service.ExpertDispatchMetrics;
+import com.example.mvp.service.OrderService;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -35,9 +38,34 @@ import java.util.Map;
 public class ExpertEvalController {
 
     private final ExpertDispatchMetrics metrics;
+    private final OrderService orderService;
 
-    public ExpertEvalController(ExpertDispatchMetrics metrics) {
+    public ExpertEvalController(ExpertDispatchMetrics metrics, OrderService orderService) {
         this.metrics = metrics;
+        this.orderService = orderService;
+    }
+
+    /**
+     * ★ 站 79：<b>当前用户的真实订单号</b>（给评测脚本替换问法里的占位符）。
+     *
+     * <p>★ 为什么需要它：演示订单号带 userId（{@code SO + 日期 + userId 后 6 位 + 序号}）
+     * ⇒ 问法里写死订单号<b>永远查不到</b> ⇒ 派单真正的用武之地根本没被覆盖到。</p>
+     *
+     * <p>⚠️ 只返回【订单号 + 状态】，不返回金额与商品 ⇒ 不新增隐私出口。</p>
+     */
+    @GetMapping("/dispatch/orders")
+    public Result<List<OrderBrief>> orders(HttpServletRequest httpRequest) {
+        String userId = AuthInterceptor.currentUserId(httpRequest);
+        List<OrderBrief> out = new java.util.ArrayList<>();
+        for (com.example.mvp.dao.entity.OrderPO order
+                : orderService.listMyOrders(userId, null, 20)) {
+            out.add(new OrderBrief(order.getOrderNo(), order.getStatus()));
+        }
+        return Result.success(out);
+    }
+
+    /** 订单简况（只给评测替换占位符用）。 */
+    public record OrderBrief(String orderNo, String status) {
     }
 
     /** 评测用例清单。 */
