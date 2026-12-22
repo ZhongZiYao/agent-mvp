@@ -105,6 +105,43 @@ public class SlotFillingService {
         FORMS.put(form.name(), form);
     }
 
+    /**
+     * ★ 站 76：<b>意图 → 表单</b> 的绑定表（静态只读）。
+     *
+     * <p><b>为什么是「意图 → 表单」而不是工具里写死</b>：
+     * 工具里写死 {@code FORM_REFUND} 意味着「哪个场景该收哪些字段」散落在工具代码里，
+     * 加一个退货表单就要改工具；而这一层只回答一件事：
+     * <b>本轮这个意图，应该走哪张表单</b>。</p>
+     *
+     * <p>⚠️ <b>为什么用字面量 {@code "refund"} 而不是 {@code IntentGroups.REFUND}</b>：
+     * service 层不反向依赖 agent 层（那边已经依赖 service 了）⇒ 两处字面量的一致性
+     * 由 {@code SlotFormAlignmentTest} 盯着（这正是本项目的做法：
+     * <b>能少一处依赖就少一处，用测试守住漂移</b>）。</p>
+     */
+    private static final Map<String, String> FORM_BY_INTENT = new LinkedHashMap<>();
+
+    static {
+        FORM_BY_INTENT.put("refund", FORM_REFUND);
+    }
+
+    /**
+     * 本轮意图对应的表单名。
+     *
+     * @param intent 意图名（可空）
+     * @return 表单名；没有绑定 ⇒ <b>null</b>（调用方负责明确说明，不静默换一张表单）
+     */
+    public static String formForIntent(String intent) {
+        if (intent == null) {
+            return null;
+        }
+        return FORM_BY_INTENT.get(intent.trim().toLowerCase());
+    }
+
+    /** 绑定表（只读视图，供对齐测试遍历）。 */
+    public static Map<String, String> intentFormBindings() {
+        return Collections.unmodifiableMap(FORM_BY_INTENT);
+    }
+
     /** 取表单；没有这张表单时返回 null（调用方负责降级说明）。 */
     public static SlotFillingForm form(String name) {
         return name == null ? null : FORMS.get(name);

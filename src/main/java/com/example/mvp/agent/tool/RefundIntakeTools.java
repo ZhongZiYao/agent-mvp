@@ -1,5 +1,6 @@
 package com.example.mvp.agent.tool;
 
+import com.example.mvp.agent.AgentContextKeys;
 import com.example.mvp.service.slotfilling.SlotFillingService;
 import io.agentscope.core.agent.RuntimeContext;
 import io.agentscope.core.tool.Tool;
@@ -41,8 +42,21 @@ public class RefundIntakeTools {
         if (sessionId == null || sessionId.isBlank()) {
             return "缺少会话号，无法推进退款信息收集。请转人工处理。";
         }
+        // ★ 站 76：表单不再写死，而是按【本轮意图】路由（中间件算好写进上下文）。
+        //   两级回落，语义完全不同：
+        //   ① 跑过意图路由但这个意图【没有表单】⇒ 明确报错（不静默换一张表单，
+        //      否则用户会被拿去做另一个场景的表单）；
+        //   ② 根本没跑意图路由（分类器没开/降级）⇒ 用本工具的默认表单（保持旧行为）。
+        String intentName = context == null ? null : context.get(AgentContextKeys.INTENT_NAME, String.class);
+        String form = context == null ? null : context.get(AgentContextKeys.SLOT_FORM, String.class);
+        if (intentName != null && (form == null || form.isBlank())) {
+            return "本轮意图（" + intentName + "）没有匹配到信息收集表单，无法推进信息收集。请转人工处理。";
+        }
+        if (form == null || form.isBlank()) {
+            form = SlotFillingService.FORM_REFUND;
+        }
         SlotFillingService.SlotFillingResult result = slotFillingService.submit(
-                sessionId, userId, SlotFillingService.FORM_REFUND, userText);
+                sessionId, userId, form, userText);
         if (!result.complete()) {
             return "信息尚未收齐。请向用户追问：" + result.nextPrompt()
                     + "（已收集：" + result.values() + "）";

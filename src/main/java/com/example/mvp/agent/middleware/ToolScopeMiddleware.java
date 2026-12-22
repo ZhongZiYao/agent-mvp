@@ -1,11 +1,13 @@
 package com.example.mvp.agent.middleware;
 
+import com.example.mvp.agent.AgentContextKeys;
 import com.example.mvp.agent.MvpAgentFactory;
 import com.example.mvp.agent.MvpMiddlewareOrders;
 import com.example.mvp.agent.intent.IntentClassification;
 import com.example.mvp.agent.intent.IntentClassifier;
 import com.example.mvp.agent.intent.IntentGroups;
 import com.example.mvp.agent.intent.IntentSnippets;
+import com.example.mvp.service.slotfilling.SlotFillingService;
 import com.example.mvp.agent.tool.ToolGroups;
 import io.agentscope.core.ReActAgent;
 import io.agentscope.core.agent.Agent;
@@ -226,6 +228,18 @@ public class ToolScopeMiddleware implements MiddlewareBase {
                         ctx.put(CTX_RULE_SCOPE, ruleGroups);
                         ctx.put(CTX_INTENT, result);
                         ctx.put(CTX_ROUTING_SOURCE, routing.source);
+                        // ★ 站 76：把「本轮意图」与「本轮该走哪张表单」写进上下文 ——
+                        //   槽位收集工具据此路由（而不是自己在代码里写死表单名）。
+                        //   ⚠️ 只有【分类器明确给出的结论】才算「跑过意图路由」：
+                        //   降级（分类器失败）的 result.intent() 是 "other"，
+                        //   若照抄它，工具会误判成「这个意图没有表单」而拒绝收集 ⇒ 打破旧行为。
+                        //   ⇒ 降级时 intentName 必须是 null（= 没跑路由 ⇒ 工具回落默认表单）。
+                        String intentName = result != null
+                                && result.source() == IntentClassification.Source.CLASSIFIER
+                                ? result.intent() : null;
+                        ctx.put(AgentContextKeys.INTENT_NAME, intentName);
+                        ctx.put(AgentContextKeys.SLOT_FORM,
+                                SlotFillingService.formForIntent(intentName));
                     }
                     return next.apply(input);
                 });

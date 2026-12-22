@@ -68,8 +68,12 @@ public final class IntentSnippets {
                 要改地址 / 取消订单 / 催发货，用 modify_address / cancel_order / urge_shipment，
                 调之前先确认用户的具体订单与诉求。""");
         SNIPPETS.put(IntentGroups.REFUND, """
-                本轮是【退款】：先 check_refund_eligibility 判断资格，再 submit_refund_request 登记申请；
-                缺订单号或退款原因时用 collect_refund_info 收集；查进度用 query_refund_status。
+                本轮是【退款】：
+                1. ★ 缺订单号或退款原因时，【必须先调 collect_refund_info 收集】——
+                   它会告诉你还缺哪一项、该怎么问，而且【收集进度会落库】；
+                   ★ 不要自己凭空追问 —— 自己问的话进度不落库，用户下一轮会被重复问同样的问题。
+                2. 收集齐了：check_refund_eligibility 判断资格，通过后 submit_refund_request 登记申请；
+                   查进度用 query_refund_status。
                 ★ 只登记申请单、不执行退款，不要承诺到账时间。""");
         SNIPPETS.put(IntentGroups.AFTER_SALE, """
                 本轮是【售后】（退货 / 换货 / 价保 / 发票 / 售后进度）：
