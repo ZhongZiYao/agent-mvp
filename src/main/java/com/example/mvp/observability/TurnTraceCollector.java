@@ -64,6 +64,8 @@ public class TurnTraceCollector {
     private int classifierCalls;
     private int classifierFailures;
     private long classifierTotalMs;
+    /** ★ 站 94：分类器自己烧掉的 token。 */
+    private int classifierTokens;
     private int expertCalls;
     private int expertFailures;
     private long expertTotalMs;
@@ -133,6 +135,15 @@ public class TurnTraceCollector {
         this.classifierCalls = calls;
         this.classifierFailures = failures;
         this.classifierTotalMs = totalMs;
+    }
+
+    /** ★ 站 94：记录分类器的 token（单列，避免以后再加参数又改签名）。 */
+    public synchronized void classifierTokens(int tokens) {
+        this.classifierTokens = tokens;
+    }
+
+    public synchronized int classifierTokens() {
+        return classifierTokens;
     }
 
     public synchronized int classifierCalls() {

@@ -19,9 +19,16 @@ public final class ClassifierCallCounter {
     private int calls;
     private int failures;
     private long totalMillis;
+    /** ★ 站 94：分类器自己烧掉的 token（prompt + completion）。 */
+    private int totalTokens;
 
     /** 记一次分类（成功与否都要记 —— 失败那次的耗时正是用户白等的时间）。 */
     public synchronized void record(boolean ok, long costMs) {
+        record(ok, costMs, 0);
+    }
+
+    /** 记一次分类（★ 站 94：连 token 一起记 —— 分类器是独立 Agent，它的 token 不在主链路的计数里）。 */
+    public synchronized void record(boolean ok, long costMs, int tokens) {
         calls++;
         if (!ok) {
             failures++;
@@ -29,6 +36,14 @@ public final class ClassifierCallCounter {
         if (costMs > 0) {
             totalMillis += costMs;
         }
+        if (tokens > 0) {
+            totalTokens += tokens;
+        }
+    }
+
+    /** 分类器烧掉的 token 合计。 */
+    public synchronized int totalTokens() {
+        return totalTokens;
     }
 
     public synchronized int count() {

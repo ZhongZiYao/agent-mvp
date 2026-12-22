@@ -143,13 +143,13 @@ public class IntentClassifier {
     }
 
     /** ★ 站 90：把本次分类的耗时记进主链路的计数器。 */
-    private void recordCost(RuntimeContext mainCtx, boolean ok, long costMs) {
+    private void recordCost(RuntimeContext mainCtx, boolean ok, long costMs, int tokens) {
         if (mainCtx == null) {
             return;
         }
         Object holder = mainCtx.get(AgentContextKeys.CLASSIFIER_COUNTER);
         if (holder instanceof ClassifierCallCounter counter) {
-            counter.record(ok, costMs);
+            counter.record(ok, costMs, tokens);
         }
     }
 
@@ -170,14 +170,17 @@ public class IntentClassifier {
         //   「分类器关着 / 输入为空 / 装配器缺失」这些早退路径【没调模型】，
         //   记进去会让人以为「分类器跑了还失败」⇒ 面板上的成本分母就歪了。
         final IntentClassification[] holder = new IntentClassification[1];
+        // ★ 站 94：分类器自己烧的 token（它是独立 Agent ⇒ 不在主链路的 token 计数里）
+        final int[] tokens = {0};
         long startedAt = System.nanoTime();
         try {
-            holder[0] = callAndJudge(governance, userId, intentSessionId, userText);
+            holder[0] = callAndJudge(governance, userId, intentSessionId, userText, tokens);
             return holder[0];
         } finally {
             // ★ 站 90：成功与否【从结果推导】，不手工维护标志 ——
             //   手工标志就多一个「写反」的可能（★ 变异测试实测过这个坑）。
-            recordCost(mainCtx, isSuccessful(holder[0]), (System.nanoTime() - startedAt) / 1_000_000L);
+            recordCost(mainCtx, isSuccessful(holder[0]), (System.nanoTime() - startedAt) / 1_000_000L,
+                    tokens[0]);
         }
     }
 
@@ -197,7 +200,8 @@ public class IntentClassifier {
      * 而不是只包住 {@code agent.call} —— 否则降级判定那部分耗时就会漏掉。）</p>
      */
     private IntentClassification callAndJudge(MvpGovernanceAssembler governance, String userId,
-                                             String intentSessionId, String userText) {
+                                             String intentSessionId, String userText,
+                                             int[] tokensHolder) {
         try {
             ReActAgent agent = createAgent(governance, intentSessionId);
             RuntimeContext ctx = governance.contextFor(userId, intentSessionId);
@@ -205,6 +209,11 @@ public class IntentClassifier {
                     + "待分类的用户消息：" + userText;
             Msg msg = agent.call(prompt, IntentResult.class, ctx)
                     .block(Duration.ofMillis(properties.resolvedClassifierTimeoutMs()));
+            // ★ 站 94：把这次分类烧掉的 token 记下来（框架把它放在 Msg 的 usage 里）
+            if (msg != null && msg.getUsage() != null) {
+                io.agentscope.core.model.ChatUsage usage = msg.getUsage();
+                tokensHolder[0] = usage.getInputTokens() + usage.getOutputTokens();
+            }
             if (msg == null) {
                 return fallback("null-msg");
             }

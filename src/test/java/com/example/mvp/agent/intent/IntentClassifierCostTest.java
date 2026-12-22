@@ -29,16 +29,25 @@ class IntentClassifierCostTest {
 
     /** 覆写建 Agent 的那一步：返回空结果的假 Agent（不碰模型）。 */
     static class FakeClassifier extends IntentClassifier {
+        private final Msg reply;
+
         FakeClassifier(IntentProperties properties,
                        ObjectProvider<MvpGovernanceAssembler> governanceProvider) {
+            this(properties, governanceProvider, null);
+        }
+
+        FakeClassifier(IntentProperties properties,
+                       ObjectProvider<MvpGovernanceAssembler> governanceProvider, Msg reply) {
             super(null, properties, governanceProvider);
+            this.reply = reply;
         }
 
         @Override
         ReActAgent createAgent(MvpGovernanceAssembler governance, String intentSessionId) {
             ReActAgent agent = Mockito.mock(ReActAgent.class);
             Mockito.when(agent.call(Mockito.anyString(), Mockito.eq(IntentResult.class),
-                            Mockito.any(RuntimeContext.class))).thenReturn(Mono.empty());
+                            Mockito.any(RuntimeContext.class)))
+                    .thenReturn(reply == null ? Mono.empty() : Mono.just(reply));
             return agent;
         }
     }
@@ -87,6 +96,24 @@ class IntentClassifierCostTest {
         assertEquals(0, counter.count(),
                 "★ 分类器关着 ⇒ 压根没调模型 ⇒ 不该被记成一次（更不该被记成失败）");
         assertEquals(0L, counter.totalMillis());
+    }
+
+    @Test
+    @DisplayName("★ 站94-03：★ 分类器烧掉的 token 从答复里取出来记进计数器")
+    void classifierRecordsItsTokens() {
+        RuntimeContext ctx = RuntimeContext.builder().userId("u1").sessionId("s1").build();
+        ClassifierCallCounter counter = new ClassifierCallCounter();
+        ctx.put(AgentContextKeys.CLASSIFIER_COUNTER, counter);
+
+        Msg reply = Msg.builder().role(io.agentscope.core.message.MsgRole.ASSISTANT)
+                .textContent("{}")
+                .usage(new io.agentscope.core.model.ChatUsage(120, 35, 0.0))
+                .build();
+        FakeClassifier classifier = new FakeClassifier(enabledProperties(), governanceProvider(), reply);
+        classifier.classify("u1", "s1", "我要退款", ctx);
+
+        assertEquals(155, counter.totalTokens(),
+                "★ 分类器的 token（prompt 120 + completion 35）必须被记下来");
     }
 
     @Test

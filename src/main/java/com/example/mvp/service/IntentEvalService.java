@@ -62,17 +62,24 @@ public class IntentEvalService {
         long classifierCalls = asLong(row.get("classifier_calls"));
         long avgClassifierMs = asLong(row.get("avg_classifier_ms"));
         long avgCostMs = asLong(row.get("avg_cost_ms"));
+        long avgClassifierTokens = asLong(row.get("avg_classifier_tokens"));
+        long avgTokens = asLong(row.get("avg_tokens"));
         out.put("turns", turns);
         out.put("classifierTurns", classifierTurns);
         out.put("classifierCalls", classifierCalls);
         out.put("avgClassifierMs", avgClassifierMs);
+        out.put("avgClassifierTokens", avgClassifierTokens);
+        out.put("avgTokens", avgTokens);
+        out.put("classifierTokenShare", avgTokens <= 0 ? 0d : round((double) avgClassifierTokens / avgTokens));
         out.put("avgCostMs", avgCostMs);
         out.put("classifierShare", avgCostMs <= 0 ? 0d : round((double) avgClassifierMs / avgCostMs));
         out.put("degradedTurns", asLong(row.get("degraded")));
         out.put("degradeRate", turns == 0 ? 0d : round((double) asLong(row.get("degraded")) / turns));
         out.put("口径", "分母 = 当前用户的全部轮次（tenant line 自动按 user_id 过滤）；"
                 + "classifierShare = 分类器平均耗时 ÷ 整轮平均耗时"
-                + "（★ 分类器是前置调用 ⇒ 这部分时间是用户白等的）");
+                + "（★ 分类器是前置调用 ⇒ 这部分时间是用户白等的）；"
+                + "classifierTokenShare = 分类器平均 token ÷ 整轮平均 token"
+                + "（★ 分类器是独立 Agent ⇒ 它的 token 不在主链路的 token 计数里）");
         out.put("★ 怎么读", "classifierShare 是「分类器吃掉多少用户等待时间」；"
                 + "degradeRate 是「分类器没跑成、用户白等了一次超时」的比例"
                 + "（站 82 的教训：降级 = 5 秒超时 = 用户延迟）");

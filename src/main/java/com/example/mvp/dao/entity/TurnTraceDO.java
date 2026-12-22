@@ -43,6 +43,8 @@ public class TurnTraceDO {
     private Integer classifierCalls;
     /** ★ 站 90：意图分类器的总耗时（毫秒）—— 用户白等的那部分。 */
     private Integer classifierMs;
+    /** ★ 站 94：意图分类器自己烧掉的 token。 */
+    private Integer classifierTokens;
     private Integer expertCalls;
 
     /** ★ 站 77：专家派单失败次数。 */
@@ -151,6 +153,14 @@ public class TurnTraceDO {
 
     public void setClassifierMs(Integer classifierMs) {
         this.classifierMs = classifierMs;
+    }
+
+    public Integer getClassifierTokens() {
+        return classifierTokens;
+    }
+
+    public void setClassifierTokens(Integer classifierTokens) {
+        this.classifierTokens = classifierTokens;
     }
 
     public Integer getExpertFailures() {

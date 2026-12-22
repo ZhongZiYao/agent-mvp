@@ -227,6 +227,8 @@ public class TurnTraceMiddleware implements MiddlewareBase {
                 if (classifierHolder instanceof ClassifierCallCounter classifierCounter) {
                     collector.classifier(classifierCounter.count(), classifierCounter.failures(),
                             classifierCounter.totalMillis());
+                    // ★ 站 94：分类器自己的 token（它不在主链路的 token 计数里）
+                    collector.classifierTokens(classifierCounter.totalTokens());
                 }
             }
             local.save(collector);

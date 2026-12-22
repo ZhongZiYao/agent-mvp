@@ -69,6 +69,8 @@ public class JdbcTurnTraceSink implements TurnTraceSink {
         // ★ 站 90：分类器的调用次数与耗时（★ 必须赋值：加了列忘赋值 ⇒ 落库失败 ⇒ 整表空）
         turn.setClassifierCalls(collector.classifierCalls());
         turn.setClassifierMs((int) collector.classifierTotalMs());
+        // ★ 站 94：分类器自己的 token（★ 必须赋值：加了列忘赋值 ⇒ 落库失败 ⇒ 整表空）
+        turn.setClassifierTokens(collector.classifierTokens());
         turnMapper.insertTrace(turn);
 
         List<TurnTraceCollector.ToolCall> calls = collector.toolCalls();

@@ -39,6 +39,24 @@ class ClassifierCallCounterTest {
     }
 
     @Test
+    @DisplayName("★ 站94-01：★ 分类器烧掉的 token 被记下来（★ 它不在主链路的 token 计数里）")
+    void recordsTokens() {
+        ClassifierCallCounter counter = new ClassifierCallCounter();
+        counter.record(true, 120, 350);
+
+        assertEquals(350, counter.totalTokens(),
+                "★ 分类器的 token 必须单独记（它是独立 Agent ⇒ 主链路的 token 里没有它）");
+    }
+
+    @Test
+    @DisplayName("★ 站94-02：★ 没 token 时不许凭空算")
+    void noTokensMeansZero() {
+        ClassifierCallCounter counter = new ClassifierCallCounter();
+        counter.record(true, 120, 0);
+        assertEquals(0, counter.totalTokens());
+    }
+
+    @Test
     @DisplayName("★ 站90-03：★ 没跑过的计数器是零（分类器关着时不该有耗时）")
     void emptyCounterIsZero() {
         ClassifierCallCounter counter = new ClassifierCallCounter();
