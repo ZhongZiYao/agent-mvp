@@ -68,6 +68,16 @@ public class ExpertEvalController {
     public record OrderBrief(String orderNo, String status) {
     }
 
+    /**
+     * ★ 站 80：派单观测面板（跨会话聚合）。
+     *
+     * <p>⇒ 派单默认关之后，「有没有人在用、用了多久、失败几次」就只能从这里看。</p>
+     */
+    @GetMapping("/dispatch/stats")
+    public Result<Map<String, Object>> stats() {
+        return Result.success(metrics.stats());
+    }
+
     /** 评测用例清单。 */
     @GetMapping("/dispatch/cases")
     public Result<List<ExpertDispatchEvalCases.EvalCase>> cases() {

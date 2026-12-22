@@ -85,6 +85,48 @@ public class ExpertDispatchMetrics {
         this.messageMapper = messageMapper;
     }
 
+    /**
+     * ★ 站 80：<b>派单观测面板</b>（跨会话聚合）。
+     *
+     * <p>口径：分母 = 当前用户的全部轮次（按 {@code user_id} 过滤）；
+     * 「派单率」= 有派单的轮次 ÷ 全部轮次。</p>
+     */
+    public Map<String, Object> stats() {
+        Map<String, Object> out = new LinkedHashMap<>();
+        java.util.List<java.util.Map<String, Object>> rows = turnMapper.aggregate();
+        if (rows == null || rows.isEmpty()) {
+            out.put("turns", 0);
+            out.put("dispatched", 0);
+            out.put("dispatchRate", 0d);
+            out.put("avgCostMs", 0L);
+            out.put("avgTokens", 0L);
+            out.put("avgExpertMs", 0L);
+            out.put("口径", "分母 = 当前用户的全部轮次（tenant line 自动按 user_id 过滤）");
+            return out;
+        }
+        java.util.Map<String, Object> row = rows.get(0);
+        long turns = asLong(row.get("turns"));
+        long dispatched = asLong(row.get("dispatched"));
+        out.put("turns", turns);
+        out.put("dispatched", dispatched);
+        out.put("dispatchRate", turns == 0 ? 0d : round((double) dispatched / turns));
+        out.put("expertFailures", asLong(row.get("expert_failures")));
+        out.put("avgCostMs", asLong(row.get("avg_cost_ms")));
+        out.put("avgTokens", asLong(row.get("avg_tokens")));
+        out.put("avgExpertMs", asLong(row.get("avg_expert_ms")));
+        out.put("toolCalls", asLong(row.get("tool_calls")));
+        out.put("口径", "分母 = 当前用户的全部轮次（tenant line 自动按 user_id 过滤）；"
+                + "avgCostMs = 平均整轮耗时；avgExpertMs = 平均专家派单耗时");
+        return out;
+    }
+
+    private static long asLong(Object value) {
+        if (value instanceof Number number) {
+            return number.longValue();
+        }
+        return 0L;
+    }
+
     /** 用例清单（脚本按它提问 ⇒ 用例只有一份真相）。 */
     public List<ExpertDispatchEvalCases.EvalCase> cases() {
         return ExpertDispatchEvalCases.all();

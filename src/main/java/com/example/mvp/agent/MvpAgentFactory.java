@@ -1,6 +1,7 @@
 package com.example.mvp.agent;
 
 import com.example.mvp.config.AgentProperties;
+import com.example.mvp.config.ExpertProperties;
 import com.example.mvp.config.RagProperties;
 import io.agentscope.core.ReActAgent;
 import io.agentscope.core.middleware.FinalAnswerFilterMiddleware;
@@ -226,6 +227,16 @@ public class MvpAgentFactory {
     private ConsultExpertTools consultExpertTools;
 
     /**
+     * ★ 站 80：派单开关（决定派单工具<b>是否进工具面</b>）。
+     *
+     * <p>⚠️ 为什么开关要作用在【注册层】而不只是【调用层】：
+     * 调用层拒绝 = 模型仍然看得见这个工具、仍然会调它、仍然浪费一轮；
+     * 注册层不挂 = 模型根本不知道有派单这回事 ⇒ <b>「关」才是真关</b>
+     * （★ 这正是本项目记过的「配了不生效的开关比没有开关更危险」）。</p>
+     */
+    private ExpertProperties expertProperties;
+
+    /**
      * ★ 站 50：退款域新工具（可选依赖，由 setter 装配）。
      *
      * <p>两个工具合起来是一条<b>闭环</b>：资格校验 → 登记申请 → 查进度；
@@ -332,6 +343,12 @@ public class MvpAgentFactory {
     @Autowired(required = false)
     public void setConsultExpertTools(ConsultExpertTools consultExpertTools) {
         this.consultExpertTools = consultExpertTools;
+    }
+
+    /** ★ 站 80：注入派单开关（决定派单工具是否进工具面）。 */
+    @Autowired(required = false)
+    public void setExpertProperties(ExpertProperties expertProperties) {
+        this.expertProperties = expertProperties;
     }
 
     /** ★ 站 27：注入 RAG 参数（可选依赖，缺失也不影响启动）。 */
@@ -511,7 +528,10 @@ public class MvpAgentFactory {
         // ★ 站 77：把【派单工具】挂进退款组 ——
         //   ⚠️ 挂【退款组】而不是基础组：只有退款意图下它才在工具面里
         //   ⇒ 「不要每轮都派」由工具面保证，而不是靠提示词叮嘱。
-        if (consultExpertTools != null) {
+        // ★ 站 80：开关【关】时根本不挂派单工具 ⇒ 模型看不见它、不会浪费一轮去调。
+        //   开关开时才挂（评测的对照组靠这个得到「工具不存在」的干净对照）。
+        if (consultExpertTools != null
+                && (expertProperties == null || expertProperties.resolvedDispatchEnabled())) {
             toolkit.registration().tool(consultExpertTools)
                     .group(ToolCatalog.CONSULT_EXPERT_GROUP).apply();
         }

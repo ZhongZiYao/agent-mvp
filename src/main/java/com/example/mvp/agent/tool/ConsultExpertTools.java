@@ -79,6 +79,15 @@ public class ConsultExpertTools {
         if (properties != null && !properties.resolvedDispatchEnabled()) {
             return "派单能力当前未启用，请你自己回答用户。";
         }
+        // ★ 站 80：★ 成本护栏 —— 单轮最多派 N 次。
+        //   为什么要护栏：派一次的成本是实测的【+4.2 秒 / +45%】（站 79）
+        //   ⇒ 模型反复派单 = 反复付这笔钱。
+        ExpertCallCounter counter = counterOf(context);
+        if (properties != null && counter != null
+                && counter.count() >= properties.resolvedDispatchMaxCallsPerTurn()) {
+            return "本轮派单次数已达上限（" + properties.resolvedDispatchMaxCallsPerTurn()
+                    + " 次），请你自己回答用户。";
+        }
         // ── ① 域校验 ────────────────────────────────────────────────
         ExpertDefinition def = expertFactory.definition(domain);
         if (def == null) {
@@ -87,6 +96,13 @@ public class ConsultExpertTools {
         }
         // ── ② 路由校验：本轮意图是否受理 ───────────────────────────────
         String intentName = context == null ? null : context.get(AgentContextKeys.INTENT_NAME, String.class);
+        // ★ 站 80：意图白名单【先判】——它是比「专家受理」更严的一道门。
+        //   顺序很关键：若放在受理校验之后，白名单永远轮不到（专家受理的意图 ⊆ 受理范围）
+        //   ⇒ 白名单就成了「配了也不生效」的开关（★ 这正是本项目记过的「配了不生效的开关比没有开关更危险」）。
+        if (properties != null && !properties.allowsIntent(intentName)) {
+            return "本轮意图（" + (intentName == null ? "未判定" : intentName)
+                    + "）不在派单白名单内，不能派单。请自己回答用户。";
+        }
         if (intentName == null || !def.accepts(intentName)) {
             return "本轮意图（" + (intentName == null ? "未判定" : intentName)
                     + "）不由「" + def.name() + "」受理，不能派单。请自己回答用户。";

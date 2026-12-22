@@ -44,6 +44,26 @@ public interface TurnTraceMapper extends BaseMapper<TurnTraceDO> {
     @InterceptorIgnore(tenantLine = "true")
     int insertTrace(TurnTraceDO row);
 
+    /**
+     * ★ 站 80：按用户聚合派单统计（观测面板）。
+     *
+     * <p>⚠️ <b>刻意不加 {@code @InterceptorIgnore}</b>：用户范围过滤要生效
+     * ⇒ tenant line 会自动给这条聚合补 {@code AND user_id = ?}
+     * ⇒ 统计天然只含【自己的】轮次。</p>
+     *
+     * <p>⚠️ 写成 {@code where 1 = 1}：保证过滤条件以 {@code AND} 追加，
+     * 不依赖拦截器对「无 where 的聚合」的处理方式。</p>
+     */
+    @Select("select count(*) as turns, "
+            + "sum(case when expert_calls > 0 then 1 else 0 end) as dispatched, "
+            + "sum(expert_failures) as expert_failures, "
+            + "avg(cost_ms) as avg_cost_ms, "
+            + "avg(prompt_tokens + completion_tokens) as avg_tokens, "
+            + "avg(expert_total_ms) as avg_expert_ms, "
+            + "sum(tool_calls) as tool_calls "
+            + "from cs_turn_trace where 1 = 1")
+    java.util.List<java.util.Map<String, Object>> aggregate();
+
     /** 按会话号取该会话的轮次留痕（按时间正序）。 */
     @Select("select * from cs_turn_trace where session_id = #{sessionId} order by create_time asc, id asc")
     List<TurnTraceDO> findBySession(String sessionId);

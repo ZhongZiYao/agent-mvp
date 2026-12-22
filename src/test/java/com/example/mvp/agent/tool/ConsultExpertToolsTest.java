@@ -38,7 +38,13 @@ class ConsultExpertToolsTest {
 
     /** 造一套「专家工厂 + 派单工具」（开关默认开）。 */
     private static ConsultExpertTools tools(ExpertAgentFactory factory) {
-        return new ConsultExpertTools(factory, new com.example.mvp.config.ExpertProperties(Boolean.TRUE));
+        return tools(factory, new com.example.mvp.config.ExpertProperties(Boolean.TRUE, 1, List.of()));
+    }
+
+    /** 造一套带自定义参数的「专家工厂 + 派单工具」。 */
+    private static ConsultExpertTools tools(ExpertAgentFactory factory,
+                                            com.example.mvp.config.ExpertProperties properties) {
+        return new ConsultExpertTools(factory, properties);
     }
 
     private static RuntimeContext ctx(String intentName) {
@@ -135,14 +141,64 @@ class ConsultExpertToolsTest {
     void dispatchDisabledIsRefused() {
         ExpertAgentFactory factory = Mockito.mock(ExpertAgentFactory.class);
         Mockito.when(factory.definition("refund")).thenReturn(refundExpert());
-        ConsultExpertTools tools = new ConsultExpertTools(factory,
-                new com.example.mvp.config.ExpertProperties(Boolean.FALSE));
+        ConsultExpertTools tools = tools(factory,
+                new com.example.mvp.config.ExpertProperties(Boolean.FALSE, 1, List.of()));
 
         RuntimeContext ctx = ctx(IntentGroups.REFUND);
         String reply = tools.consultExpert("refund", "订单 SO1 能退吗", ctx);
 
         assertTrue(reply.contains("未启用"), "★ 开关关时必须明确说未启用：" + reply);
         assertEquals(0, counterOf(ctx).count(), "★ 被开关挡下的派单不该计入派单次数");
+    }
+
+    @Test
+    @DisplayName("★ 站80-01：★ 单轮派单次数达上限 ⇒ 拒绝（成本护栏：一次派单实测 +4.2 秒）")
+    void dispatchCallCapIsEnforced() {
+        ExpertAgentFactory factory = Mockito.mock(ExpertAgentFactory.class);
+        Mockito.when(factory.definition("refund")).thenReturn(refundExpert());
+
+        RuntimeContext ctx = ctx(IntentGroups.REFUND);
+        counterOf(ctx).record("refund", 4200, true);   // 本轮已经派过一次
+
+        String reply = tools(factory).consultExpert("refund", "订单 SO1 能退吗", ctx);
+
+        assertTrue(reply.contains("上限"), "★ 必须说明已达上限：" + reply);
+        assertEquals(1, counterOf(ctx).count(), "★ 被护栏挡下的派单不该再计数");
+    }
+
+    @Test
+    @DisplayName("★ 站80-02：★ 意图不在白名单 ⇒ 拒绝（收紧「不该派却派了」）")
+    void intentWhitelistIsEnforced() {
+        ExpertAgentFactory factory = Mockito.mock(ExpertAgentFactory.class);
+        Mockito.when(factory.definition("refund")).thenReturn(refundExpert());
+
+        // ★ 用【专家受理、但白名单不含】的意图 ⇒ 正好证明白名单这道门先于受理校验生效
+        RuntimeContext ctx = ctx(IntentGroups.REFUND);
+        String reply = tools(factory, new com.example.mvp.config.ExpertProperties(
+                Boolean.TRUE, 1, List.of(IntentGroups.PRODUCT))).consultExpert("refund", "能退吗", ctx);
+
+        assertTrue(reply.contains("白名单"), "★ 必须说明不在白名单：" + reply);
+        assertEquals(0, counterOf(ctx).count());
+    }
+
+    @Test
+    @DisplayName("站80-03：白名单为空 ⇒ 不限制（只受次数护栏约束）")
+    void emptyWhitelistMeansUnrestricted() {
+        com.example.mvp.config.ExpertProperties p =
+                new com.example.mvp.config.ExpertProperties(Boolean.TRUE, 1, List.of());
+        assertTrue(p.allowsIntent(IntentGroups.REFUND), "★ 空白名单 = 不限制");
+        assertTrue(p.allowsIntent(null), "★ 空白名单时连意图为空也不拦");
+    }
+
+    @Test
+    @DisplayName("★ 站80-04：★ 默认关（站 79 实测无增益 ⇒ 不默认启用）")
+    void dispatchIsOffByDefault() {
+        com.example.mvp.config.ExpertProperties p =
+                new com.example.mvp.config.ExpertProperties(null, 1, List.of());
+        assertFalse(p.resolvedDispatchEnabled(), "★ 派单默认必须是关的");
+        assertEquals(1, p.resolvedDispatchMaxCallsPerTurn(), "★ 单轮派单上限默认 1 次");
+        assertEquals(1, new com.example.mvp.config.ExpertProperties(null, null, List.of())
+                .resolvedDispatchMaxCallsPerTurn(), "★ 上限配置非法时退回默认 1");
     }
 
     // ── ② 失败回退 ───────────────────────────────────────────────
