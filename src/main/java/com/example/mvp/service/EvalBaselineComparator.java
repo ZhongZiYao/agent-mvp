@@ -179,6 +179,20 @@ public final class EvalBaselineComparator {
         METRICS.put("ruleCoverage", Kind.LOOSE_QUALITY);
         METRICS.put("misfireRate", Kind.HARM_RATE);
         METRICS.put("worseThanRuleRate", Kind.HARM_RATE);
+        // —— ★ 站 86：意图评测的【成本口径】——
+        //   站 83 的核心结论是「按需收窄省 38.5% token、快 10%」，
+        //   而这两个数字原本不在 metrics 对象里 ⇒ 门禁看不见 ⇒ 没有回归保护。
+        //   ⚠️ 成本是【相对】阈值 ⇒ 噪声表里这两个指标必须存相对值
+        //     （scripts/eval_noise.py 对 avgCostMs / avgTokens 就是这么算的）。
+        METRICS.put("avgTokens", Kind.COST);
+        METRICS.put("avgCostMs", Kind.COST);
+        // —— ★ 站 86：工具面【暴露组数】——
+        //   这是「按需收窄」的直接量化（站 83：收窄 1.87 组 vs 不收窄 3.0 组）。
+        //   方向是【越少越好】⇒ 归 HARM_RATE（涨了 = 收窄没生效，
+        //   例如「有人把 mvp.tool.scope-narrow-enabled 关掉了」）。
+        //   ⚠️ 注意它与「答案质量」是两条线：组数涨了而答案没变差是好事；
+        //     答案质量由分类覆盖 / 误伤率那几条守 ⇒ 两条线各管各的。
+        METRICS.put("avgGroups", Kind.HARM_RATE);
     }
 
     /**

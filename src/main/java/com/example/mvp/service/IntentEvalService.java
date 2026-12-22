@@ -86,9 +86,22 @@ public class IntentEvalService {
             }
         }
         Map<String, Object> out = new LinkedHashMap<>();
-        out.put("metrics", IntentClassificationMetrics.groupOf(facts).toMap());
+        Map<String, Object> summary = summary(samples);
+        // ★ 站 86：把【成本口径】也并进 metrics 对象 ——
+        //   站 83 的核心结论是「按需收窄省 38.5% token、快 10%」，
+        //   而那三个数字原本【只在 summary 里】⇒ 评测门禁看不见它们
+        //   ⇒ 「token 悄悄涨回去」没有任何东西会报警。
+        //   ⇒ 合并后：门禁能比成本（路径 avgTokens / avgCostMs）。
+        //   ⚠️ 这会改变 metrics 对象的形状 ⇒ 旧基线与新基线【不可混用】
+        //   （门禁的「两边形状不一致 ⇒ 失败」正好会拦住这件事）。
+        Map<String, Object> metrics = IntentClassificationMetrics.groupOf(facts).toMap();
+        metrics.put("avgTokens", summary.get("avgTokens"));
+        metrics.put("avgCostMs", summary.get("avgCostMs"));
+        metrics.put("avgGroups", summary.get("avgGroups"));
+        metrics.put("avgTools", summary.get("avgTools"));
+        out.put("metrics", metrics);
         out.put("details", details);
-        out.put("summary", summary(samples));
+        out.put("summary", summary);
         out.put("口径", List.of(
                 "分类准确率 = 分类器判的意图 == 人工标注意图（分母 = 分类器给出结论的轮次）",
                 "规则覆盖 / 分类覆盖 = 给的工具组【含】标注组（该给的都给了）",

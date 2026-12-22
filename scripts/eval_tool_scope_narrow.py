@@ -26,6 +26,10 @@ import sys
 import time
 import urllib.request
 
+# ★ 站 86：共享判定（失败的请求不许静默跳过）
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from eval_support import failed_case, failure_reason  # noqa: E402
+
 HERE = pathlib.Path(__file__).resolve().parent
 PROJECT = HERE.parent
 OUT_DIR = PROJECT / "docs" / "notes" / "station83-evals"
@@ -90,12 +94,19 @@ def cleanup(user):
 
 def run_group(port, token, cases, label):
     samples = []
+    failures = []
     for case in cases:
         reply = http("POST", "/api/chat", {"message": case["text"]}, token, port)
         data = reply.get("data") or {}
+        # ★ 站 86：请求失败【不许静默跳过】（否则这条用例人间蒸发 ⇒ 两组分母不同）
+        if failed_case(reply):
+            failures.append({"caseId": case["id"], "text": case["text"],
+                             "reason": failure_reason(reply)})
+            print("    ★ [%s] 请求失败（不计入评测）：%s" % (case["id"], failure_reason(reply)))
+            continue
         samples.append({"sessionId": data.get("sessionId"), "caseId": case["id"]})
         print("    [%s] %s" % (case["id"], (data.get("reply") or "")[:46].replace("\n", " ")))
-    return samples
+    return samples, failures
 
 
 def main():
@@ -114,15 +125,17 @@ def main():
     cases = http("GET", "/api/expert/intent/cases", token=token, port=port)["data"]
     print("用例 %d 条" % len(cases))
     print("  A 组（收窄开）：")
-    treated = run_group(port, token, cases, "treated")
+    treated, treated_failures = run_group(port, token, cases, "treated")
 
     # B 组：收窄关（同一用户、同一批问法）
     restart(port, False)
     print("  B 组（收窄关）：")
-    control = run_group(port, token, cases, "control")
+    control, control_failures = run_group(port, token, cases, "control")
 
     result = http("POST", "/api/expert/intent/compare",
                   {"treated": treated, "control": control}, token, port)["data"]
+    failures = treated_failures + control_failures
+    result["failedCases"] = failures
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     out = OUT_DIR / ("report-%s.json" % args.tag)
@@ -131,6 +144,15 @@ def main():
     print("\n=== 对比结果 ===")
     print(json.dumps(result, ensure_ascii=False, indent=2))
     print("\n存档：%s" % out)
+
+    # ★ 站 86：有失败用例 ⇒ 两组的分母与完整用例集不同 ⇒ A/B 结论不可信
+    if failures:
+        print("\n★ 有 %d 条用例的请求失败（%s）" % (
+            len(failures), "、".join(f["caseId"] for f in failures)))
+        print("★ 分母与完整用例集不同 ⇒ 这次的 A/B 结论不可信 ⇒ 按失败处理")
+        if not args.keep_data:
+            cleanup(user)
+        return 1
 
     if not args.keep_data:
         cleanup(user)

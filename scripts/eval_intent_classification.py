@@ -21,6 +21,10 @@ import sys
 import time
 import urllib.request
 
+# ★ 站 86：共享判定（失败的请求不许静默跳过）
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from eval_support import failed_case, failure_reason  # noqa: E402
+
 HERE = pathlib.Path(__file__).resolve().parent
 PROJECT = HERE.parent
 OUT_DIR = PROJECT / "docs" / "notes" / "station82-evals"
@@ -102,14 +106,24 @@ def main():
     print("用例 %d 条" % len(cases))
 
     samples = []
+    failures = []
     for case in cases:
         reply = http("POST", "/api/chat", {"message": case["text"]}, token, port)
         data = reply.get("data") or {}
+        # ★ 站 86：请求失败【不许静默跳过】——
+        #   以前失败会变成「这条用例人间蒸发」⇒ 分母变了，报告却看不出来
+        #   （站 86 的 run5 就丢过一条 intent-15 ⇒ 口径校验拦住了，但报告没说）。
+        if failed_case(reply):
+            failures.append({"caseId": case["id"], "text": case["text"],
+                             "reason": failure_reason(reply)})
+            print("  ★ [%s] 请求失败（不计入评测）：%s" % (case["id"], failure_reason(reply)))
+            continue
         samples.append({"sessionId": data.get("sessionId"), "caseId": case["id"]})
         print("  [%s] %s → %s" % (case["id"], case["text"],
                                      (data.get("reply") or "")[:50].replace("\n", " ")))
 
     result = http("POST", "/api/expert/intent/eval", {"samples": samples}, token, port)["data"]
+    result["failedCases"] = failures
 
     out_dir = pathlib.Path(args.out_dir) if args.out_dir else OUT_DIR
     if not out_dir.is_absolute():
@@ -129,6 +143,15 @@ def main():
             "意图OK" if row.get("intentCorrect") else "意图BAD",
             "" if row.get("classifiedCovers") else " ★缺工具"))
     print("\n存档：%s" % out)
+
+    # ★ 站 86：有失败用例 ⇒ 本次的口径与完整用例集不同 ⇒ 【不许拿去和基线比】
+    if failures:
+        print("\n★ 有 %d 条用例的请求失败（%s）" % (
+            len(failures), "、".join(f["caseId"] for f in failures)))
+        print("★ 本次的分母与完整用例集不同 ⇒ 与基线不可比 ⇒ 按门禁失败处理")
+        if not args.keep_data:
+            cleanup(user)
+        return 1
 
     # ★ 站 84：与基线对比（门禁）
     if args.baseline:
