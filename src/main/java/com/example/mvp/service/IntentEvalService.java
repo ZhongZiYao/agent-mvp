@@ -1,7 +1,10 @@
 package com.example.mvp.service;
 
+import com.example.mvp.dao.entity.ChatMessageDO;
 import com.example.mvp.dao.entity.TurnTraceDO;
+import com.example.mvp.dao.mapper.ChatMessageMapper;
 import com.example.mvp.dao.mapper.TurnTraceMapper;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
 
@@ -26,9 +29,11 @@ public class IntentEvalService {
     }
 
     private final TurnTraceMapper turnMapper;
+    private final ChatMessageMapper messageMapper;
 
-    public IntentEvalService(TurnTraceMapper turnMapper) {
+    public IntentEvalService(TurnTraceMapper turnMapper, ChatMessageMapper messageMapper) {
         this.turnMapper = turnMapper;
+        this.messageMapper = messageMapper;
     }
 
     /** 用例清单（脚本按它提问）。 */
@@ -83,6 +88,7 @@ public class IntentEvalService {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("metrics", IntentClassificationMetrics.groupOf(facts).toMap());
         out.put("details", details);
+        out.put("summary", summary(samples));
         out.put("口径", List.of(
                 "分类准确率 = 分类器判的意图 == 人工标注意图（分母 = 分类器给出结论的轮次）",
                 "规则覆盖 / 分类覆盖 = 给的工具组【含】标注组（该给的都给了）",
@@ -90,5 +96,114 @@ public class IntentEvalService {
                 "★ 比规则更差 = 分类错 且 规则对（分类器把事情做坏了）",
                 "降级轮次（分类器没给结论）单独计 degradedTurns，不进分类口径"));
         return out;
+    }
+
+    /**
+     * ★ 站 83：<b>答案/成本口径的一组汇总</b>（回答质量、平均 token、平均耗时、暴露组数）。
+     *
+     * <p>「平均暴露组数」是<b>收窄的直接量化</b>：按需收窄开 ⇒ 组更少 ⇒
+     * 每轮给模型的 schema 更少 ⇒ token 更少。</p>
+     */
+    public Map<String, Object> summary(List<Sample> samples) {
+        int turns = 0;
+        int answered = 0;
+        long totalTokens = 0;
+        long totalCostMs = 0;
+        long totalGroups = 0;
+        long totalTools = 0;
+        if (samples != null) {
+            for (Sample sample : samples) {
+                IntentEvalCases.IntentCase evalCase = IntentEvalCases.byId(sample.caseId());
+                if (evalCase == null) {
+                    continue;
+                }
+                List<TurnTraceDO> turnsOf = turnMapper.findBySession(sample.sessionId());
+                if (turnsOf.isEmpty()) {
+                    continue;
+                }
+                TurnTraceDO turn = turnsOf.get(turnsOf.size() - 1);
+                String answer = lastAssistantAnswer(sample.sessionId());
+                turns++;
+                if (matchesAny(answer, evalCase.expectedFacts())) {
+                    answered++;
+                }
+                totalTokens += (turn.getPromptTokens() == null ? 0 : turn.getPromptTokens())
+                        + (turn.getCompletionTokens() == null ? 0 : turn.getCompletionTokens());
+                totalCostMs += turn.getCostMs() == null ? 0 : turn.getCostMs();
+                totalGroups += IntentClassificationMetrics.parseGroups(turn.getRoutingGroups()).size();
+                totalTools += turn.getToolCalls() == null ? 0 : turn.getToolCalls();
+            }
+        }
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("turns", turns);
+        m.put("answered", answered);
+        m.put("answerRate", turns == 0 ? 0d : round((double) answered / turns));
+        m.put("avgTokens", turns == 0 ? 0L : totalTokens / turns);
+        m.put("avgCostMs", turns == 0 ? 0L : totalCostMs / turns);
+        m.put("avgGroups", turns == 0 ? 0d : round((double) totalGroups / turns));
+        m.put("avgTools", turns == 0 ? 0d : round((double) totalTools / turns));
+        m.put("口径", "answerRate = 答复含任一期望事实关键词的比例（宽松代理指标）；"
+                + "avgGroups = 平均暴露的工具组数（★ 收窄的直接效果）；"
+                + "avgTokens = 平均 prompt+completion token；avgCostMs = 平均整轮耗时");
+        return m;
+    }
+
+    /**
+     * ★ 站 83：<b>两组对比</b>（收窄开 vs 收窄关）。
+     *
+     * @param treated 处理组（例如「按需收窄开」）
+     * @param control 对照组（例如「不收窄，用默认激活组」）
+     */
+    public Map<String, Object> compare(List<Sample> treated, List<Sample> control) {
+        Map<String, Object> t = summary(treated);
+        Map<String, Object> c = summary(control);
+        Map<String, Object> gain = new LinkedHashMap<>();
+        gain.put("answerRateDelta", round(num(t.get("answerRate")) - num(c.get("answerRate"))));
+        gain.put("avgTokensDelta", (long) num(t.get("avgTokens")) - (long) num(c.get("avgTokens")));
+        gain.put("avgCostMsDelta", (long) num(t.get("avgCostMs")) - (long) num(c.get("avgCostMs")));
+        gain.put("avgGroupsDelta", round(num(t.get("avgGroups")) - num(c.get("avgGroups"))));
+        gain.put("avgToolsDelta", round(num(t.get("avgTools")) - num(c.get("avgTools"))));
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("treated", t);
+        out.put("control", c);
+        out.put("gain", gain);
+        out.put("口径", "gain = 处理组 − 对照组；两组是【同一批问法】、同一模型，"
+                + "只差「工具面收窄」这一个变量");
+        return out;
+    }
+
+    /** 该会话里最后一条助手答复。 */
+    private String lastAssistantAnswer(String sessionId) {
+        List<ChatMessageDO> messages = messageMapper.selectList(
+                new LambdaQueryWrapper<ChatMessageDO>()
+                        .eq(ChatMessageDO::getSessionId, sessionId)
+                        .eq(ChatMessageDO::getRole, "ASSISTANT")
+                        .orderByAsc(ChatMessageDO::getId));
+        if (messages.isEmpty()) {
+            return "";
+        }
+        ChatMessageDO last = messages.get(messages.size() - 1);
+        return last.getContent() == null ? "" : last.getContent();
+    }
+
+    /** 答复是否命中任一期望事实关键词。 */
+    static boolean matchesAny(String answer, java.util.List<String> facts) {
+        if (answer == null || facts == null || facts.isEmpty()) {
+            return false;
+        }
+        for (String fact : facts) {
+            if (fact != null && !fact.isBlank() && answer.contains(fact)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static double num(Object value) {
+        return value instanceof Number number ? number.doubleValue() : 0d;
+    }
+
+    private static double round(double v) {
+        return Math.round(v * 10000.0d) / 10000.0d;
     }
 }

@@ -56,6 +56,9 @@ public interface TurnTraceMapper extends BaseMapper<TurnTraceDO> {
      */
     @Select("select count(*) as turns, "
             + "sum(case when expert_calls > 0 then 1 else 0 end) as dispatched, "
+            // ★ 站 83：分类降级轮次（routing_source = rule-fallback）
+            //   —— 分类器是同步阻塞的，降级意味着【白等了一次分类的超时】
+            + "sum(case when routing_source = 'rule-fallback' then 1 else 0 end) as degraded, "
             + "sum(expert_failures) as expert_failures, "
             + "avg(cost_ms) as avg_cost_ms, "
             + "avg(prompt_tokens + completion_tokens) as avg_tokens, "

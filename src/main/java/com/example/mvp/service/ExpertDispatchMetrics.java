@@ -101,6 +101,8 @@ public class ExpertDispatchMetrics {
             out.put("avgCostMs", 0L);
             out.put("avgTokens", 0L);
             out.put("avgExpertMs", 0L);
+            out.put("degradedTurns", 0);
+            out.put("degradeRate", 0d);
             out.put("口径", "分母 = 当前用户的全部轮次（tenant line 自动按 user_id 过滤）");
             return out;
         }
@@ -111,12 +113,17 @@ public class ExpertDispatchMetrics {
         out.put("dispatched", dispatched);
         out.put("dispatchRate", turns == 0 ? 0d : round((double) dispatched / turns));
         out.put("expertFailures", asLong(row.get("expert_failures")));
+        // ★ 站 83：分类降级率（降级 = 分类器没给出结论 ⇒ 回落关键词规则）
+        long degraded = asLong(row.get("degraded"));
+        out.put("degradedTurns", degraded);
+        out.put("degradeRate", turns == 0 ? 0d : round((double) degraded / turns));
         out.put("avgCostMs", asLong(row.get("avg_cost_ms")));
         out.put("avgTokens", asLong(row.get("avg_tokens")));
         out.put("avgExpertMs", asLong(row.get("avg_expert_ms")));
         out.put("toolCalls", asLong(row.get("tool_calls")));
         out.put("口径", "分母 = 当前用户的全部轮次（tenant line 自动按 user_id 过滤）；"
-                + "avgCostMs = 平均整轮耗时；avgExpertMs = 平均专家派单耗时");
+                + "avgCostMs = 平均整轮耗时；avgExpertMs = 平均专家派单耗时；"
+                + "★ degradeRate = 分类降级率（分类器是同步阻塞的，降级 = 白等了一次超时）");
         return out;
     }
 

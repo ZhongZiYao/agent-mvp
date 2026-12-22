@@ -30,6 +30,21 @@ public class IntentEvalController {
         this.service = service;
     }
 
+    /**
+     * ★ 站 83：<b>两组对比</b>（处理组 vs 对照组）。
+     *
+     * <p>用于量化「工具面按需收窄」到底省了多少、伤没伤答案。</p>
+     */
+    @PostMapping("/compare")
+    public Result<Map<String, Object>> compare(@RequestBody CompareRequest request) {
+        return Result.success(service.compare(request.treated(), request.control()));
+    }
+
+    /** 请求体。 */
+    public record CompareRequest(List<IntentEvalService.Sample> treated,
+                                 List<IntentEvalService.Sample> control) {
+    }
+
     /** 评测用例清单（脚本按它提问 ⇒ 唯一真相在服务端）。 */
     @GetMapping("/cases")
     public Result<List<IntentEvalCases.IntentCase>> cases() {
