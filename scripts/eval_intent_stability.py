@@ -42,7 +42,13 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--reports", nargs="+", required=True, help="多份评测报告 JSON")
     parser.add_argument("--out", required=True, help="稳定性报告输出路径")
+    # ★ 站 92：标注争议的用例由外部给出 ——
+    #   存档报告（run2~run9）是站 89 加 ambiguous 字段【之前】跑的 ⇒ 里面没有这个标记
+    #   ⇒ 争议集合必须显式传进来，否则「稳定判错里有几条是标注争议」永远算成 0。
+    parser.add_argument("--ambiguous", default="",
+                        help="标注有争议的用例号（逗号分隔），例如 intent-28")
     args = parser.parse_args()
+    ambiguous = {x.strip() for x in args.ambiguous.split(",") if x.strip()}
 
     per_case = OrderedDict()
     runs = len(args.reports)
@@ -53,7 +59,7 @@ def main():
                 continue
             entry = per_case.setdefault(case_id, {
                 "expectedIntent": row.get("expectedIntent"),
-                "ambiguous": bool(row.get("ambiguous")),
+                "ambiguous": bool(row.get("ambiguous")) or case_id in ambiguous,
                 "judgements": [],
                 "degraded": 0,
             })

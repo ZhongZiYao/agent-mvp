@@ -1,5 +1,6 @@
 package com.example.mvp.service;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -9,6 +10,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -162,5 +164,62 @@ class EvalLedgerTest {
                 "★ 台账的结论表里必须有【被撤回】的结论（否则就成了「我们一直都对」的自传）");
         assertTrue(revised >= 1, "★ 台账的结论表里必须有【被修正】的结论");
         assertTrue(current >= 1, "★ 台账的结论表里必须有【现行】的结论");
+    }
+
+    /** ★ 站 92：机器可读的断言清单。 */
+    private static final Path CLAIMS = NOTES.resolve("eval-ledger.claims.json");
+
+    @SuppressWarnings("unchecked")
+    private static List<Map<String, Object>> claims() throws Exception {
+        ObjectMapper mapper = new ObjectMapper();
+        Map<String, Object> root = mapper.readValue(
+                Files.readString(CLAIMS, StandardCharsets.UTF_8), Map.class);
+        return (List<Map<String, Object>>) root.get("claims");
+    }
+
+    @Test
+    @DisplayName("★ 站91-04：★ 断言清单里的每个 id 都必须出现在台账正文（人读与机读要接上）")
+    void everyClaimIsMentionedInLedger() throws Exception {
+        String text = ledger();
+        List<String> missing = new ArrayList<>();
+        for (Map<String, Object> claim : claims()) {
+            String id = (String) claim.get("id");
+            if (!text.contains(id)) {
+                missing.add(id);
+            }
+        }
+        assertTrue(missing.isEmpty(),
+                "★ 这些断言没在台账正文里出现（⇒ 读台账的人看不到它可核对）：\n  "
+                        + String.join("\n  ", missing));
+    }
+
+    @Test
+    @DisplayName("★ 站91-05：★ 断言清单里的证据文件都必须存在")
+    void everyClaimEvidenceExists() throws Exception {
+        List<String> missing = new ArrayList<>();
+        for (Map<String, Object> claim : claims()) {
+            String evidence = (String) claim.get("证据");
+            if (evidence == null || !Files.exists(NOTES.resolve(evidence))) {
+                missing.add(String.valueOf(claim.get("id")) + " → " + evidence);
+            }
+        }
+        assertTrue(missing.isEmpty(),
+                "★ 断言指向的证据文件不存在：\n  " + String.join("\n  ", missing));
+    }
+
+    @Test
+    @DisplayName("★ 站91-06：★ 台账的每个数字都能被自动重算（跑校验脚本）")
+    void ledgerNumbersAreRecomputable() throws Exception {
+        // ★ 校验逻辑只有一份（在 scripts/eval_ledger_check.py 里）⇒ 这里直接跑它，不另写一份
+        ProcessBuilder builder = new ProcessBuilder(
+                "python", "scripts/eval_ledger_check.py");
+        builder.directory(Path.of("").toAbsolutePath().toFile());
+        builder.redirectErrorStream(true);
+        Process process = builder.start();
+        String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        int exit = process.waitFor();
+        assertTrue(exit == 0,
+                "★ 台账数字校验没过（台账过期了？）：\n" + output);
+        assertTrue(output.contains("全部一致"), "★ 校验脚本的输出不对：\n" + output);
     }
 }
