@@ -161,7 +161,8 @@ public class ExpertDispatchMetrics {
         gain.put("rubricPassRateDelta", round(treatedGroup.rubricPassRate() - controlGroup.rubricPassRate()));
         gain.put("rubricCoverageDelta", round(treatedGroup.rubricCoverage() - controlGroup.rubricCoverage()));
         gain.put("口径", "增益 = 派单组 − 对照组；两组是【同一批问法】、同一模型、"
-                + "只差「派单开关」这一个变量");
+                + "只差「派单开关」这一个变量；"
+                + ExpertDispatchEvalCases.environmentNote());
         out.put("gain", gain);
 
         Map<String, Object> dispatch = new LinkedHashMap<>();
@@ -353,18 +354,44 @@ public class ExpertDispatchMetrics {
                 ? "" : messages.get(messages.size() - 1).getContent();
     }
 
-    /** 答复命中了几条 rubric（★ 站 79：严格口径的原料）。 */
-    static int countHits(String answer, List<String> rubric) {
+    /**
+     * 答复命中了几个 rubric 要点（★ 站 88：<b>按「要点组」判</b>）。
+     *
+     * <p>★ <b>为什么从「一串词」改成「一组要点，每组是同义表述」</b>：
+     * 旧的判据判的是<b>词</b>，于是两种错误同时发生：</p>
+     * <ul>
+     *   <li><b>假命中</b>：判据只要求「提到运费」⇒「<b>查不到运费政策</b>」也算命中；</li>
+     *   <li><b>假失败</b>：判据要求出现「退款资格」⇒ 答案写的是「<b>不满足退款条件</b>」⇒ 被判错。</li>
+     * </ul>
+     * <p>⇒ 改成「要点 = 同义组」：组内命中任一即算该要点命中；
+     * <b>所有要点都命中</b>才算通过 ⇒ 判据表达的是「答复必须包含的事实/行为」，
+     * 而不是「必须用哪几个词」。</p>
+     */
+    static int countHits(String answer, List<List<String>> rubric) {
         if (answer == null || rubric == null || rubric.isEmpty()) {
             return 0;
         }
         int hit = 0;
-        for (String fact : rubric) {
-            if (fact != null && !fact.isBlank() && answer.contains(fact)) {
-                hit++;
+        for (List<String> group : rubric) {
+            if (group == null || group.isEmpty()) {
+                continue;
+            }
+            for (String word : group) {
+                if (word != null && !word.isBlank() && answer.contains(word)) {
+                    hit++;
+                    break;
+                }
             }
         }
         return hit;
+    }
+
+    /** 答复是否命中全部 rubric 要点（严格口径）。 */
+    static boolean rubricPassed(String answer, List<List<String>> rubric) {
+        if (answer == null || rubric == null || rubric.isEmpty()) {
+            return false;
+        }
+        return countHits(answer, rubric) >= rubric.size();
     }
 
     /** 答复是否命中任一期望事实关键词。 */
