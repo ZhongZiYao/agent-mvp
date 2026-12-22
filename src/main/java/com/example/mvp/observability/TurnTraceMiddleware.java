@@ -165,6 +165,8 @@ public class TurnTraceMiddleware implements MiddlewareBase {
                     collector.experts(expertCounter.count(), expertCounter.failures(),
                             expertCounter.totalMillis());
                 }
+                // ★ 站 78：本轮总耗时（派单 vs 不派单的耗时成本对比要用）
+                collector.costMs(collector.elapsedMs());
             }
             local.save(collector);
         } catch (Exception e) {

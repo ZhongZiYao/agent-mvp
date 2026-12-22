@@ -6,6 +6,7 @@ import com.example.mvp.agent.expert.ExpertAgentFactory;
 import com.example.mvp.agent.expert.ExpertDefinition;
 import com.example.mvp.agent.intent.IntentClassification;
 import com.example.mvp.agent.intent.IntentGroups;
+import com.example.mvp.config.ExpertProperties;
 import com.example.mvp.agent.middleware.ToolScopeMiddleware;
 import io.agentscope.core.agent.RuntimeContext;
 import io.agentscope.core.message.Msg;
@@ -50,9 +51,11 @@ public class ConsultExpertTools {
     private static final int TIMEOUT_SECONDS = 30;
 
     private final ExpertAgentFactory expertFactory;
+    private final ExpertProperties properties;
 
-    public ConsultExpertTools(ExpertAgentFactory expertFactory) {
+    public ConsultExpertTools(ExpertAgentFactory expertFactory, ExpertProperties properties) {
         this.expertFactory = expertFactory;
+        this.properties = properties;
     }
 
     @Tool(
@@ -72,6 +75,10 @@ public class ConsultExpertTools {
             RuntimeContext context) {
 
         long start = System.nanoTime();
+        // ★ 站 78：评测对照组 —— 派单被关掉时明确回一句，主 Agent 自己答
+        if (properties != null && !properties.resolvedDispatchEnabled()) {
+            return "派单能力当前未启用，请你自己回答用户。";
+        }
         // ── ① 域校验 ────────────────────────────────────────────────
         ExpertDefinition def = expertFactory.definition(domain);
         if (def == null) {

@@ -35,6 +35,9 @@ public class TurnTraceDO {
     /** 路由来源：classifier / rule。 */
     private String routingSource;
 
+    /** ★ 站 78：本轮总耗时（毫秒）。 */
+    private Long costMs;
+
     /** ★ 站 77：专家派单次数。 */
     private Integer expertCalls;
 
@@ -112,6 +115,14 @@ public class TurnTraceDO {
 
     public void setUserId(String userId) {
         this.userId = userId;
+    }
+
+    public Long getCostMs() {
+        return costMs;
+    }
+
+    public void setCostMs(Long costMs) {
+        this.costMs = costMs;
     }
 
     public Integer getExpertCalls() {

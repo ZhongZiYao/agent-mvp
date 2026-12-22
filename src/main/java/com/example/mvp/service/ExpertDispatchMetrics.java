@@ -1,0 +1,283 @@
+package com.example.mvp.service;
+
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.example.mvp.dao.entity.ChatMessageDO;
+import com.example.mvp.dao.entity.TurnTraceDO;
+import com.example.mvp.dao.mapper.ChatMessageMapper;
+import com.example.mvp.dao.mapper.TurnTraceMapper;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.stereotype.Service;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * ★ 站 78：<b>派单触发评测的指标计算</b>。
+ *
+ * <h3>四个指标与各自的口径</h3>
+ * <table border="1">
+ *   <caption>口径</caption>
+ *   <tr><th>指标</th><th>定义</th><th>分母</th></tr>
+ *   <tr><td><b>派单率</b></td><td>派了单的轮次 ÷ 总轮次</td><td>该组跑过的轮次</td></tr>
+ *   <tr><td><b>命中率</b></td><td>派了单的轮次里「答复命中期望事实」的比例</td><td>派了单的轮次</td></tr>
+ *   <tr><td><b>答案增益</b></td><td>派单组答对率 − 对照组答对率</td><td>两组各自的总轮次</td></tr>
+ *   <tr><td><b>耗时成本</b></td><td>派单组平均轮耗时 − 对照组平均轮耗时</td><td>两组各自的总轮次</td></tr>
+ * </table>
+ *
+ * <h3>⚠️ 「答对」的判据是关键词命中</h3>
+ * <p>答复里出现该用例的任一「期望事实关键词」即算答对 ——
+ * 这是个<b>宽松的代理指标</b>，不是人工判定的正确率。
+ * <b>宁可宽松也别假装精确</b>：口径写在返回值里，谁都能复核。</p>
+ *
+ * <h3>★ 为什么必须有两组</h3>
+ * <p>「派了单答得更好」这件事，<b>没有对照组就无从谈起</b> ——
+ * 同一批问法在「派单开」与「派单关」两种配置下各跑一遍（脚本负责），
+ * 本类负责把两组算成可比的数。</p>
+ */
+@Service
+@ConditionalOnProperty(name = "mvp.datasource.enabled", havingValue = "true")
+public class ExpertDispatchMetrics {
+
+    /** 一条评测样本：会话号 + 用例号。 */
+    public record Sample(String sessionId, String caseId) {
+    }
+
+    /**
+     * ★ 站 78：<b>一轮的原始事实</b>（取数之后的纯输入）。
+     *
+     * <p>★ <b>为什么把「取数」与「统计」分开</b>：统计口径（派单率 / 命中率 / 增益）
+     * 是本类最该被测的部分，而取数要连库 ⇒ 拆开后，
+     * <b>口径可以离线确定性单测</b>（不需要数据库、不需要模型）。</p>
+     *
+     * @param caseId         用例号
+     * @param dispatched     这一轮是否派了单
+     * @param answered       答复是否命中期望事实
+     * @param shouldDispatch 人工判断：这一轮是否<b>应该</b>派单
+     * @param costMs         本轮耗时
+     * @param tokens         本轮 token（prompt + completion）
+     * @param toolCalls      本轮工具调用次数
+     */
+    public record TurnFact(String caseId,
+                           boolean dispatched,
+                           boolean answered,
+                           boolean shouldDispatch,
+                           long costMs,
+                           long tokens,
+                           int toolCalls) {
+    }
+
+    private final TurnTraceMapper turnMapper;
+    private final ChatMessageMapper messageMapper;
+
+    public ExpertDispatchMetrics(TurnTraceMapper turnMapper, ChatMessageMapper messageMapper) {
+        this.turnMapper = turnMapper;
+        this.messageMapper = messageMapper;
+    }
+
+    /** 用例清单（脚本按它提问 ⇒ 用例只有一份真相）。 */
+    public List<ExpertDispatchEvalCases.EvalCase> cases() {
+        return ExpertDispatchEvalCases.all();
+    }
+
+    /**
+     * 算两组指标并对比。
+     *
+     * @param treated 派单组（派单开着）
+     * @param control 对照组（派单关着，同一批问法）
+     */
+    public Map<String, Object> evaluate(List<Sample> treated, List<Sample> control) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        Group treatedGroup = groupOf(factsOf(treated));
+        Group controlGroup = groupOf(factsOf(control));
+        out.put("treated", treatedGroup.toMap());
+        out.put("control", controlGroup.toMap());
+
+        Map<String, Object> gain = new LinkedHashMap<>();
+        gain.put("answerRateDelta", round(treatedGroup.answerRate() - controlGroup.answerRate()));
+        gain.put("avgCostMsDelta", treatedGroup.avgCostMs() - controlGroup.avgCostMs());
+        gain.put("avgTokensDelta", treatedGroup.avgTokens() - controlGroup.avgTokens());
+        gain.put("avgToolCallsDelta", round(treatedGroup.avgToolCalls() - controlGroup.avgToolCalls()));
+        gain.put("口径", "增益 = 派单组 − 对照组；两组是【同一批问法】、同一模型、"
+                + "只差「派单开关」这一个变量");
+        out.put("gain", gain);
+
+        Map<String, Object> dispatch = new LinkedHashMap<>();
+        dispatch.put("dispatchAccuracy", treatedGroup.dispatchAccuracy());
+        dispatch.put("overDispatch", treatedGroup.overDispatch);
+        dispatch.put("missDispatch", treatedGroup.missDispatch);
+        dispatch.put("口径", "派单准确率 = （该派且派了 + 不该派且没派）÷ 总轮次；"
+                + "过度派单 = 不该派却派了；漏派 = 该派却没派。"
+                + "「该不该派」是人工判断的期望（见 ExpertDispatchEvalCases），"
+                + "本指标同时在检验这个判断准不准");
+        out.put("dispatchQuality", dispatch);
+
+        out.put("口径总览", List.of(
+                "派单率 = 派了单的轮次 ÷ 该组总轮次",
+                "命中率 = 派了单的轮次里答复命中期望事实的比例",
+                "答案增益 = 派单组答对率 − 对照组答对率",
+                "耗时成本 = 派单组平均轮耗时 − 对照组平均轮耗时",
+                "「答对」= 答复含该用例任一期望事实关键词（宽松代理指标，非人工判定）"));
+        return out;
+    }
+
+    // ── 内部：分组统计 ────────────────────────────────────────────
+
+    /** 一组的统计结果。 */
+    static final class Group {
+        int turns;
+        int dispatched;
+        int answered;
+        int dispatchedAnswered;
+        int shouldDispatch;
+        int overDispatch;
+        int missDispatch;
+        long totalCostMs;
+        long totalTokens;
+        int totalToolCalls;
+
+        double answerRate() {
+            return turns == 0 ? 0d : (double) answered / turns;
+        }
+
+        double hitRate() {
+            return dispatched == 0 ? 0d : (double) dispatchedAnswered / dispatched;
+        }
+
+        double dispatchRate() {
+            return turns == 0 ? 0d : (double) dispatched / turns;
+        }
+
+        double dispatchAccuracy() {
+            if (turns == 0) {
+                return 0d;
+            }
+            return (double) (turns - overDispatch - missDispatch) / turns;
+        }
+
+        long avgCostMs() {
+            return turns == 0 ? 0 : totalCostMs / turns;
+        }
+
+        long avgTokens() {
+            return turns == 0 ? 0 : totalTokens / turns;
+        }
+
+        double avgToolCalls() {
+            return turns == 0 ? 0d : (double) totalToolCalls / turns;
+        }
+
+        Map<String, Object> toMap() {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("turns", turns);
+            m.put("dispatched", dispatched);
+            m.put("dispatchRate", round(dispatchRate()));
+            m.put("answered", answered);
+            m.put("answerRate", round(answerRate()));
+            m.put("hitRate", round(hitRate()));
+            m.put("avgCostMs", avgCostMs());
+            m.put("avgTokens", avgTokens());
+            m.put("avgToolCalls", round(avgToolCalls()));
+            return m;
+        }
+    }
+
+    /** 取数（要连库）⇒ 组装成纯事实列表。 */
+    private List<TurnFact> factsOf(List<Sample> samples) {
+        List<TurnFact> facts = new ArrayList<>();
+        if (samples == null) {
+            return facts;
+        }
+        for (Sample sample : samples) {
+            ExpertDispatchEvalCases.EvalCase evalCase = ExpertDispatchEvalCases.byId(sample.caseId());
+            if (evalCase == null) {
+                continue;
+            }
+            List<TurnTraceDO> turns = turnMapper.findBySession(sample.sessionId());
+            if (turns.isEmpty()) {
+                continue;
+            }
+            TurnTraceDO turn = turns.get(turns.size() - 1);
+            String answer = lastAssistantAnswer(sample.sessionId());
+            boolean dispatched = turn.getExpertCalls() != null && turn.getExpertCalls() > 0;
+            long tokens = (turn.getPromptTokens() == null ? 0 : turn.getPromptTokens())
+                    + (turn.getCompletionTokens() == null ? 0 : turn.getCompletionTokens());
+            facts.add(new TurnFact(sample.caseId(), dispatched,
+                    matches(answer, evalCase.expectedFacts()),
+                    evalCase.shouldDispatch(),
+                    turn.getCostMs() == null ? 0 : turn.getCostMs(),
+                    tokens,
+                    turn.getToolCalls() == null ? 0 : turn.getToolCalls()));
+        }
+        return facts;
+    }
+
+    /**
+     * ★ 站 78：<b>统计（纯函数）</b> —— 口径全在这里，可离线确定性单测。
+     */
+    static Group groupOf(List<TurnFact> facts) {
+        Group g = new Group();
+        if (facts == null) {
+            return g;
+        }
+        for (TurnFact f : facts) {
+            g.turns++;
+            if (f.dispatched()) {
+                g.dispatched++;
+            }
+            if (f.answered()) {
+                g.answered++;
+                if (f.dispatched()) {
+                    g.dispatchedAnswered++;
+                }
+            }
+            if (f.shouldDispatch()) {
+                g.shouldDispatch++;
+                if (!f.dispatched()) {
+                    g.missDispatch++;
+                }
+            } else if (f.dispatched()) {
+                g.overDispatch++;
+            }
+            g.totalCostMs += f.costMs();
+            g.totalTokens += f.tokens();
+            g.totalToolCalls += f.toolCalls();
+        }
+        return g;
+    }
+
+    /** 该会话里最后一条助手答复。 */
+    private String lastAssistantAnswer(String sessionId) {
+        List<ChatMessageDO> messages = messageMapper.selectList(
+                new LambdaQueryWrapper<ChatMessageDO>()
+                        .eq(ChatMessageDO::getSessionId, sessionId)
+                        // ⚠️ 角色在库里存的是【大写 ASSISTANT】（实测）——
+                        //   写成小写就查不到答复 ⇒ 判分永远是「没答对」
+                        //   ⇒ answerRate 全 0，而模型其实答得很好（★ 站78 实测踩到）。
+                        .eq(ChatMessageDO::getRole, "ASSISTANT")
+                        .orderByAsc(ChatMessageDO::getId));
+        if (messages.isEmpty()) {
+            return "";
+        }
+        return messages.get(messages.size() - 1).getContent() == null
+                ? "" : messages.get(messages.size() - 1).getContent();
+    }
+
+    /** 答复是否命中任一期望事实关键词。 */
+    static boolean matches(String answer, List<String> expectedFacts) {
+        if (answer == null || expectedFacts == null || expectedFacts.isEmpty()) {
+            return false;
+        }
+        for (String fact : expectedFacts) {
+            if (fact != null && !fact.isBlank() && answer.contains(fact)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static double round(double v) {
+        return Math.round(v * 10000.0d) / 10000.0d;
+    }
+}

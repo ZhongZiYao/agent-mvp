@@ -48,7 +48,9 @@ import org.springframework.context.annotation.Configuration;
         // 站 28：知识管理面参数（对象存储 / 解析 / 消息通道）
         com.example.mvp.knowledge.KnowledgeProperties.class,
         // ★ 站 71：意图识别参数（模型分类器，默认关）
-        IntentProperties.class})
+        IntentProperties.class,
+        // ★ 站 78：专家派单参数（开关用于评测的对照组）
+        ExpertProperties.class})
 public class ModelConfiguration {
 
     private static final org.slf4j.Logger log =

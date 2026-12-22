@@ -36,9 +36,9 @@ class ConsultExpertToolsTest {
                 List.of(IntentGroups.REFUND), List.of(new Object()));
     }
 
-    /** 造一套「专家工厂 + 派单工具」。 */
+    /** 造一套「专家工厂 + 派单工具」（开关默认开）。 */
     private static ConsultExpertTools tools(ExpertAgentFactory factory) {
-        return new ConsultExpertTools(factory);
+        return new ConsultExpertTools(factory, new com.example.mvp.config.ExpertProperties(Boolean.TRUE));
     }
 
     private static RuntimeContext ctx(String intentName) {
@@ -128,6 +128,21 @@ class ConsultExpertToolsTest {
         assertTrue(reply.contains("统一答复"), "★ 要提醒主 Agent 自己出网：" + reply);
         assertEquals(1, counterOf(ctx).count(), "★ 派单次数要计入留痕");
         assertEquals(0, counterOf(ctx).failures());
+    }
+
+    @Test
+    @DisplayName("★ 站78-04：★ 派单开关关掉 ⇒ 明确拒绝（站 78 的对照组就靠它）")
+    void dispatchDisabledIsRefused() {
+        ExpertAgentFactory factory = Mockito.mock(ExpertAgentFactory.class);
+        Mockito.when(factory.definition("refund")).thenReturn(refundExpert());
+        ConsultExpertTools tools = new ConsultExpertTools(factory,
+                new com.example.mvp.config.ExpertProperties(Boolean.FALSE));
+
+        RuntimeContext ctx = ctx(IntentGroups.REFUND);
+        String reply = tools.consultExpert("refund", "订单 SO1 能退吗", ctx);
+
+        assertTrue(reply.contains("未启用"), "★ 开关关时必须明确说未启用：" + reply);
+        assertEquals(0, counterOf(ctx).count(), "★ 被开关挡下的派单不该计入派单次数");
     }
 
     // ── ② 失败回退 ───────────────────────────────────────────────

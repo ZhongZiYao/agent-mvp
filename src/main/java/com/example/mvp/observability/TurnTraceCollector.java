@@ -46,6 +46,8 @@ public class TurnTraceCollector {
     private final String userId;
     private final String httpTraceId;
     private final long startNanos = System.nanoTime();
+    /** ★ 站 78：本轮总耗时（毫秒）—— 评测「派单的耗时成本」要用。 */
+    private long costMs;
 
     private final Map<String, ToolCall> toolCallsById = new LinkedHashMap<>();
     private final List<ToolCall> toolCalls = new ArrayList<>();
@@ -79,6 +81,25 @@ public class TurnTraceCollector {
         this.routingIntent = intent;
         this.routingGroups = groups == null ? null : String.join(",", groups);
         this.ruleGroups = ruleGroups == null ? null : String.join(",", ruleGroups);
+    }
+
+    /**
+     * ★ 站 78：记录本轮总耗时（毫秒）。
+     *
+     * @param millis 毫秒
+     */
+    public synchronized void costMs(long millis) {
+        this.costMs = millis;
+    }
+
+    /** ★ 站 78：本轮总耗时（毫秒）。 */
+    public synchronized long costMs() {
+        return costMs;
+    }
+
+    /** ★ 站 78：距本轮开始的毫秒数（由采集器自己的启动时刻算）。 */
+    public long elapsedMs() {
+        return (System.nanoTime() - startNanos) / 1_000_000L;
     }
 
     /** ★ 站 77：专家派单次数。 */
