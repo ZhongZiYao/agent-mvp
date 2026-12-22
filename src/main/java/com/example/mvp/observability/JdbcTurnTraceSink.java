@@ -66,6 +66,9 @@ public class JdbcTurnTraceSink implements TurnTraceSink {
         turn.setExpertTotalMs(collector.expertTotalMs());
         // ★ 站 78：本轮总耗时（评测「派单的耗时成本」要用）
         turn.setCostMs(collector.costMs());
+        // ★ 站 90：分类器的调用次数与耗时（★ 必须赋值：加了列忘赋值 ⇒ 落库失败 ⇒ 整表空）
+        turn.setClassifierCalls(collector.classifierCalls());
+        turn.setClassifierMs((int) collector.classifierTotalMs());
         turnMapper.insertTrace(turn);
 
         List<TurnTraceCollector.ToolCall> calls = collector.toolCalls();

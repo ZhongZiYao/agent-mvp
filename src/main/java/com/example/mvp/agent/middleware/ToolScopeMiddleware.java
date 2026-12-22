@@ -227,7 +227,8 @@ public class ToolScopeMiddleware implements MiddlewareBase {
         //   IllegalStateException: block() is not supported in thread reactor-http-nio-*。
         String userId = ctx == null ? null : ctx.getUserId();
         String sessionId = ctx == null ? null : ctx.getSessionId();
-        return Mono.fromCallable(() -> classifier.classify(userId, sessionId, userText))
+        // ★ 站 90：把主 ctx 传进去 ⇒ 分类器把自己的耗时记进主链路的留痕
+        return Mono.fromCallable(() -> classifier.classify(userId, sessionId, userText, ctx))
                 .subscribeOn(Schedulers.boundedElastic())
                 // ⚠️ defaultIfEmpty 不是可选的：Mono.fromCallable 返回 null 会变成【空流】，
                 //   下游 flatMapMany 永远不执行 ⇒ 整轮无回复（customer_work 记过这个坑）。

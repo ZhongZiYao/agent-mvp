@@ -45,6 +45,17 @@ public class IntentEvalController {
                                  List<IntentEvalService.Sample> control) {
     }
 
+    /**
+     * ★ 站 90：<b>分类器的成本观测</b>（它此前完全不可见）。
+     *
+     * <p>⇒ 「分类器占整轮耗时的百分之多少」+「降级率」两个数
+     * ⇒ 这是「分类器能不能开」的成本分母。</p>
+     */
+    @GetMapping("/stats")
+    public Result<Map<String, Object>> stats() {
+        return Result.success(service.stats());
+    }
+
     /** 评测用例清单（脚本按它提问 ⇒ 唯一真相在服务端）。 */
     @GetMapping("/cases")
     public Result<List<IntentEvalCases.IntentCase>> cases() {

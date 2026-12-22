@@ -40,7 +40,8 @@ class ToolScopeNarrowSwitchTest {
         ToolScopeMiddleware middleware = new ToolScopeMiddleware();
         com.example.mvp.agent.intent.IntentClassifier classifier =
                 Mockito.mock(com.example.mvp.agent.intent.IntentClassifier.class);
-        Mockito.when(classifier.classify(Mockito.any(), Mockito.any(), Mockito.any()))
+        // ★ 站 90：中间件现在调的是【带主上下文】的重载（分类器要把自己的耗时记进主链路留痕）
+        Mockito.when(classifier.classify(Mockito.any(), Mockito.any(), Mockito.any(), Mockito.any()))
                 .thenReturn(IntentClassification.classified(IntentGroups.PRODUCT,
                         List.of(ToolGroups.BASE, ToolGroups.PRODUCT)));
         middleware.setClassifier(classifier);
@@ -60,7 +61,8 @@ class ToolScopeNarrowSwitchTest {
         ToolScopeMiddleware middleware = new ToolScopeMiddleware();
         com.example.mvp.agent.intent.IntentClassifier classifier =
                 Mockito.mock(com.example.mvp.agent.intent.IntentClassifier.class);
-        Mockito.when(classifier.classify(Mockito.any(), Mockito.any(), Mockito.any()))
+        // ★ 站 90：中间件现在调的是【带主上下文】的重载（分类器要把自己的耗时记进主链路留痕）
+        Mockito.when(classifier.classify(Mockito.any(), Mockito.any(), Mockito.any(), Mockito.any()))
                 .thenReturn(IntentClassification.classified(IntentGroups.PRODUCT,
                         List.of(ToolGroups.BASE, ToolGroups.PRODUCT)));
         middleware.setClassifier(classifier);
@@ -81,7 +83,8 @@ class ToolScopeNarrowSwitchTest {
         ToolScopeMiddleware middleware = new ToolScopeMiddleware();
         com.example.mvp.agent.intent.IntentClassifier classifier =
                 Mockito.mock(com.example.mvp.agent.intent.IntentClassifier.class);
-        Mockito.when(classifier.classify(Mockito.any(), Mockito.any(), Mockito.any()))
+        // ★ 站 90：中间件现在调的是【带主上下文】的重载（分类器要把自己的耗时记进主链路留痕）
+        Mockito.when(classifier.classify(Mockito.any(), Mockito.any(), Mockito.any(), Mockito.any()))
                 .thenReturn(IntentClassification.classified(IntentGroups.PRODUCT,
                         List.of(ToolGroups.BASE, ToolGroups.PRODUCT)));
         middleware.setClassifier(classifier);

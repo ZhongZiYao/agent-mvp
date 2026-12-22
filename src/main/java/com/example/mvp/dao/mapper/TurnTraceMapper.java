@@ -35,12 +35,14 @@ public interface TurnTraceMapper extends BaseMapper<TurnTraceDO> {
             + "routing_source, routing_intent, routing_groups, rule_groups, "
             + "model_calls, tool_calls, tool_failures, prompt_tokens, completion_tokens, "
             + "finish_reason, answer_digest, answer_length, error, "
-            + "expert_calls, expert_failures, expert_total_ms, cost_ms, create_time) "
+            + "expert_calls, expert_failures, expert_total_ms, cost_ms, create_time, "
+            + "classifier_calls, classifier_ms) "
             + "values (#{turnId}, #{httpTraceId}, #{sessionId}, #{userId}, "
             + "#{routingSource}, #{routingIntent}, #{routingGroups}, #{ruleGroups}, "
             + "#{modelCalls}, #{toolCalls}, #{toolFailures}, #{promptTokens}, #{completionTokens}, "
             + "#{finishReason}, #{answerDigest}, #{answerLength}, #{error}, "
-            + "#{expertCalls}, #{expertFailures}, #{expertTotalMs}, #{costMs}, now())")
+            + "#{expertCalls}, #{expertFailures}, #{expertTotalMs}, #{costMs}, now(), "
+            + "#{classifierCalls}, #{classifierMs})")
     @InterceptorIgnore(tenantLine = "true")
     int insertTrace(TurnTraceDO row);
 
@@ -63,7 +65,11 @@ public interface TurnTraceMapper extends BaseMapper<TurnTraceDO> {
             + "avg(cost_ms) as avg_cost_ms, "
             + "avg(prompt_tokens + completion_tokens) as avg_tokens, "
             + "avg(expert_total_ms) as avg_expert_ms, "
-            + "sum(tool_calls) as tool_calls "
+            + "sum(tool_calls) as tool_calls, "
+            // ★ 站 90：分类器自己的耗时（★ 此前完全不可见 ⇒ 分类器的成本无从判断）
+            + "avg(classifier_ms) as avg_classifier_ms, "
+            + "sum(classifier_calls) as classifier_calls, "
+            + "sum(case when classifier_calls > 0 then 1 else 0 end) as classifier_turns "
             + "from cs_turn_trace where 1 = 1")
     java.util.List<java.util.Map<String, Object>> aggregate();
 

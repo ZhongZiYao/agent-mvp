@@ -39,7 +39,8 @@ class ToolScopeMiddlewareIntentTest {
     @DisplayName("★ 站71-14：分类器有结论 ⇒ 以分类器为准（能补规则的漏，也能纠规则的误）")
     void classifierWinsWhenItHasConclusion() {
         IntentClassifier classifier = Mockito.mock(IntentClassifier.class);
-        Mockito.when(classifier.classify(Mockito.any(), Mockito.any(), Mockito.any()))
+        // ★ 站 90：中间件现在调的是【带主上下文】的重载（分类器要把自己的耗时记进主链路留痕）
+        Mockito.when(classifier.classify(Mockito.any(), Mockito.any(), Mockito.any(), Mockito.any()))
                 .thenReturn(IntentClassification.classified(IntentGroups.REFUND,
                         List.of(ToolGroups.BASE, ToolGroups.REFUND)));
 
@@ -60,7 +61,8 @@ class ToolScopeMiddlewareIntentTest {
     @DisplayName("★ 站71-15：分类器没结论 ⇒ 回落关键词规则（不能比改造前更差）")
     void fallsBackToRulesWhenClassifierHasNoConclusion() {
         IntentClassifier classifier = Mockito.mock(IntentClassifier.class);
-        Mockito.when(classifier.classify(Mockito.any(), Mockito.any(), Mockito.any()))
+        // ★ 站 90：中间件现在调的是【带主上下文】的重载（分类器要把自己的耗时记进主链路留痕）
+        Mockito.when(classifier.classify(Mockito.any(), Mockito.any(), Mockito.any(), Mockito.any()))
                 .thenReturn(IntentClassification.fallback("no-structured-output"));
 
         ToolScopeMiddleware middleware = new ToolScopeMiddleware();
@@ -79,7 +81,8 @@ class ToolScopeMiddlewareIntentTest {
     @DisplayName("★ 站71-16：分类器抛异常 ⇒ 不能让对话链路更糟（回落规则，不中断本轮）")
     void classifierFailureDoesNotBreakTheTurn() {
         IntentClassifier classifier = Mockito.mock(IntentClassifier.class);
-        Mockito.when(classifier.classify(Mockito.any(), Mockito.any(), Mockito.any()))
+        // ★ 站 90：中间件现在调的是【带主上下文】的重载（分类器要把自己的耗时记进主链路留痕）
+        Mockito.when(classifier.classify(Mockito.any(), Mockito.any(), Mockito.any(), Mockito.any()))
                 .thenThrow(new IllegalStateException("boom"));
 
         ToolScopeMiddleware middleware = new ToolScopeMiddleware();

@@ -38,6 +38,8 @@ class JdbcTurnTraceSinkTest {
                 java.util.List.of("base", "order"));
         collector.onAnswer("好的。", "MODEL_STOP");
         collector.experts(1, 0, 42L);
+        // ★ 站 90：分类器的两列也必须被赋值（★ 加了列忘赋值 ⇒ 落库失败 ⇒ 整表空）
+        collector.classifier(1, 0, 250L);
 
         sink.save(collector);
 
@@ -57,6 +59,9 @@ class JdbcTurnTraceSinkTest {
         assertEquals(20, row.getCompletionTokens());
         assertEquals("MODEL_STOP", row.getFinishReason());
         assertNotNull(row.getAnswerDigest());
+        // ★ 站 90：分类器这两列漏了就是真机踩的那个坑（整表落库失败、观测静默失效）
+        assertEquals(1, row.getClassifierCalls());
+        assertEquals(250, row.getClassifierMs());
         // ★ 这三列漏了就是真机踩的那个坑（NOT NULL 违反 ⇒ 整表空）
         assertNotNull(row.getExpertCalls(), "★ expert_calls 必须被赋值（null 会撞 NOT NULL）");
         assertNotNull(row.getExpertFailures(), "★ expert_failures 必须被赋值");

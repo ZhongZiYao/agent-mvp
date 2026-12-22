@@ -205,4 +205,30 @@ class TurnTraceMiddlewareTest {
         assertEquals(1, sink.collector.toolFailures(), "★ 失败的工具必须计入失败数");
         assertEquals("ERROR", sink.collector.toolCalls().get(0).status);
     }
+
+    @Test
+    @DisplayName("★ 站90-04：★ 分类器的计数从上下文流到落库对象（★ 它的成本此前完全不可见）")
+    void classifierCounterReachesCollector() {
+        TurnTraceMiddleware middleware = new TurnTraceMiddleware();
+        CapturingSink sink = new CapturingSink();
+        middleware.setSink(sink);
+        RuntimeContext ctx = ctx();
+
+        middleware.onAgent(null, ctx, new AgentInput(List.of(
+                        Msg.builder().role(MsgRole.USER).textContent("我要退款").build())),
+                input -> {
+                    // ★ 模拟分类器跑过一次（失败 ⇒ 用户白等了一次超时）
+                    Object holder = ctx.get(com.example.mvp.agent.AgentContextKeys.CLASSIFIER_COUNTER);
+                    assertTrue(holder instanceof com.example.mvp.agent.ClassifierCallCounter,
+                            "★ 中间件必须把分类器计数器放进上下文");
+                    ((com.example.mvp.agent.ClassifierCallCounter) holder).record(false, 5000);
+                    return Flux.just(new AgentResultEvent(answer("好的。", GenerateReason.MODEL_STOP)));
+                }).blockLast();
+
+        TurnTraceCollector c = sink.collector;
+        assertNotNull(c, "★ 落库必须发生");
+        assertEquals(1, c.classifierCalls(), "★ 分类器调用次数必须被记下");
+        assertEquals(1, c.classifierFailures(), "★ 失败次数也要记（超时那次是用户白等的时间）");
+        assertEquals(5000L, c.classifierTotalMs(), "★ 分类器耗时必须被记下");
+    }
 }

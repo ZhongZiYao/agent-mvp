@@ -39,6 +39,10 @@ public class TurnTraceDO {
     private Long costMs;
 
     /** ★ 站 77：专家派单次数。 */
+    /** ★ 站 90：意图分类器的调用次数。 */
+    private Integer classifierCalls;
+    /** ★ 站 90：意图分类器的总耗时（毫秒）—— 用户白等的那部分。 */
+    private Integer classifierMs;
     private Integer expertCalls;
 
     /** ★ 站 77：专家派单失败次数。 */
@@ -131,6 +135,22 @@ public class TurnTraceDO {
 
     public void setExpertCalls(Integer expertCalls) {
         this.expertCalls = expertCalls;
+    }
+
+    public Integer getClassifierCalls() {
+        return classifierCalls;
+    }
+
+    public void setClassifierCalls(Integer classifierCalls) {
+        this.classifierCalls = classifierCalls;
+    }
+
+    public Integer getClassifierMs() {
+        return classifierMs;
+    }
+
+    public void setClassifierMs(Integer classifierMs) {
+        this.classifierMs = classifierMs;
     }
 
     public Integer getExpertFailures() {

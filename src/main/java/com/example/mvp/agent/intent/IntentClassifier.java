@@ -1,5 +1,7 @@
 package com.example.mvp.agent.intent;
 
+import com.example.mvp.agent.AgentContextKeys;
+import com.example.mvp.agent.ClassifierCallCounter;
 import com.example.mvp.agent.MvpGovernanceAssembler;
 import com.example.mvp.config.IntentProperties;
 import io.agentscope.core.ReActAgent;
@@ -123,6 +125,36 @@ public class IntentClassifier {
      * @return 分类结果；任何异常/未命中都返回降级结果（{@code groups} 为空）
      */
     public IntentClassification classify(String userId, String sessionId, String userText) {
+        return classify(userId, sessionId, userText, null);
+    }
+
+    /**
+     * ★ 站 90：<b>带计数的分类</b>（把自己的耗时记进主链路的留痕）。
+     *
+     * <p>★ 为什么必须量它：分类器是<b>前置调用</b> ⇒ 它的耗时落在用户的等待里，
+     * 而在此之前<b>系统里没有任何地方单独记它</b>
+     * ⇒ 「分类器值不值得开」没有成本数据。</p>
+     *
+     * @param mainCtx 主链路的上下文（计数器在这里；可为 null ⇒ 不计数）
+     */
+    public IntentClassification classify(String userId, String sessionId, String userText,
+                                        RuntimeContext mainCtx) {
+        return classifyInternal(userId, sessionId, userText, mainCtx);
+    }
+
+    /** ★ 站 90：把本次分类的耗时记进主链路的计数器。 */
+    private void recordCost(RuntimeContext mainCtx, boolean ok, long costMs) {
+        if (mainCtx == null) {
+            return;
+        }
+        Object holder = mainCtx.get(AgentContextKeys.CLASSIFIER_COUNTER);
+        if (holder instanceof ClassifierCallCounter counter) {
+            counter.record(ok, costMs);
+        }
+    }
+
+    private IntentClassification classifyInternal(String userId, String sessionId, String userText,
+                                                RuntimeContext mainCtx) {
         if (!properties.resolvedClassifierEnabled()) {
             return fallback("disabled");
         }
@@ -134,6 +166,38 @@ public class IntentClassifier {
             return fallback("no-governance-assembler");
         }
         String intentSessionId = INTENT_SESSION_PREFIX + (sessionId == null ? "unknown" : sessionId);
+        // ★ 站 90：只有【真的要调模型】的那一段才计时 ——
+        //   「分类器关着 / 输入为空 / 装配器缺失」这些早退路径【没调模型】，
+        //   记进去会让人以为「分类器跑了还失败」⇒ 面板上的成本分母就歪了。
+        final IntentClassification[] holder = new IntentClassification[1];
+        long startedAt = System.nanoTime();
+        try {
+            holder[0] = callAndJudge(governance, userId, intentSessionId, userText);
+            return holder[0];
+        } finally {
+            // ★ 站 90：成功与否【从结果推导】，不手工维护标志 ——
+            //   手工标志就多一个「写反」的可能（★ 变异测试实测过这个坑）。
+            recordCost(mainCtx, isSuccessful(holder[0]), (System.nanoTime() - startedAt) / 1_000_000L);
+        }
+    }
+
+    /**
+     * ★ 站 90：这次分类算不算成功。
+     *
+     * <p>（<b>推导</b>而不是手工标记 ⇒ 不存在「标志写反」这种错。）</p>
+     */
+    static boolean isSuccessful(IntentClassification result) {
+        return result != null && result.source() == IntentClassification.Source.CLASSIFIER;
+    }
+
+    /**
+     * ★ 站 90：真正调模型 + 判定的那一段。
+     *
+     * <p>（拆出来是为了让「计时」能包住【整个判定过程】，
+     * 而不是只包住 {@code agent.call} —— 否则降级判定那部分耗时就会漏掉。）</p>
+     */
+    private IntentClassification callAndJudge(MvpGovernanceAssembler governance, String userId,
+                                             String intentSessionId, String userText) {
         try {
             ReActAgent agent = createAgent(governance, intentSessionId);
             RuntimeContext ctx = governance.contextFor(userId, intentSessionId);

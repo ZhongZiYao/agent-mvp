@@ -36,6 +36,49 @@ public class IntentEvalService {
         this.messageMapper = messageMapper;
     }
 
+    /**
+     * ★ 站 90：<b>分类器的成本观测</b>（它此前完全不可见）。
+     *
+     * <p>★ 核心数字：<b>分类器占整轮耗时的百分之多少</b>
+     * ⇒ 这才是「分类器值不值得开」需要的成本分母
+     * （站 83 只量到了「收窄省了多少 token」，那是<b>间接</b>推断）。</p>
+     */
+    public Map<String, Object> stats() {
+        Map<String, Object> out = new LinkedHashMap<>();
+        java.util.List<java.util.Map<String, Object>> rows = turnMapper.aggregate();
+        if (rows == null || rows.isEmpty()) {
+            out.put("turns", 0);
+            out.put("classifierTurns", 0);
+            out.put("classifierCalls", 0);
+            out.put("avgClassifierMs", 0L);
+            out.put("avgCostMs", 0L);
+            out.put("classifierShare", 0d);
+            out.put("口径", "分母 = 当前用户的全部轮次；classifierShare = 分类器平均耗时 ÷ 整轮平均耗时");
+            return out;
+        }
+        java.util.Map<String, Object> row = rows.get(0);
+        long turns = asLong(row.get("turns"));
+        long classifierTurns = asLong(row.get("classifier_turns"));
+        long classifierCalls = asLong(row.get("classifier_calls"));
+        long avgClassifierMs = asLong(row.get("avg_classifier_ms"));
+        long avgCostMs = asLong(row.get("avg_cost_ms"));
+        out.put("turns", turns);
+        out.put("classifierTurns", classifierTurns);
+        out.put("classifierCalls", classifierCalls);
+        out.put("avgClassifierMs", avgClassifierMs);
+        out.put("avgCostMs", avgCostMs);
+        out.put("classifierShare", avgCostMs <= 0 ? 0d : round((double) avgClassifierMs / avgCostMs));
+        out.put("degradedTurns", asLong(row.get("degraded")));
+        out.put("degradeRate", turns == 0 ? 0d : round((double) asLong(row.get("degraded")) / turns));
+        out.put("口径", "分母 = 当前用户的全部轮次（tenant line 自动按 user_id 过滤）；"
+                + "classifierShare = 分类器平均耗时 ÷ 整轮平均耗时"
+                + "（★ 分类器是前置调用 ⇒ 这部分时间是用户白等的）");
+        out.put("★ 怎么读", "classifierShare 是「分类器吃掉多少用户等待时间」；"
+                + "degradeRate 是「分类器没跑成、用户白等了一次超时」的比例"
+                + "（站 82 的教训：降级 = 5 秒超时 = 用户延迟）");
+        return out;
+    }
+
     /** 用例清单（脚本按它提问）。 */
     public List<IntentEvalCases.IntentCase> cases() {
         return IntentEvalCases.all();
@@ -214,6 +257,10 @@ public class IntentEvalService {
             }
         }
         return false;
+    }
+
+    private static long asLong(Object value) {
+        return value instanceof Number number ? number.longValue() : 0L;
     }
 
     private static double num(Object value) {

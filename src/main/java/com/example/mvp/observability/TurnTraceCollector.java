@@ -60,6 +60,10 @@ public class TurnTraceCollector {
     private int answerLength;
     private String error;
     private String routingSource;
+    /** ★ 站 90：分类器的调用次数 / 失败次数 / 总耗时。 */
+    private int classifierCalls;
+    private int classifierFailures;
+    private long classifierTotalMs;
     private int expertCalls;
     private int expertFailures;
     private long expertTotalMs;
@@ -124,6 +128,25 @@ public class TurnTraceCollector {
      * @param failures 失败次数
      * @param totalMs  总耗时
      */
+    /** ★ 站 90：记录分类器的调用情况。 */
+    public synchronized void classifier(int calls, int failures, long totalMs) {
+        this.classifierCalls = calls;
+        this.classifierFailures = failures;
+        this.classifierTotalMs = totalMs;
+    }
+
+    public synchronized int classifierCalls() {
+        return classifierCalls;
+    }
+
+    public synchronized int classifierFailures() {
+        return classifierFailures;
+    }
+
+    public synchronized long classifierTotalMs() {
+        return classifierTotalMs;
+    }
+
     public synchronized void experts(int calls, int failures, long totalMs) {
         this.expertCalls = calls;
         this.expertFailures = failures;

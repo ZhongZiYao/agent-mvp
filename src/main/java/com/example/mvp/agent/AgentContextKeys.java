@@ -41,6 +41,14 @@ public final class AgentContextKeys {
      */
     public static final String EXPERT_COUNTER = "mvp.expert.counter";
 
+    /**
+     * ★ 站 90：<b>意图分类器的调用计数</b>（{@link ClassifierCallCounter}）。
+     *
+     * <p>分类器在<b>主链路之外</b>跑（它自己建派生会话）⇒ 它自己写不进主留痕
+     * ⇒ 必须借上下文把计数带回来（与 {@link #EXPERT_COUNTER} 同一套做法）。</p>
+     */
+    public static final String CLASSIFIER_COUNTER = "mvp.classifier.counter";
+
     private AgentContextKeys() {
     }
 }
