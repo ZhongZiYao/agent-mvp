@@ -67,7 +67,9 @@ public class IntentEvalService {
                 List<String> ruleGroups = IntentClassificationMetrics.parseGroups(turn.getRuleGroups());
 
                 facts.add(new IntentClassificationMetrics.IntentFact(sample.caseId(), intent,
-                        classifiedGroups, ruleGroups, evalCase.expectedIntent(), evalCase.expectedGroups()));
+                        classifiedGroups, ruleGroups, evalCase.expectedIntent(), evalCase.expectedGroups(),
+                        // ★ 站 89：标注争议题不进准确率分母
+                        IntentEvalCases.isAmbiguous(sample.caseId())));
 
                 Map<String, Object> row = new LinkedHashMap<>();
                 row.put("caseId", sample.caseId());
@@ -79,6 +81,8 @@ public class IntentEvalService {
                 row.put("expectedGroups", evalCase.expectedGroups());
                 row.put("intentCorrect", classified && evalCase.expectedIntent() != null
                         && evalCase.expectedIntent().equalsIgnoreCase(intent == null ? "" : intent.trim()));
+                // ★ 站 89：逐条明细里标出「这条的标注有争议」
+                row.put("ambiguous", IntentEvalCases.isAmbiguous(sample.caseId()));
                 row.put("ruleCovers", IntentClassificationMetrics.covers(ruleGroups, evalCase.expectedGroups()));
                 row.put("classifiedCovers",
                         IntentClassificationMetrics.covers(classifiedGroups, evalCase.expectedGroups()));

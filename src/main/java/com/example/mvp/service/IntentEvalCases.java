@@ -151,6 +151,31 @@ public final class IntentEvalCases {
                     List.of("客服", "不客气", "欢迎", "帮助"),
                     "★ 边界题：致谢属闲聊（无诉求）"));
 
+    /**
+     * ★ 站 89：<b>标注本身有争议的用例</b>。
+     *
+     * <p>★ <b>为什么要有这个集合</b>：站 89 拿 6 次真实运行（run2~run7）的逐条判定
+     * 与人工标注逐一对照，发现：
+     * <ul>
+     *   <li>26 条 6 次全对；</li>
+     *   <li>3 条<b>不稳定</b>（intent-02 / 08 / 14 ⇒ 分类器的抖动）；</li>
+     *   <li>1 条<b>稳定判错</b>（intent-28）—— ★ 而它恰恰是<b>标注争议</b>：
+     *       「退款要多久审核」算 consult（政策口径）还是 refund（退款流程）？
+     *       两种读法在业务上都成立 ⇒ <b>分类器并没有错，是标注没法定</b>。</li>
+     * </ul>
+     *
+     * <p>⇒ 争议题<b>不该算进准确率的分母</b>：无论分类器判哪个，
+     * 把它判成「错」都是冤枉 ⇒ 否则「准确率」这个数里混着三种东西
+     * （标注的锅 / 模型抖动 / 真不会）。</p>
+     */
+    public static final java.util.Set<String> AMBIGUOUS_CASES = java.util.Set.of(
+            "intent-28");
+
+    /** 这条用例的标注是否有争议（★ 争议题不进准确率分母）。 */
+    public static boolean isAmbiguous(String caseId) {
+        return caseId != null && AMBIGUOUS_CASES.contains(caseId);
+    }
+
     private IntentEvalCases() {
     }
 

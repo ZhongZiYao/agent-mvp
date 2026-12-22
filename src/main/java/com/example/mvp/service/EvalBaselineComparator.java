@@ -175,6 +175,9 @@ public final class EvalBaselineComparator {
         //   ★ 站 84：分类准确率的实测噪声是 0（连跑两遍完全一致）⇒ 可以当门禁；
         //   误伤率的噪声 ≈ 一条用例（1/30）⇒ 阈值必须 ≥ 一条用例。
         METRICS.put("classificationAccuracy", Kind.STRICT_QUALITY);
+        // ★ 站 89：可判定准确率（分母剔除标注争议题）——
+        //   这是「分类器准不准」的干净口径；旧的 classificationAccuracy 保留（口径演进可追溯）
+        METRICS.put("decidableAccuracy", Kind.STRICT_QUALITY);
         METRICS.put("classifiedCoverage", Kind.STRICT_QUALITY);
         METRICS.put("ruleCoverage", Kind.LOOSE_QUALITY);
         METRICS.put("misfireRate", Kind.HARM_RATE);

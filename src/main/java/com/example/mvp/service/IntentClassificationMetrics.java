@@ -47,7 +47,15 @@ public final class IntentClassificationMetrics {
                              List<String> classifiedGroups,
                              List<String> ruleGroups,
                              String expectedIntent,
-                             List<String> expectedGroups) {
+                             List<String> expectedGroups,
+                             /** ★ 站 89：这条用例的标注是否有争议（争议题不进准确率分母）。 */
+                             boolean ambiguous) {
+        public IntentFact(String caseId, String classifiedIntent,
+                          List<String> classifiedGroups, List<String> ruleGroups,
+                          String expectedIntent, List<String> expectedGroups) {
+            this(caseId, classifiedIntent, classifiedGroups, ruleGroups,
+                    expectedIntent, expectedGroups, false);
+        }
     }
 
     /** 一组的统计结果。 */
@@ -57,6 +65,8 @@ public final class IntentClassificationMetrics {
         public int classifiedTurns;
         /** 分类器降级（没给结论）的轮次。 */
         public int degradedTurns;
+        /** ★ 站 89：标注有争议的轮次（【不进准确率分母】）。 */
+        public int ambiguousTurns;
         /** 分类器判的意图 == 标注意图。 */
         public int intentCorrect;
         /** 规则给的组含标注组。 */
@@ -66,6 +76,23 @@ public final class IntentClassificationMetrics {
         /** 分类错 但 规则对。 */
         public int worseThanRule;
 
+        /** 争议题里【恰好被分类器判对】的条数（分子分母都要剔）。 */
+        public int ambiguousCorrect;
+
+        /**
+         * ★ 站 89：<b>可判定准确率</b>（分母剔除标注争议题）。
+         *
+         * <p>★ 为什么要有这个口径：原来的 {@code classificationAccuracy}
+         * 把三种东西混在一起数 ——
+         * <b>① 标注的锅</b>（争议题）、<b>② 模型的抖动</b>（同一题时对时错）、<b>③ 真不会</b>。
+         * ⇒ 争议题无论分类器判哪个都不该算错 ⇒ 剔出分母。</p>
+         */
+        public double decidableAccuracy() {
+            int decidable = classifiedTurns - ambiguousTurns;
+            return decidable == 0 ? 0d : (double) (intentCorrect - ambiguousCorrect) / decidable;
+        }
+
+        /** 全口径准确率（★ 保留旧口径，口径演进可追溯）。 */
         public double classificationAccuracy() {
             return classifiedTurns == 0 ? 0d : (double) intentCorrect / classifiedTurns;
         }
@@ -94,6 +121,9 @@ public final class IntentClassificationMetrics {
             m.put("degradedTurns", degradedTurns);
             m.put("intentCorrect", intentCorrect);
             m.put("classificationAccuracy", round(classificationAccuracy()));
+            // ★ 站 89：新增两个口径（旧的保留，便于追溯）
+            m.put("decidableAccuracy", round(decidableAccuracy()));
+            m.put("ambiguousTurns", ambiguousTurns);
             m.put("ruleCoverage", round(ruleCoverage()));
             m.put("classifiedCoverage", round(classifiedCoverage()));
             m.put("misfireRate", round(misfireRate()));
@@ -132,6 +162,12 @@ public final class IntentClassificationMetrics {
                     && f.expectedIntent().equalsIgnoreCase(f.classifiedIntent().trim());
             if (intentOk) {
                 m.intentCorrect++;
+            }
+            if (f.ambiguous()) {
+                m.ambiguousTurns++;
+                if (intentOk) {
+                    m.ambiguousCorrect++;
+                }
             }
             boolean classifiedCovers = covers(f.classifiedGroups(), f.expectedGroups());
             if (classifiedCovers) {
