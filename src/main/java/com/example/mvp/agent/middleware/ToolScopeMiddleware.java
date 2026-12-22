@@ -1,6 +1,8 @@
 package com.example.mvp.agent.middleware;
 
 import com.example.mvp.agent.MvpMiddlewareOrders;
+import com.example.mvp.agent.intent.IntentClassification;
+import com.example.mvp.agent.intent.IntentClassifier;
 import com.example.mvp.agent.tool.ToolGroups;
 import io.agentscope.core.ReActAgent;
 import io.agentscope.core.agent.Agent;
@@ -16,6 +18,8 @@ import io.agentscope.core.tool.Toolkit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
+import reactor.core.scheduler.Schedulers;
 
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -39,6 +43,20 @@ import java.util.function.Function;
  * 而阈值定错就会「该给工具时不给」。规则版先把「分组暴露」这件事跑通，
  * 后续把路由换成模型时，接口不用变。</p>
  *
+ * <h3>★ 站 71：规则 → 规则 + 分类器（模型版路由）</h3>
+ * <p>本类的接口<b>一行没改</b>（正如上面那段注释预告的）：规则仍然是 baseline，
+ * 分类器是<b>可选增强</b>。</p>
+ * <ul>
+ *   <li><b>分类器没装配 / 开关关</b> ⇒ 走原路径，行为与改造前逐字一致；</li>
+ *   <li><b>分类器给出明确意图</b> ⇒ <b>以它为准</b>（它能补规则的漏，也能纠规则的误）；</li>
+ *   <li><b>分类器没结论</b>（other / 未命中结构化输出 / 超时 / 异常）⇒ <b>回落规则</b>
+ *       —— 任何情况下都不能比改造前更差。</li>
+ * </ul>
+ * <p>⚠️ <b>为什么分类器要先于规则</b>：如果取并集，分类器就永远纠不了规则的误命中
+ * （规则把「退款政策咨询」判成退款，并集里退款组还在）⇒ 引入分类器就没有意义。
+ * 误伤（该给工具时不给）的风险用两件事兜：<b>降级回落规则</b> +
+ * <b>两套结果都留痕</b>（{@link #CTX_INTENT} 与 {@link #CTX_SCOPE} 并存，站 72 的调用链观测能对比）。</p>
+ *
  * <p>⚠️ 收窄只影响<b>暴露给模型的 schema</b>，不影响工具本身能否被调用 ——
  * 真正禁止的是工具内部的校验（如退款资格闸），那在工具里做。</p>
  */
@@ -48,6 +66,32 @@ public class ToolScopeMiddleware implements MiddlewareBase {
 
     /** 本轮保留的工具组，写在上下文里给推理期用。 */
     public static final String CTX_SCOPE = "mvp.tool.scope";
+
+    /**
+     * ★ 站 71：<b>本轮意图识别的结果</b>（含来源与降级原因），写在上下文里给观测方读。
+     *
+     * <p>为什么把「规则组」与「意图结果」都留在上下文里：站 72 的调用链观测要能回答
+     * 「这一轮是规则路由的还是模型路由的、两者判得一样不一样」——
+     * 只留最终结果就看不出差异，也就没有「分组误伤率」这个指标可算。</p>
+     */
+    public static final String CTX_INTENT = "mvp.intent.classification";
+
+    /**
+     * ★ 站 71：意图分类器（可选）。
+     *
+     * <p>没有它 ⇒ 本类退回纯关键词规则，行为与站 67 一致。</p>
+     */
+    private IntentClassifier classifier;
+
+    /**
+     * ★ 站 71：注入意图分类器（可选）。
+     *
+     * <p>用 setter 而不是构造参数：{@code new ToolScopeMiddleware()} 在测试里被直接调用
+     * （站 7 的反面教材：加构造参数就是「改一处、动全身」）。</p>
+     */
+    public void setClassifier(IntentClassifier classifier) {
+        this.classifier = classifier;
+    }
 
     /** 全部业务组（收窄时逐个查）。 */
     static final List<String> ALL_GROUPS = List.of(
@@ -73,11 +117,37 @@ public class ToolScopeMiddleware implements MiddlewareBase {
     public Flux<AgentEvent> onAgent(Agent agent, RuntimeContext ctx, AgentInput input,
                                     Function<AgentInput, Flux<AgentEvent>> next) {
         String userText = extractUserText(input);
-        List<String> groups = scopeOf(userText);
-        if (ctx != null) {
-            ctx.put(CTX_SCOPE, groups);
+        // ★ 站 71：没有分类器 ⇒ 保持原来的同步路径，行为与改造前逐字一致。
+        if (classifier == null) {
+            List<String> groups = scopeOf(userText);
+            if (ctx != null) {
+                ctx.put(CTX_SCOPE, groups);
+            }
+            return next.apply(input);
         }
-        return next.apply(input);
+        // ★ 站 71：分类器可用 ⇒ 本轮先分类一次（onAgent 每轮只跑一次，不是每个推理轮都跑）。
+        //
+        // ⚠️ 必须在 boundedElastic 上做：框架的 seedSystemMsg 在注册了任何覆写 onSystemPrompt 的
+        //   中间件时，会同步 block 一条 Mono 流水线；分类器挂了注入防护（覆写 onSystemPrompt）
+        //   ⇒ 在 Reactor 的非阻塞线程（reactor-http-nio-*）上调用会抛
+        //   IllegalStateException: block() is not supported in thread reactor-http-nio-*。
+        String userId = ctx == null ? null : ctx.getUserId();
+        String sessionId = ctx == null ? null : ctx.getSessionId();
+        return Mono.fromCallable(() -> classifier.classify(userId, sessionId, userText))
+                .subscribeOn(Schedulers.boundedElastic())
+                // ⚠️ defaultIfEmpty 不是可选的：Mono.fromCallable 返回 null 会变成【空流】，
+                //   下游 flatMapMany 永远不执行 ⇒ 整轮无回复（customer_work 记过这个坑）。
+                .defaultIfEmpty(IntentClassification.fallback("null-result"))
+                .onErrorResume(e -> Mono.just(IntentClassification.fallback("error: " + e.getClass().getSimpleName())))
+                .flatMapMany(result -> {
+                    // ★ 分类器为准；没有结论 ⇒ 回落关键词规则（不能比改造前更差）。
+                    List<String> groups = result.usable() ? result.groups() : scopeOf(userText);
+                    if (ctx != null) {
+                        ctx.put(CTX_SCOPE, groups);
+                        ctx.put(CTX_INTENT, result);
+                    }
+                    return next.apply(input);
+                });
     }
 
     @Override

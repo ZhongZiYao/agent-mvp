@@ -12,6 +12,7 @@ import com.example.mvp.agent.middleware.ToolGuardMiddleware;
 import com.example.mvp.agent.middleware.ToolResultMaskingMiddleware;
 import com.example.mvp.agent.middleware.ToolRiskAuthorizationMiddleware;
 import com.example.mvp.agent.middleware.ToolScopeMiddleware;
+import com.example.mvp.agent.intent.IntentClassifier;
 import com.example.mvp.config.AgentProperties;
 import com.example.mvp.config.GuardProperties;
 import com.example.mvp.config.SensitiveWordProperties;
@@ -19,6 +20,7 @@ import io.agentscope.core.ReActAgent;
 import io.agentscope.core.agent.RuntimeContext;
 import io.agentscope.core.middleware.FinalAnswerFilterMiddleware;
 import io.agentscope.core.middleware.MiddlewareBase;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 
@@ -129,6 +131,11 @@ public class MvpGovernanceAssembler {
     /** 自建治理件（站 13）：循环守卫 —— 观测整轮，重复调用与轮次耗尽。 */
     private final LoopGuardMiddleware loopGuard;
 
+    /**
+     * ★ 站 71：意图分类器（可选；未装配时工具面走纯关键词规则）。
+     */
+    private IntentClassifier intentClassifier;
+
     /** 框架自带的最终答复过滤。框架<b>不会自动注入</b>它，必须显式注册。 */
     private final FinalAnswerFilterMiddleware finalAnswerFilter = new FinalAnswerFilterMiddleware();
 
@@ -145,15 +152,43 @@ public class MvpGovernanceAssembler {
     }
 
     /**
-     * 把全部治理件装配到给定的 Agent builder 上。
+     * 把全部治理件装配到给定的 Agent builder 上（对话 Agent）。
      *
      * <p><b>每一条建 Agent 的路径都必须调用本方法</b>；漏调不会被框架发现，
      * 只会被守卫测试 {@code AgentAssemblyAlignmentTest} 拦下。</p>
      */
     public void applyTo(ReActAgent.Builder builder) {
+        applyTo(builder, AgentAssemblyScope.CONVERSATION);
+    }
+
+    /**
+     * ★ 站 71：<b>按用途分档的治理装配</b>。
+     *
+     * <p>为什么引入分档：治理件不是越多越好，<b>要看产物形态</b>。
+     * 意图分类器的产物是<b>结构化 JSON</b>，不是给用户看的文本 ⇒
+     * 引用标注会把出处块塞进 JSON、内容风控会按用户可见文本的口径拦下摘要 ——
+     * 两者都会破坏结构化输出（customer_work 在那边踩的是同一类坑：
+     * 分类轮转述用户原话，命中答复安全闸门，在 {@code intent:<会话>} 上建出
+     * 一张没人能接到用户的工单）。</p>
+     *
+     * <p>⚠️ <b>分档不等于「分类器不受治理」</b>：
+     * 入站注入防护照挂（用户原文进分类器，注入尝试同样要拦），
+     * 只是用<b>独立实例</b>，计数不与主链路互相污染。</p>
+     *
+     * @param scope 装配档位
+     */
+    public void applyTo(ReActAgent.Builder builder, AgentAssemblyScope scope) {
         // 会话状态并发写策略：放在装配器而不是各个工厂里，理由与中间件相同 ——
         // 多条建 Agent 的路径必须给出同一个策略，否则同一份会话状态在不同入口上表现不一致。
         builder.conflictPolicy(properties.resolvedConflictPolicy());
+
+        if (scope == AgentAssemblyScope.INTENT_CLASSIFIER) {
+            // 分类器专用档：只挂入站注入防护（独立实例 ⇒ 计数不污染主链路）。
+            // ⚠️ 刻意【不挂】引用标注 / 内容风控 / 自我纠错 / 工具侧四件 ——
+            //   理由见本方法 javadoc：它们会破坏结构化输出。
+            builder.middleware(new InjectionGuardMiddleware());
+            return;
+        }
 
         // —— 站 3：自建治理件 ——
         // 这里的挂载先后【不影响】执行顺序（框架会按 order() 降序重排），
@@ -201,6 +236,37 @@ public class MvpGovernanceAssembler {
                 .userId(userId)
                 .sessionId(sessionId)
                 .build();
+    }
+
+    /**
+     * ★ 站 71：装配档位。
+     *
+     * <p>同一条治理链，不同产物形态需要不同的子集 —— 详见
+     * {@link #applyTo(ReActAgent.Builder, AgentAssemblyScope)}。</p>
+     */
+    public enum AgentAssemblyScope {
+        /** 对话 Agent：全套治理件。 */
+        CONVERSATION,
+        /** 意图分类器：只挂入站注入防护。 */
+        INTENT_CLASSIFIER
+    }
+
+    /**
+     * ★ 站 71：注入意图分类器（可选）。
+     *
+     * <p>分类器把结果写进工具面中间件，中间件据此决定本轮暴露哪些工具组。
+     * <b>用 setter 而不是构造参数</b>：本类在测试里有三处直接 {@code new MvpGovernanceAssembler(...)}
+     * （站 7 记过的反面教材：加构造参数就是「改一处、动全身」）。</p>
+     *
+     * <p>⚠️ <b>为什么这里不会形成 Spring 循环依赖</b>：
+     * 分类器对本装配器是<b>懒取</b>（{@code ObjectProvider}），
+     * 构造期不解析 ⇒ 装配器 → 分类器 → 装配器 这条链在<b>构造期</b>是断的。
+     * （Spring Boot 2.6 起默认禁止循环引用，直接注入会启动失败。）</p>
+     */
+    @Autowired(required = false)
+    public void setIntentClassifier(IntentClassifier intentClassifier) {
+        this.intentClassifier = intentClassifier;
+        this.toolScope.setClassifier(intentClassifier);
     }
 
     /**

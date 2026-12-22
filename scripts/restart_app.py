@@ -25,6 +25,7 @@ import os
 import pathlib
 import subprocess
 import sys
+import socket
 import time
 import urllib.request
 
@@ -72,17 +73,42 @@ def kill_old() -> None:
         time.sleep(3)
 
 
-def health() -> bool:
+def started(log_path: pathlib.Path) -> bool:
+    """★ 应用是否已经启动完成（Spring 的 Started 那行日志）。
+
+    ⚠️ 站 71 记的坑：原来的就绪探针打的是 ``/actuator/health``，
+    而**本项目没有 actuator 端点** ⇒ 那个 URL 恒 404 ⇒ 探针恒假
+    ⇒ 脚本每次都「等满 N 秒还没就绪」然后返回 1，
+    可应用其实早就起来了（站 71 实测：应用 11.6 秒就绪，脚本等了 60 秒后还在报没就绪）。
+    ⇒ 判据改成【日志里出现 Started 行】+【端口能连】，不依赖任何端点。
+    """
     try:
-        with urllib.request.urlopen(f"http://127.0.0.1:{PORT}/actuator/health", timeout=3) as resp:
-            return resp.status == 200
+        text = log_path.read_text(encoding="utf-8", errors="replace")
     except Exception:
+        return False
+    return "Started MvpApplication" in text
+
+
+def port_open() -> bool:
+    """端口能不能连上（不依赖 HTTP 端点存在）。"""
+    try:
+        with socket.create_connection(("127.0.0.1", PORT), timeout=3):
+            return True
+    except OSError:
         return False
 
 
 def index_ready(log_path: pathlib.Path) -> bool:
     """★ 等向量索引就绪（KnowledgeIngestRunner 的那行日志）——
-    端口可用 ≠ 索引好了：应用是先起 web 容器、后跑 ApplicationRunner 的。"""
+    端口可用 ≠ 索引好了：应用是先起 web 容器、后跑 ApplicationRunner 的。
+
+    ⚠️ ⚠️ 站 71 的第二个坑：**RAG 关掉时这两行日志压根不会出现**
+    （没有索引要重建、也没有政策库要报空）⇒
+    用「向量索引就绪 / 政策库为空」当就绪判据，在 ``MVP_RAG_ENABLED=false`` 下恒假。
+    ⇒ 现在【RAG 关时不看这两行】，只看「应用已启动 + 端口可连」。
+    """
+    if os.environ.get("MVP_RAG_ENABLED", "true").lower() in ("false", "0", "off"):
+        return True
     try:
         text = log_path.read_text(encoding="utf-8", errors="replace")
     except Exception:
@@ -124,7 +150,7 @@ def main() -> int:
     index_log = LOGS / f"app-{PORT}.out.log"
     while time.time() < deadline:
         time.sleep(5)
-        if health() and index_ready(index_log):
+        if started(index_log) and port_open() and index_ready(index_log):
             print("✔ 应用已就绪且向量索引已重建：http://127.0.0.1:%d" % PORT)
             return 0
     print("⚠ 等了 %d 秒还没就绪 —— 看 logs/app-%d.out.log" % (args.wait, PORT))
