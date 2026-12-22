@@ -207,12 +207,32 @@ class EvalLedgerTest {
                 "★ 断言指向的证据文件不存在：\n  " + String.join("\n  ", missing));
     }
 
+    /** 找 python（Windows 上是 python，CI 的 Ubuntu 上是 python3）。 */
+    private static String pythonCommand() {
+        for (String candidate : new String[]{"python", "python3"}) {
+            try {
+                Process probe = new ProcessBuilder(candidate, "--version")
+                        .redirectErrorStream(true).start();
+                probe.getInputStream().readAllBytes();
+                if (probe.waitFor() == 0) {
+                    return candidate;
+                }
+            } catch (Exception ignored) {
+                // 试下一个
+            }
+        }
+        return null;
+    }
+
     @Test
     @DisplayName("★ 站91-06：★ 台账的每个数字都能被自动重算（跑校验脚本）")
     void ledgerNumbersAreRecomputable() throws Exception {
         // ★ 校验逻辑只有一份（在 scripts/eval_ledger_check.py 里）⇒ 这里直接跑它，不另写一份
+        String python = pythonCommand();
+        org.junit.jupiter.api.Assumptions.assumeTrue(python != null,
+                "★ 本机没有 python ⇒ 跳过（CI 上有 python3 ⇒ 那里必跑）");
         ProcessBuilder builder = new ProcessBuilder(
-                "python", "scripts/eval_ledger_check.py");
+                python, "scripts/eval_ledger_check.py");
         builder.directory(Path.of("").toAbsolutePath().toFile());
         builder.redirectErrorStream(true);
         Process process = builder.start();

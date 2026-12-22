@@ -36,6 +36,14 @@ jobs:
       - name: 装包（验证能出 jar）
         run: mvn -B package -DskipTests -Djacoco.skip=true
 
+      - name: 校验结论台账的数字
+        # ★ 站 92：台账（docs/notes/eval-ledger.md）是【人写的汇总文档】，
+        #   而它的证据是评测跑出来的 JSON ⇒ 两者会悄悄漂移。
+        #   这一步从证据文件里【逐条重算】台账上的每个数字 ⇒ 对不上就红。
+        #   （ubuntu-latest 自带 python3；本机的等价命令：
+        #    python scripts/eval_ledger_check.py）
+        run: python3 scripts/eval_ledger_check.py
+
   frontend:
     name: 前端门禁（vitest + build）
     runs-on: ubuntu-latest
@@ -72,6 +80,25 @@ jobs:
         # ⚠️ 不推镜像到 registry —— 这个项目没有发布流程，
         #    这一步只验证「镜像能构建出来」，也就是 Dockerfile 没写坏。
         run: docker build -t agent-mvp:ci .
+
+  # ── ★ 本项目的守卫清单（读 CI 的人请看这里）────────────────────
+  #   后端：mvn test（含 910 条单测）——
+  #     · 评测门禁的自检（门禁会红吗）        EvalNoiseGateTest
+  #     · ★ 门禁自检（纯逻辑版 ⇒ 进 CI）        EvalGateSelfTest
+  #     · 判据效度（判据准不准）               RubricValidityTest
+  #     · 标注效度 + 分类器稳定性              IntentLabelValidityTest
+  #     · 派单的能力增量审计                    ExpertCapabilityAuditTest
+  #     · 全局表的结构性守卫                    GlobalTableScopeTest
+  #     · 分类器的成本可见（站 90）             ClassifierCallCounterTest / IntentClassifierCostTest
+  #     · 结论台账的防腐化（站 91/92）          EvalLedgerTest
+  #   台账：python3 scripts/eval_ledger_check.py（台账的每个数字能被重算）
+  #   前端：npm run test（vitest）+ npm run build（类型检查）
+  #
+  # ⚠️ 还没进 CI 的守卫（本机才跑得了）：
+  #   · scripts/eval_gate_selftest.py（评测门禁的【端到端】自检）——
+  #     它要打【真实运行中的实例】⇒ CI 不起 PG/Redis ⇒ 跑不了
+  #     ⇒ 但它验的【纯逻辑】那一半已经进了 CI（EvalGateSelfTest）
+  #     ⇒ ★ 场景只有一份（gate-scenarios.json），两个执行器跑同一组场景 ⇒ 不会漂移。
 
   # ── 注意：这里【刻意没有】依赖任何外部容器的步骤 ────────────────
   # customer_work 项目踩过的坑：CI 里的 MinIO 镜像某天拉不到，
