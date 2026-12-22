@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import ChatInput from '@/components/ChatInput.vue'
 import MessageList from '@/components/MessageList.vue'
 import { useChatStore } from '@/store/chat'
@@ -10,6 +11,17 @@ import { useChatStore } from '@/store/chat'
  * {@code onMounted} 三重保险）。同步一条路之后没有连接要建，全删。</p>
  */
 const chat = useChatStore()
+
+/**
+ * ★ 站 75：输入框内容 = <b>当前会话的草稿</b>。
+ *
+ * <p>会话一切换，这个 computed 就自动换成那个会话的草稿 ——
+ * 没写过草稿的会话是空框，写过没发的会话切回来还在原处。</p>
+ */
+const draft = computed({
+  get: () => chat.draftFor(chat.sessionId),
+  set: (value: string) => chat.setDraft(chat.sessionId, value),
+})
 
 function onSend(text: string): void {
   // void：显式声明「我知道它返回 Promise，但我故意不等」。
@@ -38,7 +50,7 @@ function onRetry(messageId: string): void {
 
     <MessageList :messages="chat.messages" @pick="onSend" @retry="onRetry" />
 
-    <ChatInput :disabled="chat.sending" @send="onSend" />
+    <ChatInput v-model="draft" :disabled="chat.sending" @send="onSend" />
   </div>
 </template>
 

@@ -156,7 +156,16 @@ public class IntentClassifier {
             }
             List<String> groups = IntentGroups.scopeOf(result.intent());
             if (groups.isEmpty()) {
-                // other / 不认识的意图 ⇒ 回落规则（分类器没有结论，不等于「没有需求」）
+                // ★ 站 75：other 是【明确的「与服务范围无关」判定】，不是「分类失败」——
+                //   两者必须分开：分类失败 ⇒ 回落规则（工具面给全，保守）；
+                //   明确判无关 ⇒ 工具面只留基础组（无关问题不该去调订单/退款这些业务工具）。
+                if (IntentGroups.OTHER.equals(result.intent())) {
+                    IntentClassification other = IntentClassification.classified(
+                            IntentGroups.OTHER, List.of());
+                    log.info("[intent] 分类命中 intent=other（与服务范围无关）");
+                    return other;
+                }
+                // 不认识的意图 ⇒ 回落规则（分类器没有结论，不等于「没有需求」）
                 return fallback("intent=" + result.intent());
             }
             IntentClassification classified = IntentClassification.classified(result.intent(), groups);

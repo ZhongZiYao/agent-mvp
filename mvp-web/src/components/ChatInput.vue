@@ -31,13 +31,26 @@ import AppIcon from './AppIcon.vue'
 const props = defineProps<{
   disabled?: boolean
   placeholder?: string
+  /**
+   * ★ 站 75：输入框的文本<b>由外部持有</b>（父组件绑会话草稿）。
+   *
+   * <p>为什么不再用组件本地的 ref：本地状态<b>不认会话</b> ——
+   * 切到另一个会话时组件并不重建，那份草稿就跟着过去了
+   * ⇒ 轻则内容串台，重则把 A 会话的草稿发到 B 会话。</p>
+   */
+  modelValue?: string
 }>()
 
 const emit = defineEmits<{
   (e: 'send', text: string): void
+  (e: 'update:modelValue', value: string): void
 }>()
 
-const text = ref('')
+/** 输入框文本：读写都走 v-model ⇒ 内容归父组件（会话草稿）所有。 */
+const text = computed({
+  get: () => props.modelValue ?? '',
+  set: (value: string) => emit('update:modelValue', value),
+})
 /** 中文输入法组字中。 */
 const composing = ref(false)
 /** 输入框是否有焦点（用于边框/阴影的状态反馈）。 */

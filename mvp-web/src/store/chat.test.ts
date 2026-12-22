@@ -47,6 +47,73 @@ function gatedStream(
   return { stream, release }
 }
 
+/**
+ * ★ 站 75：输入框草稿<b>按会话分</b>。
+ *
+ * <p>修的是这样一个真实缺陷：输入框的文本原先住在组件本地（{@code ChatInput.vue} 的 ref），
+ * 而组件不认会话 ⇒ 切会话时那份草稿跟着走 ⇒ 可能把 A 会话的草稿发到 B 会话。</p>
+ */
+describe('★ 站 75：输入框草稿按会话分', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    chatStream.mockReset()
+    chatStream.mockReturnValue(streamOf({ type: 'done', sessionId: 's-1', reply: '好' }))
+  })
+
+  it('★ 各会话各有各的草稿；没写过的会话是空的', () => {
+    const chat = useChatStore()
+    chat.setDraft('s1', '11')
+    chat.setDraft('s3', '22')
+
+    expect(chat.draftFor('s1')).toBe('11')
+    expect(chat.draftFor('s2')).toBe('')
+    expect(chat.draftFor('s3')).toBe('22')
+  })
+
+  it('★ 新会话（sessionId=null）有自己的草稿，不与真实会话混', () => {
+    const chat = useChatStore()
+    chat.setDraft(null, '新窗口里打的字')
+
+    expect(chat.draftFor(null)).toBe('新窗口里打的字')
+    expect(chat.draftFor('s1')).toBe('')
+  })
+
+  it('★ 在已有会话里发送 ⇒ 清掉【那个会话】的草稿，其它会话的草稿不动', async () => {
+    const chat = useChatStore()
+    chat.sessionId = 's1'
+    chat.setDraft('s1', '发出去的内容')
+    chat.setDraft('s3', '另一个会话没发的内容')
+
+    await chat.send('发出去的内容')
+
+    expect(chat.draftFor('s1')).toBe('')
+    expect(chat.draftFor('s3')).toBe('另一个会话没发的内容')
+  })
+
+  it('★ 在新会话窗口里发送 ⇒ 清掉「新会话」的草稿', async () => {
+    const chat = useChatStore()
+    chat.setDraft(null, '发出去的内容')
+    chat.setDraft('s3', '另一个会话没发的内容')
+
+    await chat.send('发出去的内容')
+
+    expect(chat.draftFor(null)).toBe('')
+    expect(chat.draftFor('s3')).toBe('另一个会话没发的内容')
+  })
+
+  it('★ 新会话拿到服务端会话号后，草稿跟着搬过去（不留在「新会话」里）', async () => {
+    const chat = useChatStore()
+    chat.setDraft(null, '还没发出去的草稿')
+
+    await chat.send('hello')
+
+    // 服务端给了会话号 ⇒ 草稿应已搬到该会话下
+    expect(chat.sessionId).toBe('s-1')
+    expect(chat.draftFor('s-1')).toBe('')
+    expect(chat.draftFor(null)).toBe('')
+  })
+})
+
 describe('chat store（流式一条路）', () => {
   beforeEach(() => {
     setActivePinia(createPinia())

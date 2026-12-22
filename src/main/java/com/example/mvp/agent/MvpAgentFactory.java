@@ -49,7 +49,6 @@ import org.springframework.stereotype.Component;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -106,6 +105,13 @@ public class MvpAgentFactory {
      * （{@code NacosPromptService}），发布时可热改；本 demo 用常量，
      * 但<b>拼接位置在同一个地方</b> —— 这才是「装配层」的形状。
      */
+    /**
+     * 系统提示词。
+     *
+     * <p>★ 站 75：「本轮意图」段是<b>占位</b>，由
+     * {@code ToolScopeMiddleware#onSystemPrompt} 在运行期按当轮意图填入
+     * （锚点常量在 {@code IntentSnippets}，两处字面量由对齐测试盯着）。</p>
+     */
     private static final String SYSTEM_PROMPT = """
             你是某电商平台的智能客服助手。
 
@@ -119,16 +125,15 @@ public class MvpAgentFactory {
             【工具选择】
             1. 用户要办某件事时，**先找对应的「登记入口」工具**（下面标了 ★【登记入口】的那些）：
                调它登记申请单即可 —— 本平台只登记、不执行实际动作（不退款、不发货、不开票、不取消）。
-               ★ 常见的诉求与对应入口（**就用这些工具名，不要转人工**）：
-               - 开票 / 开发票 / 要发票 → request_invoice
-               - 退货 / 退换 → submit_return_request
-               - 换货 → submit_exchange_request
-               - 退款 / 申请退钱 → submit_refund_request
-               - 催发货 / 什么时候发货 → urge_shipment
+               ★ 常见诉求各自对应哪个登记入口，**见下面【本轮意图】那段**
+               （系统会按当轮诉求自动给出，只点名当轮可用的工具）。
             2. ★ **不要因为「本平台不执行实际动作」就转人工** ——
                登记入口正是不执行实际动作的那一步；直接转人工会让用户拿不到申请单号与进度。
             3. 只有当诉求**没有任何登记入口**、或问题超出本平台能力（政策规则、纠纷协商、账户异常）时，
                才用 transfer_to_human。
+
+            【本轮意图】
+            【/本轮意图】
 
             【工作方式】
             1. 涉及用户具体订单的问题，一律先调工具查真实数据再回答；禁止凭印象描述状态、金额或时效。
@@ -544,34 +549,16 @@ public class MvpAgentFactory {
         if (toolkit == null) {
             return "";
         }
-        // ★ 站 74：默认渲染【全部注册】的工具（目录全量）——
-        //   真正发给模型的那份会由 ToolScopeMiddleware 在 onSystemPrompt 里
-        //   按【当轮激活组】重写（见 rewriteToolSection）⇒ 两份共用同一段渲染逻辑，不会漂移。
-        return toolCapabilitySection(toolkit, new ArrayList<>(toolkit.getToolNames()));
-    }
-
-    /**
-     * ★ 站 74：渲染工具清单段（<b>按给定的工具名集合</b>）。
-     *
-     * <p>抽成重载的原因：<b>渲染逻辑只有一份</b>，
-     * 「列哪些工具」与「怎么列」分开 ⇒ 不会出现两份清单长得不一样的情况。</p>
-     *
-     * <p>★ 站 74：设为 {@code public} 是因为
-     * {@code ToolScopeMiddleware}（{@code agent.middleware} 包）要在运行期用它
-     * 重写提示词里的清单段 ⇒ 跨包必须公开。</p>
-     *
-     * @param names 要列出的工具名（null/空 ⇒ 渲染「本次没有可用工具」）
-     */
-    public static String toolCapabilitySection(Toolkit toolkit, Collection<String> names) {
-        if (toolkit == null) {
-            return "";
-        }
         StringBuilder sb = new StringBuilder();
-        sb.append("\n").append(TOOL_SECTION_BEGIN).append("\n");
-        List<String> sorted = names == null ? new ArrayList<>() : new ArrayList<>(names);
+        sb.append("\n【当前可用工具】（由系统按实际注册的工具面生成）\n");
+        // ★ 逐个取，而不是 getToolSchemas()：
+        //   实测（javap + 跑一遍）：getToolSchemas() 只返回【当前激活组】的 schema（本项目 12 个），
+        //   而 getToolNames() 是【全部注册】的（26 个）⇒
+        //   用 getToolSchemas() 会把 after_sale / complaint / member / product 四组整组漏掉
+        //   ⇒ 那正是「模型以为工具不存在」的另一种形态。
+        List<String> sorted = new ArrayList<>(toolkit.getToolNames());
         if (sorted.isEmpty()) {
             sb.append("- （本次没有可用工具）\n");
-            sb.append(TOOL_SECTION_END).append("\n");
             return sb.toString();
         }
         Collections.sort(sorted);
@@ -586,22 +573,8 @@ public class MvpAgentFactory {
             }
             sb.append('\n');
         }
-        sb.append(TOOL_SECTION_END).append("\n");
         return sb.toString();
     }
-
-    /**
-     * ★ 站 74：工具清单段的<b>边界标记</b>。
-     *
-     * <p>为什么要有边界：提示词里的清单要在<b>运行期</b>被替换成「当轮激活组」的那一份
-     * （{@code ToolScopeMiddleware#rewriteToolSection}），
-     * 而替换需要知道这段文本<b>从哪开始、到哪结束</b> ⇒ 必须有稳定的锚点，
-     * 不能靠正则猜。</p>
-     */
-    public static final String TOOL_SECTION_BEGIN = "【当前可用工具】";
-
-    /** 工具清单段的结束标记（与 {@link #TOOL_SECTION_BEGIN} 成对）。 */
-    public static final String TOOL_SECTION_END = "【/当前可用工具】";
 
     /** 描述的首句（首句就是「它能回答哪个问题」）。 */
     static String firstSentence(String description) {

@@ -4,6 +4,8 @@ import com.example.mvp.agent.MvpAgentFactory;
 import com.example.mvp.agent.MvpMiddlewareOrders;
 import com.example.mvp.agent.intent.IntentClassification;
 import com.example.mvp.agent.intent.IntentClassifier;
+import com.example.mvp.agent.intent.IntentGroups;
+import com.example.mvp.agent.intent.IntentSnippets;
 import com.example.mvp.agent.tool.ToolGroups;
 import io.agentscope.core.ReActAgent;
 import io.agentscope.core.agent.Agent;
@@ -69,6 +71,62 @@ public class ToolScopeMiddleware implements MiddlewareBase {
     public static final String CTX_SCOPE = "mvp.tool.scope";
 
     /**
+     * ★ 站 75：<b>本轮路由的来源标签</b>（classifier / rule / rule-fallback）。
+     *
+     * <p>⚠️ <b>为什么要有这个 key</b>：路由判定（分组 + 来源）本来在 {@code onAgent} 里算，
+     * 而调用链留痕（站 72）要记「这一轮是模型路由还是规则路由」——
+     * 两处各写一份判定 ⇒ 必然漂移
+     * （★ 真机实测就漂了：分类器明确判 {@code other}，留痕却记成 {@code rule-fallback}）。
+     * ⇒ 现在<b>判定只做一次</b>，来源标签写进上下文，留痕直接读。</p>
+     */
+    public static final String CTX_ROUTING_SOURCE = "mvp.tool.routingSource";
+
+    /**
+     * ★ 站 75：<b>路由判定</b>（本轮保留哪些组 + 来源标签）——<b>唯一实现</b>。
+     *
+     * <p>三条口径：</p>
+     * <ol>
+     *   <li>分类器<b>明确判无关</b>（other）⇒ 只留基础组，来源 {@code classifier}
+     *       ⇒ 无关问题不会去调订单/退款这些业务工具（<b>机制</b>，不是提示词措辞）；</li>
+     *   <li>分类器给了可用结论 ⇒ 用它的组，来源 {@code classifier}；</li>
+     *   <li>分类失败 / 没结论 ⇒ <b>回落关键词规则</b>，来源 {@code rule-fallback}。</li>
+     * </ol>
+     */
+    static final class Routing {
+        final List<String> groups;
+        final String source;
+
+        Routing(List<String> groups, String source) {
+            this.groups = groups;
+            this.source = source;
+        }
+    }
+
+    /**
+     * 路由判定（唯一实现）：{@code onAgent} 用来定工具面，留痕用来记来源。
+     *
+     * @param result     本轮意图结果（没有则按纯规则路由）
+     * @param ruleGroups 关键词规则本会给的组（回落用）
+     */
+    static Routing routeOf(IntentClassification result, List<String> ruleGroups) {
+        if (result == null) {
+            return new Routing(ruleGroups, "rule");
+        }
+        if (result.source() == IntentClassification.Source.CLASSIFIER) {
+            if (IntentGroups.OTHER.equals(result.intent())) {
+                // ★ 站 75：明确判与服务范围无关 ⇒ 只留基础组
+                //   （转人工 / 政策检索 / 长期记忆）⇒ 无关问题不会去调业务工具。
+                return new Routing(List.of(ToolGroups.BASE), "classifier");
+            }
+            if (result.usable()) {
+                return new Routing(result.groups(), "classifier");
+            }
+        }
+        // 分类失败 / 没结论 ⇒ 回落规则（不能比改造前更差）
+        return new Routing(ruleGroups, "rule-fallback");
+    }
+
+    /**
      * ★ 站 72：<b>关键词规则本会给的组</b>（与 {@link #CTX_SCOPE} 并存）。
      *
      * <p>为什么要多留一份：站 72 要能回答「这一轮是规则路由的还是模型路由的、
@@ -93,28 +151,9 @@ public class ToolScopeMiddleware implements MiddlewareBase {
      */
     private IntentClassifier classifier;
 
-    /**
-     * ★ 站 74：是否按当轮激活组<b>收窄提示词里的工具清单</b>（默认开）。
-     *
-     * <p><b>为什么要有这个开关</b>：这是一个<b>行为变更</b>（发给模型的提示词内容变了），
-     * 而它的收益需要<b>同条件 A/B</b> 才能核对 ⇒ 必须能一键切回旧行为做对照。</p>
-     *
-     * <p>⚠️ ★ 站 74 的实测结论：<b>默认是【关】</b>。
-     * 同条件 A/B（同样 3 个问题、各两轮）：</p>
-     * <ul>
-     *   <li>清单列全量（关）：prompt 合计 33679 / 33686，工具调用 <b>6</b> 次；</li>
-     *   <li>清单按当轮收窄（开）：prompt 合计 35887 / 38564，工具调用 <b>8</b> 次。</li>
-     * </ul>
-     * <p>⇒ <b>收窄清单让模型「变瞎」⇒ 它用更多工具调用去探索 ⇒ 净 token 反而涨 10~15%</b>，
-     * 而且有一轮出现了「工具不可用」（它按习惯去调清单里已经没有的工具）。
-     * ⇒ 保留实现与开关（可复现的实验装置），<b>但不默认开</b>。</p>
-     */
-    private boolean promptNarrowEnabled = false;
-
-    /** 设置是否收窄提示词工具清单。 */
-    public void setPromptNarrowEnabled(boolean enabled) {
-        this.promptNarrowEnabled = enabled;
-    }
+    // ★ 站 75：站 74 的「按当轮收窄提示词工具清单」开关与实现已一并撤回 ——
+    //   实测负收益：收窄后模型看不见别的能力 ⇒ 多调 2 次工具去探索 ⇒ 净 token 反涨 10~15%。
+    //   （详见 docs/notes/station74-prompt-tool-alignment.md）
 
     /**
      * ★ 站 71：注入意图分类器（可选）。
@@ -175,89 +214,73 @@ public class ToolScopeMiddleware implements MiddlewareBase {
                 .defaultIfEmpty(IntentClassification.fallback("null-result"))
                 .onErrorResume(e -> Mono.just(IntentClassification.fallback("error: " + e.getClass().getSimpleName())))
                 .flatMapMany(result -> {
-                    // ★ 分类器为准；没有结论 ⇒ 回落关键词规则（不能比改造前更差）。
+                    // ★ 站 75：路由判定只有这一份（routeOf）——
+                    //   「留哪些组」与「来源标签」一起算出来，写进上下文；
+                    //   留痕（站 72）直接读，不再各写一份判定（★ 真机实测漂过：
+                    //   分类器明确判 other，留痕却记成 rule-fallback）。
                     List<String> ruleGroups = scopeOf(userText);
-                    List<String> groups = result.usable() ? result.groups() : ruleGroups;
+                    Routing routing = routeOf(result, ruleGroups);
                     if (ctx != null) {
-                        ctx.put(CTX_SCOPE, groups);
+                        ctx.put(CTX_SCOPE, routing.groups);
                         // ★ 站 72：规则组单独留一份 ⇒ 站 72 的调用链能对比两套路由
                         ctx.put(CTX_RULE_SCOPE, ruleGroups);
                         ctx.put(CTX_INTENT, result);
+                        ctx.put(CTX_ROUTING_SOURCE, routing.source);
                     }
                     return next.apply(input);
                 });
     }
 
     /**
-     * ★ 站 74：<b>把系统提示词里的工具清单改写成「当轮实际暴露的那一份」</b>。
+     * ★ 站 75：<b>把系统提示词里的「本轮意图」段填成当轮诉求的应答规则</b>。
      *
-     * <h3>为什么必须改</h3>
-     * <p>提示词里的清单原本渲染的是<b>目录全量</b>（全部注册的工具名），
-     * 而模型实际能调的是<b>当轮激活组</b> ⇒ <b>提示词 ⊃ 实际工具面</b>。
-     * 后果有两个，都是站 71 真机撞见过的：</p>
-     * <ul>
-     *   <li>模型会叫调不到的工具 ⇒ 框架回 {@code Unauthorized tool call}
-     *       ⇒ 白白多一轮，还容易让模型改口说「这个功能没开放」（<b>托词</b>）；</li>
-     *   <li>站 71 的分类器把工具面收得更细（一个业务组），这个差距<b>只会更大</b>。</li>
-     * </ul>
+     * <h3>为什么在这里填（而不是写死在提示词里）</h3>
+     * <p>原先那段「诉求 → 工具名」映射是<b>手写</b>的：工具改名不会跟着变、
+     * 点名的工具当轮未必可调、而且所有意图看到同一段规则。
+     * ⇒ 改成按当轮意图取片段（{@link IntentSnippets}），
+     * 片段只点【该意图组内】的工具 ⇒ 与工具面<b>同源</b>。</p>
      *
-     * <h3>★ 为什么能在这里改（探针实测）</h3>
+     * <h3>★ 为什么能在这里拿到意图</h3>
      * <p>执行顺序是 {@code onAgent → onSystemPrompt → onReasoning}，
-     * 且三个钩子<b>共用同一个 RuntimeContext</b>
-     * ⇒ {@code onAgent} 里算好的 scope（{@link #CTX_SCOPE}）在这里<b>一定读得到</b>
-     * ⇒ <b>不需要再算一次路由，也就不会多一次模型调用</b>。</p>
-     *
-     * <h3>★ 为什么清单用 narrow 的结果，而不是「激活组的 schema」</h3>
-     * <p>{@link #narrow} 就是 {@code onReasoning} 里真正用来收窄工具面的那段代码
-     * ⇒ <b>提示词清单与实际工具面同源</b>，以后改收窄规则时两边自动一起变，
-     * 不会各改各的又漂移。</p>
+     * 且三个钩子共用同一个 {@code RuntimeContext}（实测，见 {@code ProbeOrderTest}）
+     * ⇒ {@code onAgent} 里算好的意图结果（{@link #CTX_INTENT}）在这里一定读得到。</p>
      */
     @Override
     public reactor.core.publisher.Mono<String> onSystemPrompt(Agent agent, RuntimeContext ctx, String prompt) {
-        List<String> groups = ctx == null ? null : ctx.get(CTX_SCOPE, List.class);
-        Toolkit toolkit = toolkitOf(agent);
-        if (!promptNarrowEnabled || groups == null || toolkit == null) {
-            // 没算出路由（或拿不到工具集）⇒ 原样放行，【不猜】
+        if (prompt == null) {
             return reactor.core.publisher.Mono.just(prompt);
         }
-        return reactor.core.publisher.Mono.just(rewriteToolSection(prompt, toolkit, groups));
+        IntentClassification intent = ctx == null ? null : ctx.get(CTX_INTENT, IntentClassification.class);
+        // ★ 只有【分类器明确给出的结论】才用对应片段；降级（没跑成）⇒ 通用片段
+        //   （通用片段不点名任何工具 ⇒ 不会与当轮工具面不一致）
+        String snippet = intent != null && intent.source() == IntentClassification.Source.CLASSIFIER
+                ? IntentSnippets.of(intent.intent())
+                : IntentSnippets.GENERIC;
+        return reactor.core.publisher.Mono.just(fillIntentSection(prompt, snippet));
     }
 
     /**
-     * ★ 站 74：把提示词里的工具清单段替换成「当轮实际暴露的那一份」。
+     * ★ 站 75：把提示词里的「本轮意图」占位段替换成片段。
      *
-     * @param prompt 原始系统提示词
-     * @param toolkit 本轮的工具集
-     * @param groups  本轮保留的工具组
-     * @return 改写后的提示词；找不到清单段时原样返回
+     * @param prompt  原始系统提示词
+     * @param snippet 片段文本
+     * @return 替换后的提示词；找不到占位段时原样返回
      */
-    static String rewriteToolSection(String prompt, Toolkit toolkit, List<String> groups) {
-        if (prompt == null || toolkit == null || groups == null) {
-            return prompt;
+    static String fillIntentSection(String prompt, String snippet) {
+        if (prompt == null) {
+            return null;
         }
-        int begin = prompt.indexOf(MvpAgentFactory.TOOL_SECTION_BEGIN);
-        int end = prompt.indexOf(MvpAgentFactory.TOOL_SECTION_END);
+        int begin = prompt.indexOf(IntentSnippets.INTENT_SECTION_BEGIN);
+        int end = prompt.indexOf(IntentSnippets.INTENT_SECTION_END);
         if (begin < 0 || end < 0 || end < begin) {
             return prompt;
         }
-        // ★ 先把激活组设上（幂等；onReasoning 里还会再设一次）
-        toolkit.setActiveGroups(groups);
-        List<ToolSchema> exposed = narrow(toolkit, toolkit.getToolSchemas(), groups);
-        if (exposed == null || exposed.isEmpty()) {
-            exposed = toolkit.getToolSchemas();
-        }
-        List<String> names = new ArrayList<>();
-        for (ToolSchema schema : exposed) {
-            names.add(schema.getName());
-        }
-        String section = MvpAgentFactory.toolCapabilitySection(toolkit, names).strip();
-        // ★ 补一句边界说明：系统提示词里还有一段【工具选择】是手写的诉求→工具名映射
-        //   （「开票 → request_invoice」），清单收窄后那一段仍会提到本轮调不到的工具
-        //   ⇒ 明确告诉模型「本轮只开放清单里的工具」，它才不会去试。
-        section = section + "\n（★ 本轮只开放上面清单里的工具；清单里没有的能力，请直接转人工。）";
-        return prompt.substring(0, begin) + section
-                + prompt.substring(end + MvpAgentFactory.TOOL_SECTION_END.length());
+        String body = snippet == null ? IntentSnippets.GENERIC : snippet.strip();
+        return prompt.substring(0, begin + IntentSnippets.INTENT_SECTION_BEGIN.length())
+                + "\n" + body + "\n"
+                + prompt.substring(end);
     }
+
 
     @Override
     public Flux<AgentEvent> onReasoning(Agent agent, RuntimeContext ctx, ReasoningInput input,

@@ -147,29 +147,13 @@ public class MvpGovernanceAssembler {
     /** 框架自带的最终答复过滤。框架<b>不会自动注入</b>它，必须显式注册。 */
     private final FinalAnswerFilterMiddleware finalAnswerFilter = new FinalAnswerFilterMiddleware();
 
-    public MvpGovernanceAssembler(AgentProperties properties,
-                                  GuardProperties guardProperties,
-                                  SensitiveWordProperties sensitiveWordProperties,
-                                  ObjectProvider<MiddlewareBase> pluggableMiddlewares) {
-        this(properties, guardProperties, sensitiveWordProperties, pluggableMiddlewares, true);
-    }
-
-    /**
-     * ★ 站 74：带「提示词工具清单收窄」开关的构造（Spring 走这个）。
-     *
-     * <p>⚠️ 保留四参构造给测试用：单测里有三处直接 {@code new MvpGovernanceAssembler(...)}
-     * （站 7 的反面教材：加构造参数就是「改一处、动全身」）。</p>
-     */
     @org.springframework.beans.factory.annotation.Autowired
     public MvpGovernanceAssembler(AgentProperties properties,
                                   GuardProperties guardProperties,
                                   SensitiveWordProperties sensitiveWordProperties,
-                                  ObjectProvider<MiddlewareBase> pluggableMiddlewares,
-                                  @org.springframework.beans.factory.annotation.Value(
-                                          "${mvp.tool.prompt-narrow-enabled:false}") boolean promptNarrowEnabled) {
+                                  ObjectProvider<MiddlewareBase> pluggableMiddlewares) {
         this.properties = properties;
         this.pluggableMiddlewares = pluggableMiddlewares;
-        this.toolScope.setPromptNarrowEnabled(promptNarrowEnabled);
         this.toolGuard = new ToolGuardMiddleware(guardProperties);
         this.loopGuard = new LoopGuardMiddleware(guardProperties);
         this.sensitiveWord = new SensitiveWordMiddleware(sensitiveWordProperties);

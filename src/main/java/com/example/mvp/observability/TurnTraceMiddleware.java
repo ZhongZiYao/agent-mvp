@@ -150,9 +150,11 @@ public class TurnTraceMiddleware implements MiddlewareBase {
                 List<String> groups = ctx.get(ToolScopeMiddleware.CTX_SCOPE, List.class);
                 List<String> ruleGroups = ctx.get(ToolScopeMiddleware.CTX_RULE_SCOPE, List.class);
                 IntentClassification intent = ctx.get(ToolScopeMiddleware.CTX_INTENT, IntentClassification.class);
-                String source = intent == null ? "rule"
-                        : (intent.usable() ? "classifier" : "rule-fallback");
-                collector.routing(source, intent == null ? null : intent.intent(), groups, ruleGroups);
+                // ★ 站 75：来源标签直接读 onAgent 算好的，【不再自己判一遍】
+                //   （★ 真机实测漂过：分类器明确判 other，留痕却记成 rule-fallback）
+                String source = ctx.get(ToolScopeMiddleware.CTX_ROUTING_SOURCE, String.class);
+                collector.routing(source == null ? "rule" : source,
+                        intent == null ? null : intent.intent(), groups, ruleGroups);
             }
             local.save(collector);
         } catch (Exception e) {

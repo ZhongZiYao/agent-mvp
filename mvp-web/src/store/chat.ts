@@ -80,6 +80,48 @@ export const useChatStore = defineStore('chat', () => {
   const sessionsLoading = ref(false)
 
   /**
+   * ★ 站 75：<b>输入框草稿（按会话分）</b>。
+   *
+   * <p><b>为什么必须按会话</b>：输入框里的内容是「用户正在为<b>某个会话</b>起草的消息」。
+   * 切到别的会话还带着它 ⇒ 轻则内容被误看到，重则<b>把 A 的草稿发到 B</b>。
+   * 之前草稿住在组件本地（{@code ChatInput.vue} 的一个 ref）⇒ 切会话时组件不重建，
+   * 内容就跟着走了 —— 这是一个真实的前端数据一致性缺陷。</p>
+   *
+   * <p><b>为什么放 store 而不是组件</b>：组件本地 ⇒ 组件卸载（切视图/刷新）就没了；
+   * 而草稿是<b>用户的数据</b>，应当跟会话一样由 store 持有。</p>
+   */
+  const drafts = ref<Record<string, string>>({})
+
+  /** 新会话（{@code sessionId === null}）的草稿键。 */
+  const NEW_DRAFT_KEY = '__new__'
+
+  /** 草稿键：会话号；新会话用固定键。 */
+  function draftKey(sid: string | null | undefined): string {
+    return sid ? sid : NEW_DRAFT_KEY
+  }
+
+  /** 取某会话的草稿（没有就是空串）。 */
+  function draftFor(sid: string | null | undefined): string {
+    return drafts.value[draftKey(sid)] ?? ''
+  }
+
+  /** 写某会话的草稿（空串 ⇒ 清掉这一条，不留空壳）。 */
+  function setDraft(sid: string | null | undefined, value: string): void {
+    const key = draftKey(sid)
+    if (!value) {
+      const next: Record<string, string> = {}
+      for (const [k, v] of Object.entries(drafts.value)) {
+        if (k !== key) {
+          next[k] = v
+        }
+      }
+      drafts.value = next
+      return
+    }
+    drafts.value = { ...drafts.value, [key]: value }
+  }
+
+  /**
    * ★ 竞态守卫：单调递增的代数。
    *
    * <p>每次「本轮请求属于谁」发生变化（发消息 / 新建对话 / 切换会话）就加一。
@@ -280,6 +322,27 @@ export const useChatStore = defineStore('chat', () => {
   watch(sessionId, persistCurrentSession, { flush: 'sync' })
 
   /**
+   * ★ 站 75：新会话拿到服务端会话号时，把草稿从「新会话」搬到真实会话号下。
+   *
+   * <p>为什么需要搬：首条消息发出前会话号是 {@code null}（草稿存在 {@code __new__} 下），
+   * 发出后服务端给了真实会话号 ⇒ 不搬的话，那份草稿就<b>永远留在「新会话」里</b>，
+   * 用户切回这个会话时看到的是空框 —— 又是一个「数据看起来丢了」的现象。</p>
+   */
+  watch(
+    sessionId,
+    (now, before) => {
+      if (!before && now) {
+        const carried = drafts.value[NEW_DRAFT_KEY]
+        if (carried) {
+          drafts.value = { ...drafts.value, [now]: carried }
+          setDraft(null, '')
+        }
+      }
+    },
+    { flush: 'sync' },
+  )
+
+  /**
    * 是否还有请求在飞。
    *
    * <p><b>刻意做成派生值而不是手工维护的布尔</b>：「在飞」这个事实本来就写在
@@ -326,6 +389,8 @@ export const useChatStore = defineStore('chat', () => {
     const placeholder = append('assistant', '', 'pending')
     // ★ 站 43：发出请求【那一刻】就记一笔 ⇒ 模型慢、首帧还没来时刷新也有凭据
     rememberPendingRequest(content)
+    // ★ 站 75：草稿随消息一起离开输入框（只清【当前会话】这一条，别的会话的草稿不动）
+    setDraft(sessionId.value, '')
 
     try {
       // ★ 首条消息不带 sessionId（null ⇒ 后端生成），后续消息带上一轮回写的服务端 id
@@ -808,6 +873,9 @@ export const useChatStore = defineStore('chat', () => {
     // ★ 站 42：刷新后接回正在进行的同一轮 / 重试被拒绝的消息
     restoreActiveTurn,
     retry,
+    // ★ 站 75：输入框草稿（按会话分）
+    draftFor,
+    setDraft,
     // 导出给测试用：状态机是纯逻辑，测它比测整条链路精确得多
     findById,
   }

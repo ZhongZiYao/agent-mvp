@@ -1,9 +1,14 @@
 package com.example.mvp.agent.middleware;
 
 import com.example.mvp.agent.MvpAgentFactory;
+import com.example.mvp.agent.intent.IntentClassification;
+import com.example.mvp.agent.intent.IntentGroups;
+import com.example.mvp.agent.intent.IntentSnippets;
 import com.example.mvp.agent.tool.ToolCatalog;
 import com.example.mvp.agent.tool.ToolGroups;
+import io.agentscope.core.agent.RuntimeContext;
 import io.agentscope.core.model.ToolSchema;
+import io.agentscope.core.tool.ToolGroup;
 import io.agentscope.core.tool.Toolkit;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -15,255 +20,206 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
-import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * ★ 站 74：<b>提示词里的工具清单必须与当轮实际暴露的工具面一致</b>。
+ * ★ 站 75：<b>意图片段 ↔ 工具面 的对齐</b>（提示词与工具面必须同源）。
  *
- * <p>这几条是「口径一致性」的守卫：清单与工具面一旦漂移，
- * 模型就会去调它看得见却调不到的工具（框架回 {@code Unauthorized tool call}），
- * 多花一轮，还容易改口说「这个功能没开放」（站 71 真机撞见过的托词）。</p>
+ * <p>站 74 的教训：提示词里写什么，和工具面里真有什么，<b>必须是一回事</b>。
+ * 手写映射会漂移、按当轮收窄清单会让模型变瞎 ⇒ 这一站改成
+ * 「按当轮意图取片段，片段只点该意图组内的工具」。</p>
  */
 class ToolScopePromptTest {
-
-    /** 每行约 4 个字符一个 token（与 {@code ToolSurfaceCostTest} 同一口径）。 */
-    private static final double CHARS_PER_TOKEN = 4.0d;
 
     private static Toolkit toolkit() {
         return ToolCatalog.registerAllForTest();
     }
 
-    /** 从提示词里解析出工具清单段的工具名。 */
-    private static Set<String> namesInPrompt(String prompt) {
-        int begin = prompt.indexOf(MvpAgentFactory.TOOL_SECTION_BEGIN);
-        int end = prompt.indexOf(MvpAgentFactory.TOOL_SECTION_END);
-        Set<String> names = new LinkedHashSet<>();
-        if (begin < 0 || end < 0) {
-            return names;
+    /** 某个组里的工具名集合。 */
+    private static Set<String> toolsOf(Toolkit toolkit, String group) {
+        ToolGroup toolGroup = toolkit.getToolGroup(group);
+        if (toolGroup == null) {
+            return Set.of();
         }
-        String section = prompt.substring(begin, end);
-        for (String line : section.split("\n")) {
-            String trimmed = line.trim();
-            if (trimmed.startsWith("- ") && trimmed.contains("：")) {
-                names.add(trimmed.substring(2, trimmed.indexOf("：")).trim());
-            }
+        return new LinkedHashSet<>(toolGroup.getTools());
+    }
+
+    /** 片段里出现的工具名（片段文本里带下划线的标识符）。 */
+    private static Set<String> toolNamesIn(String text) {
+        Set<String> names = new LinkedHashSet<>();
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("[a-z][a-z0-9]*(?:_[a-z0-9]+)+")
+                .matcher(text);
+        while (m.find()) {
+            names.add(m.group());
         }
         return names;
     }
 
-    /** 清单段的字符数（含标记）。 */
-    private static int sectionLength(String prompt) {
-        int begin = prompt.indexOf(MvpAgentFactory.TOOL_SECTION_BEGIN);
-        int end = prompt.indexOf(MvpAgentFactory.TOOL_SECTION_END);
-        if (begin < 0 || end < 0) {
-            return 0;
+    @Test
+    @DisplayName("★ 站75-01：★ 片段点名的每个工具都必须在【该意图的工具组】里（对齐的核心）")
+    void snippetToolsBelongToIntentGroup() {
+        Toolkit toolkit = toolkit();
+        // 意图 → 它对应的工具组（与 IntentGroups 的映射一致）
+        String[][] pairs = {
+                {IntentGroups.CONSULT, ToolGroups.BASE},
+                {IntentGroups.ORDER, ToolGroups.ORDER},
+                {IntentGroups.REFUND, ToolGroups.REFUND},
+                {IntentGroups.AFTER_SALE, ToolGroups.AFTER_SALE},
+                {IntentGroups.COMPLAINT, ToolGroups.COMPLAINT},
+                {IntentGroups.MEMBER, ToolGroups.MEMBER},
+                {IntentGroups.PRODUCT, ToolGroups.PRODUCT},
+        };
+        Set<String> allToolNames = toolsOf(toolkit, ToolGroups.BASE);
+        for (String group : List.of(ToolGroups.ORDER, ToolGroups.REFUND, ToolGroups.AFTER_SALE,
+                ToolGroups.COMPLAINT, ToolGroups.MEMBER, ToolGroups.PRODUCT)) {
+            allToolNames.addAll(toolsOf(toolkit, group));
         }
-        return end - begin + MvpAgentFactory.TOOL_SECTION_END.length();
+
+        for (String[] pair : pairs) {
+            String intent = pair[0];
+            String group = pair[1];
+            Set<String> groupTools = toolsOf(toolkit, group);
+            Set<String> mentioned = toolNamesIn(IntentSnippets.of(intent));
+            Set<String> allowed = new LinkedHashSet<>(groupTools);
+            allowed.addAll(toolsOf(toolkit, ToolGroups.BASE));   // 基础组恒在
+            for (String name : mentioned) {
+                assertTrue(allToolNames.contains(name),
+                        "★ 片段里提到的工具压根不存在：" + intent + " → " + name);
+                assertTrue(allowed.contains(name),
+                        "★ 片段点名了【当轮调不到】的工具（不在该意图组也不在基础组）："
+                                + intent + " → " + name + "（该组=" + groupTools + "）");
+            }
+        }
     }
 
     @Test
-    @DisplayName("★ 站74-04：★ 提示词清单 == 当轮实际暴露的工具面（同一份来源，不会漂移）")
-    void promptListEqualsExposedTools() {
-        Toolkit toolkit = toolkit();
-        List<String> groups = List.of(ToolGroups.BASE, ToolGroups.REFUND);
-
-        String prompt = MvpAgentFactory.systemPrompt(toolkit);
-        String rewritten = ToolScopeMiddleware.rewriteToolSection(prompt, toolkit, groups);
-
-        // 实际暴露的那一份（与 onReasoning 收窄用的是同一段代码）
-        toolkit.setActiveGroups(groups);
-        List<ToolSchema> exposed = ToolScopeMiddleware.narrow(toolkit, toolkit.getToolSchemas(), groups);
-        Set<String> exposedNames = new LinkedHashSet<>();
-        for (ToolSchema s : exposed) {
-            exposedNames.add(s.getName());
-        }
-
-        assertFalse(exposedNames.isEmpty(), "★ 本组必须有工具（否则断言没意义）");
-        assertEquals(exposedNames, namesInPrompt(rewritten),
-                "★ 提示词清单必须与实际工具面一字不差");
+    @DisplayName("★ 站75-02：★ 无关问题片段不得点名任何工具（工具面里根本没有，靠机制不靠措辞）")
+    void otherSnippetMentionsNoTool() {
+        Set<String> mentioned = toolNamesIn(IntentSnippets.of(IntentGroups.OTHER));
+        assertTrue(mentioned.isEmpty(),
+                "★ 无关问题片段不应点名工具：" + mentioned);
     }
 
     @Test
-    @DisplayName("★ 站74-04b：★ 当轮组【超出默认组】时，那一组的工具必须出现在清单里")
-    void groupOutsideDefaultSetMustBeListed() {
+    @DisplayName("★ 站75-03：通用片段（降级用）只能点【基础组】的工具（基础组恒在 ⇒ 一定调得动）")
+    void genericSnippetOnlyMentionsBaseGroupTools() {
         Toolkit toolkit = toolkit();
-        String prompt = MvpAgentFactory.systemPrompt(toolkit);
-
-        // ★ 售后组【不在】默认激活组（base+order+refund）里
-        //   ⇒ 这一条专门守「清单按默认组渲染」那种实现错误：
-        //   那样渲染会把售后组整组漏掉 ⇒ 模型调不到 request_invoice。
-        String rewritten = ToolScopeMiddleware.rewriteToolSection(
-                prompt, toolkit, List.of(ToolGroups.BASE, ToolGroups.AFTER_SALE));
-
-        assertTrue(namesInPrompt(rewritten).contains("request_invoice"),
-                "★ 当轮激活了售后组 ⇒ request_invoice 必须在清单里：" + namesInPrompt(rewritten));
-        assertEquals(exposedNames(toolkit, List.of(ToolGroups.BASE, ToolGroups.AFTER_SALE)),
-                namesInPrompt(rewritten),
-                "★ 清单必须与实际暴露面一致（默认组之外的组也一样）");
+        Set<String> base = toolsOf(toolkit, ToolGroups.BASE);
+        Set<String> mentioned = toolNamesIn(IntentSnippets.GENERIC);
+        for (String name : mentioned) {
+            assertTrue(base.contains(name),
+                    "★ 通用片段只能点基础组里的工具（降级时工具面由规则决定，只有基础组恒在）：" + name);
+        }
     }
 
-    /** 当轮实际暴露的工具名集合（与 onReasoning 收窄同源）。 */
-    private static Set<String> exposedNames(Toolkit toolkit, List<String> groups) {
+    @Test
+    @DisplayName("站75-04：每个意图都有片段（不能有意图漏了片段）")
+    void everyIntentHasSnippet() {
+        for (String intent : IntentGroups.ALL) {
+            String snippet = IntentSnippets.of(intent);
+            assertNotEquals(IntentSnippets.GENERIC, snippet,
+                    "★ 意图没有自己的片段（落到了通用片段）：" + intent);
+        }
+        assertEquals(IntentSnippets.GENERIC, IntentSnippets.of("不存在的意图"));
+    }
+
+    @Test
+    @DisplayName("★ 站75-05：★ 系统提示词里那 5 条【手写】诉求映射必须已经消失")
+    void handwrittenMappingIsGone() {
+        String prompt = MvpAgentFactory.systemPrompt(toolkit());
+        assertFalse(prompt.contains("开票 / 开发票 / 要发票 → request_invoice"),
+                "★ 手写映射还在（它会与工具面漂移）");
+        assertFalse(prompt.contains("- 退货 / 退换 → submit_return_request"),
+                "★ 手写映射还在（它会与工具面漂移）");
+        assertFalse(prompt.contains("- 催发货 / 什么时候发货 → urge_shipment"),
+                "★ 手写映射还在（它会与工具面漂移）");
+    }
+
+    @Test
+    @DisplayName("★ 站75-06：★ 提示词里的占位锚点必须与 IntentSnippets 的常量一致（两处字面量不能漂）")
+    void placeholderAnchorsMatchConstants() {
+        String prompt = MvpAgentFactory.systemPrompt(toolkit());
+        assertTrue(prompt.contains(IntentSnippets.INTENT_SECTION_BEGIN),
+                "★ 提示词里没有「本轮意图」的开始标记");
+        assertTrue(prompt.contains(IntentSnippets.INTENT_SECTION_END),
+                "★ 提示词里没有「本轮意图」的结束标记");
+    }
+
+    @Test
+    @DisplayName("★ 站75-07：分类器结论 ⇒ 对应片段被填进提示词的占位段")
+    void classifierIntentFillsSection() {
+        String prompt = MvpAgentFactory.systemPrompt(toolkit());
+        String filled = ToolScopeMiddleware.fillIntentSection(
+                prompt, IntentSnippets.of(IntentGroups.REFUND));
+        assertTrue(filled.contains("本轮是【退款】"), "★ 退款片段没被填进去");
+        assertFalse(filled.contains(IntentSnippets.INTENT_SECTION_END + "\n【工具选择】"),
+                "★ 占位段没被替换干净");
+    }
+
+    @Test
+    @DisplayName("站75-08：找不到占位段 ⇒ 原样返回（不乱改）")
+    void promptWithoutSectionIsUntouched() {
+        String prompt = "只有一句系统提示，没有本轮意图段。";
+        assertEquals(prompt, ToolScopeMiddleware.fillIntentSection(prompt, IntentSnippets.GENERIC));
+    }
+
+    @Test
+    @DisplayName("★ 站75-09：★ 无关问题 ⇒ 工具面只留基础组（机制，不是提示词措辞）")
+    void otherIntentKeepsOnlyBaseGroup() {
+        // 分类器明确判 other ⇒ 工具面只有 BASE
+        List<String> groups = List.of(ToolGroups.BASE);
+        Toolkit toolkit = toolkit();
         toolkit.setActiveGroups(groups);
         List<ToolSchema> exposed = ToolScopeMiddleware.narrow(toolkit, toolkit.getToolSchemas(), groups);
         Set<String> names = new LinkedHashSet<>();
         for (ToolSchema s : exposed) {
             names.add(s.getName());
         }
-        return names;
+        // 业务组工具一个都不该出现
+        assertFalse(names.contains("list_my_orders"), "★ 无关问题不该看见订单工具：" + names);
+        assertFalse(names.contains("submit_refund_request"), "★ 无关问题不该看见退款工具：" + names);
+        assertTrue(names.contains("transfer_to_human"), "★ 基础组恒在（还能转人工）：" + names);
     }
 
     @Test
-    @DisplayName("★ 站74-05：★ 未激活组的工具不得出现在提示词清单里（否则模型会去调调不到的工具）")
-    void inactiveGroupToolsAreNotListed() {
-        Toolkit toolkit = toolkit();
-        String prompt = MvpAgentFactory.systemPrompt(toolkit);
+    @DisplayName("★ 站75-11：★ 路由来源标签的三条口径（other / 有结论 / 失败 / 无分类器）")
+    void routingSourceLabels() {
+        List<String> rule = List.of(ToolGroups.BASE, ToolGroups.ORDER, ToolGroups.REFUND);
 
-        String rewritten = ToolScopeMiddleware.rewriteToolSection(
-                prompt, toolkit, List.of(ToolGroups.BASE, ToolGroups.REFUND));
+        // 明确判无关 ⇒ classifier + 只留基础组
+        ToolScopeMiddleware.Routing other = ToolScopeMiddleware.routeOf(
+                IntentClassification.classified(IntentGroups.OTHER, List.of()), rule);
+        assertEquals("classifier", other.source);
+        assertEquals(List.of(ToolGroups.BASE), other.groups);
 
-        assertFalse(namesInPrompt(rewritten).contains("request_invoice"),
-                "★ 售后组没激活 ⇒ request_invoice 不该出现在清单里：" + namesInPrompt(rewritten));
-        assertTrue(namesInPrompt(rewritten).contains("check_refund_eligibility"),
-                "★ 退款组激活了 ⇒ 退款工具必须在清单里：" + namesInPrompt(rewritten));
-        assertTrue(namesInPrompt(rewritten).contains("transfer_to_human"),
-                "★ 基础组恒在 ⇒ 转人工必须一直在清单里：" + namesInPrompt(rewritten));
+        // 明确结论 ⇒ classifier + 它的组
+        ToolScopeMiddleware.Routing hit = ToolScopeMiddleware.routeOf(
+                IntentClassification.classified(IntentGroups.REFUND,
+                        List.of(ToolGroups.BASE, ToolGroups.REFUND)), rule);
+        assertEquals("classifier", hit.source);
+        assertEquals(List.of(ToolGroups.BASE, ToolGroups.REFUND), hit.groups);
+
+        // 分类失败 ⇒ rule-fallback + 回落规则组
+        ToolScopeMiddleware.Routing fallback = ToolScopeMiddleware.routeOf(
+                IntentClassification.fallback("boom"), rule);
+        assertEquals("rule-fallback", fallback.source);
+        assertEquals(rule, fallback.groups);
+
+        // 没有分类器 ⇒ rule
+        ToolScopeMiddleware.Routing pure = ToolScopeMiddleware.routeOf(null, rule);
+        assertEquals("rule", pure.source);
+        assertEquals(rule, pure.groups);
     }
 
     @Test
-    @DisplayName("★ 站74-06：改写后清单确实变小了（全量 vs 当轮）")
-    void rewrittenListIsSmallerThanFullList() {
-        Toolkit toolkit = toolkit();
-        String prompt = MvpAgentFactory.systemPrompt(toolkit);
-        String rewritten = ToolScopeMiddleware.rewriteToolSection(
-                prompt, toolkit, List.of(ToolGroups.BASE, ToolGroups.REFUND));
-
-        int full = namesInPrompt(prompt).size();
-        int narrowed = namesInPrompt(rewritten).size();
-        assertTrue(narrowed < full,
-                "★ 收窄后清单必须更少：全量 " + full + " vs 收窄 " + narrowed);
-        assertNotEquals(namesInPrompt(prompt), namesInPrompt(rewritten));
-    }
-
-    @Test
-    @DisplayName("★ 站74-07：提示词里没有清单段 ⇒ 原样返回（不乱改）")
-    void promptWithoutSectionIsUntouched() {
-        Toolkit toolkit = toolkit();
-        String prompt = "只有一句系统提示，没有工具清单段。";
-        assertSame(prompt, ToolScopeMiddleware.rewriteToolSection(
-                prompt, toolkit, List.of(ToolGroups.BASE)));
-    }
-
-    @Test
-    @DisplayName("★ 站74-08：★ 改写后要带上「本轮只开放清单里的工具」的边界说明")
-    void rewrittenPromptCarriesBoundaryNotice() {
-        Toolkit toolkit = toolkit();
-        String prompt = MvpAgentFactory.systemPrompt(toolkit);
-        String rewritten = ToolScopeMiddleware.rewriteToolSection(
-                prompt, toolkit, List.of(ToolGroups.BASE));
-
-        assertTrue(rewritten.contains("本轮只开放上面清单里的工具"),
-                "★ 系统提示词里还有手写的「诉求→工具名」映射，必须明确边界");
-    }
-
-    @Test
-    @DisplayName("★ 站74-09：清单外的工具名不应残留在清单段里（边界标记要成对）")
-    void sectionMarkersArePaired() {
-        Toolkit toolkit = toolkit();
-        String prompt = MvpAgentFactory.systemPrompt(toolkit);
-        String rewritten = ToolScopeMiddleware.rewriteToolSection(
-                prompt, toolkit, List.of(ToolGroups.BASE, ToolGroups.PRODUCT));
-
-        int begin = rewritten.indexOf(MvpAgentFactory.TOOL_SECTION_BEGIN);
-        int end = rewritten.indexOf(MvpAgentFactory.TOOL_SECTION_END);
-        assertTrue(begin >= 0 && end > begin, "★ 清单段的起止标记必须成对");
-        assertEquals(1, rewritten.split(MvpAgentFactory.TOOL_SECTION_BEGIN, -1).length - 1,
-                "★ 开始标记只能出现一次（否则替换会串段）");
-        assertEquals(1, rewritten.split(MvpAgentFactory.TOOL_SECTION_END, -1).length - 1,
-                "★ 结束标记只能出现一次");
-    }
-
-    @Test
-    @DisplayName("★ 站74-10：★ 省下的上下文可量化（清单段 token 差）")
-    void promptSectionTokenSavingIsMeasurable() {
-        Toolkit toolkit = toolkit();
-        String prompt = MvpAgentFactory.systemPrompt(toolkit);
-        String rewritten = ToolScopeMiddleware.rewriteToolSection(
-                prompt, toolkit, List.of(ToolGroups.BASE, ToolGroups.REFUND));
-
-        int fullChars = sectionLength(prompt);
-        int narrowChars = sectionLength(rewritten);
-        double fullTokens = fullChars / CHARS_PER_TOKEN;
-        double narrowTokens = narrowChars / CHARS_PER_TOKEN;
-
-        System.out.printf("[提示词工具清单] 全量=%d 字 ≈%.0f token；当轮(基础+退款)=%d 字 ≈%.0f token；省 %.0f token%n",
-                fullChars, fullTokens, narrowChars, narrowTokens, fullTokens - narrowTokens);
-        assertTrue(fullTokens > narrowTokens,
-                "★ 收窄必须省下 token：全量 " + fullTokens + " vs 当轮 " + narrowTokens);
-    }
-
-    @Test
-    @DisplayName("★ 站74-12：★ 开关关 ⇒ 不改写提示词（站 74 的默认形态：A/B 对照的基线）")
-    void switchOffLeavesPromptUntouched() {
-        Toolkit toolkit = toolkit();
-        String prompt = MvpAgentFactory.systemPrompt(toolkit);
-
-        ToolScopeMiddleware middleware = new ToolScopeMiddleware();
-        middleware.setPromptNarrowEnabled(false);
-
-        // ★ 走【真实钩子】而不是静态工具方法 ——
-        //   开关是在钩子里判的，静态方法只负责「怎么改写」。
-        String rewritten = middleware.onSystemPrompt(agentWith(toolkit), ctxWithScope(), prompt).block();
-
-        assertEquals(prompt, rewritten, "★ 开关关时提示词必须一字不改");
-    }
-
-    @Test
-    @DisplayName("★ 站74-13：★ 开关开 ⇒ 钩子真的改写了提示词（证明开关接到了钩子上）")
-    void switchOnRewritesPromptThroughHook() {
-        Toolkit toolkit = toolkit();
-        String prompt = MvpAgentFactory.systemPrompt(toolkit);
-
-        ToolScopeMiddleware middleware = new ToolScopeMiddleware();
-        middleware.setPromptNarrowEnabled(true);
-
-        String rewritten = middleware.onSystemPrompt(agentWith(toolkit), ctxWithScope(), prompt).block();
-
-        assertNotEquals(prompt, rewritten, "★ 开关开时提示词必须被改写");
-        assertFalse(namesInPrompt(rewritten).contains("request_invoice"),
-                "★ 售后组没激活 ⇒ 清单里不该有 request_invoice：" + namesInPrompt(rewritten));
-    }
-
-    /** 造一个带指定工具集的 Agent（钩子要从它身上取 toolkit）。 */
-    private static io.agentscope.core.ReActAgent agentWith(Toolkit toolkit) {
-        return io.agentscope.core.ReActAgent.builder()
-                .name("prompt-test")
-                .sysPrompt("SYSTEM")
-                .model(new com.example.mvp.agent.MvpTestFixtures.CapturingModel())
-                .toolkit(toolkit)
-                .build();
-    }
-
-    /** 造一个已经算好路由的上下文（onAgent 做完之后的样子）。 */
-    private static io.agentscope.core.agent.RuntimeContext ctxWithScope() {
-        io.agentscope.core.agent.RuntimeContext ctx =
-                io.agentscope.core.agent.RuntimeContext.builder().userId("u1").sessionId("s1").build();
-        ctx.put(ToolScopeMiddleware.CTX_SCOPE, List.of(ToolGroups.BASE, ToolGroups.REFUND));
-        return ctx;
-    }
-
-    @Test
-    @DisplayName("站74-11：收窄后仍是合法提示词（其它段没被破坏）")
-    void otherPromptSectionsSurvive() {
-        Toolkit toolkit = toolkit();
-        String prompt = MvpAgentFactory.systemPrompt(toolkit);
-        String rewritten = ToolScopeMiddleware.rewriteToolSection(
-                prompt, toolkit, List.of(ToolGroups.BASE));
-
-        assertTrue(rewritten.contains("【能力边界】"), "★ 能力边界段必须还在");
-        assertTrue(rewritten.contains("【工具选择】"), "★ 工具选择段必须还在");
-        assertTrue(rewritten.contains("当前日期"), "★ 补充事实段必须还在");
-        assertTrue(rewritten.split("\n").length > 10, "★ 提示词不该被改短成几句");
+    @DisplayName("★ 站75-10：★ 明确判 other 与「分类失败」必须分开（一个收窄，一个回落规则）")
+    void otherAndFallbackAreDifferent() {
+        IntentClassification other = IntentClassification.classified(IntentGroups.OTHER, List.of());
+        IntentClassification fallback = IntentClassification.fallback("boom");
+        assertEquals(IntentClassification.Source.CLASSIFIER, other.source());
+        assertEquals(IntentClassification.Source.FALLBACK, fallback.source());
+        assertFalse(other.usable(), "★ other 没有工具组（⇒ 走「只留基础组」这条分支）");
+        assertFalse(fallback.usable(), "★ 降级也没有工具组（⇒ 回落规则）");
     }
 }
