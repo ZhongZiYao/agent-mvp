@@ -4,6 +4,8 @@ import com.example.mvp.agent.MvpMiddlewareOrders;
 import com.example.mvp.agent.intent.IntentClassification;
 import com.example.mvp.agent.middleware.ToolScopeMiddleware;
 import io.agentscope.core.agent.Agent;
+import com.example.mvp.agent.AgentContextKeys;
+import com.example.mvp.agent.ExpertCallCounter;
 import io.agentscope.core.agent.RuntimeContext;
 import io.agentscope.core.event.AgentEvent;
 import io.agentscope.core.event.AgentResultEvent;
@@ -89,6 +91,8 @@ public class TurnTraceMiddleware implements MiddlewareBase {
                 ctx == null ? null : ctx.get(CTX_HTTP_TRACE_ID, String.class));
         if (ctx != null) {
             ctx.put(CTX_COLLECTOR, collector);
+            // ★ 站 77：派单计数器放进上下文 ⇒ 派单工具写、这里读 ⇒ 同一份计数
+            ctx.put(AgentContextKeys.EXPERT_COUNTER, new ExpertCallCounter());
         }
         return next.apply(input)
                 .doOnNext(event -> collect(event, collector))
@@ -155,6 +159,12 @@ public class TurnTraceMiddleware implements MiddlewareBase {
                 String source = ctx.get(ToolScopeMiddleware.CTX_ROUTING_SOURCE, String.class);
                 collector.routing(source == null ? "rule" : source,
                         intent == null ? null : intent.intent(), groups, ruleGroups);
+                // ★ 站 77：专家派单统计
+                Object counter = ctx.get(AgentContextKeys.EXPERT_COUNTER);
+                if (counter instanceof ExpertCallCounter expertCounter) {
+                    collector.experts(expertCounter.count(), expertCounter.failures(),
+                            expertCounter.totalMillis());
+                }
             }
             local.save(collector);
         } catch (Exception e) {

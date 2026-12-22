@@ -34,6 +34,13 @@ public final class AgentContextKeys {
      */
     public static final String SLOT_FORM = "mvp.slot.form";
 
+    /**
+     * ★ 站 77：<b>本轮的专家派单计数器</b>（工具写、留痕读）。
+     *
+     * <p>值是 {@code ExpertCallCounter} 实例（放同一个对象 ⇒ 两边看到的是同一份计数）。</p>
+     */
+    public static final String EXPERT_COUNTER = "mvp.expert.counter";
+
     private AgentContextKeys() {
     }
 }

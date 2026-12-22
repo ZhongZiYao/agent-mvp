@@ -75,6 +75,10 @@ class ToolScopePromptTest {
                 ToolGroups.COMPLAINT, ToolGroups.MEMBER, ToolGroups.PRODUCT)) {
             allToolNames.addAll(toolsOf(toolkit, group));
         }
+        // ★ 站 77：派单工具（consult_expert）由【主工厂】单独注册
+        //   （它是 Spring bean，ToolCatalog 的测试注册表里没有）
+        //   ⇒ 「已知工具集」必须合并它，否则片段提到派单工具会被误判成「不存在」。
+        allToolNames.add(com.example.mvp.agent.tool.ToolCatalog.CONSULT_EXPERT_TOOL);
 
         for (String[] pair : pairs) {
             String intent = pair[0];
@@ -83,6 +87,10 @@ class ToolScopePromptTest {
             Set<String> mentioned = toolNamesIn(IntentSnippets.of(intent));
             Set<String> allowed = new LinkedHashSet<>(groupTools);
             allowed.addAll(toolsOf(toolkit, ToolGroups.BASE));   // 基础组恒在
+            // ★ 站 77：派单工具注册在退款组（主工厂注册，测试注册表里没有 ⇒ 按常量补上）
+            if (com.example.mvp.agent.tool.ToolCatalog.CONSULT_EXPERT_GROUP.equals(group)) {
+                allowed.add(com.example.mvp.agent.tool.ToolCatalog.CONSULT_EXPERT_TOOL);
+            }
             for (String name : mentioned) {
                 assertTrue(allToolNames.contains(name),
                         "★ 片段里提到的工具压根不存在：" + intent + " → " + name);

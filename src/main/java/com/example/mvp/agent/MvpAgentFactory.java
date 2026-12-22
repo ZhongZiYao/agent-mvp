@@ -26,7 +26,9 @@ import com.example.mvp.agent.tool.ProductTools;
 import com.example.mvp.agent.tool.RefundIntakeTools;
 import com.example.mvp.agent.tool.RefundRequestTools;
 import com.example.mvp.agent.tool.RefundTools;
+import com.example.mvp.agent.tool.ConsultExpertTools;
 import com.example.mvp.agent.tool.ToolCatalog;
+import com.example.mvp.agent.tool.ToolGroups;
 import com.example.mvp.service.KnowledgeService;
 import com.example.mvp.service.LogisticsTraceService;
 import com.example.mvp.service.AfterSaleService;
@@ -216,6 +218,14 @@ public class MvpAgentFactory {
     private McpPolicyClient mcpPolicyClient;
 
     /**
+     * ★ 站 77：<b>派单工具</b>（可选；没有数据源时不存在 ⇒ 不挂）。
+     *
+     * <p>走 setter 注入而不是构造参数：与 {@code mcpPolicyClient} 同一套理由
+     * （站 7 的教训：加构造参数就是「改一处、动全身」）。</p>
+     */
+    private ConsultExpertTools consultExpertTools;
+
+    /**
      * ★ 站 50：退款域新工具（可选依赖，由 setter 装配）。
      *
      * <p>两个工具合起来是一条<b>闭环</b>：资格校验 → 登记申请 → 查进度；
@@ -316,6 +326,12 @@ public class MvpAgentFactory {
     @Autowired(required = false)
     public void setMcpPolicyClient(McpPolicyClient mcpPolicyClient) {
         this.mcpPolicyClient = mcpPolicyClient;
+    }
+
+    /** ★ 站 77：注入派单工具（可选；没有数据源时不挂）。 */
+    @Autowired(required = false)
+    public void setConsultExpertTools(ConsultExpertTools consultExpertTools) {
+        this.consultExpertTools = consultExpertTools;
     }
 
     /** ★ 站 27：注入 RAG 参数（可选依赖，缺失也不影响启动）。 */
@@ -492,6 +508,13 @@ public class MvpAgentFactory {
                 refundRequestTools, refundIntakeTools, knowledgeTools,
                 rememberMemoryTool, handoffTools, afterSaleTools, complaintTools,
                 memberTools, orderActionTools, productTools);
+        // ★ 站 77：把【派单工具】挂进退款组 ——
+        //   ⚠️ 挂【退款组】而不是基础组：只有退款意图下它才在工具面里
+        //   ⇒ 「不要每轮都派」由工具面保证，而不是靠提示词叮嘱。
+        if (consultExpertTools != null) {
+            toolkit.registration().tool(consultExpertTools)
+                    .group(ToolCatalog.CONSULT_EXPERT_GROUP).apply();
+        }
         // ★ 站 69：把【外部 MCP server 的工具】也挂进工具面 ——
         //   这是「工具面可扩展」的落地：外部服务按 MCP 协议提供工具，本项目不改代码。
         //   ⚠️ MCP 不可用 ⇒ 跳过（不挂），应用照常起（不让一个可选能力拖垮启动）。

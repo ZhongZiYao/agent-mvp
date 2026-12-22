@@ -58,6 +58,9 @@ public class TurnTraceCollector {
     private int answerLength;
     private String error;
     private String routingSource;
+    private int expertCalls;
+    private int expertFailures;
+    private long expertTotalMs;
     private String routingIntent;
     private String routingGroups;
     private String ruleGroups;
@@ -76,6 +79,34 @@ public class TurnTraceCollector {
         this.routingIntent = intent;
         this.routingGroups = groups == null ? null : String.join(",", groups);
         this.ruleGroups = ruleGroups == null ? null : String.join(",", ruleGroups);
+    }
+
+    /** ★ 站 77：专家派单次数。 */
+    public synchronized int expertCalls() {
+        return expertCalls;
+    }
+
+    /** ★ 站 77：专家派单失败次数。 */
+    public synchronized int expertFailures() {
+        return expertFailures;
+    }
+
+    /** ★ 站 77：专家派单总耗时（毫秒）。 */
+    public synchronized long expertTotalMs() {
+        return expertTotalMs;
+    }
+
+    /**
+     * ★ 站 77：记录本轮的专家派单统计。
+     *
+     * @param calls    派单次数
+     * @param failures 失败次数
+     * @param totalMs  总耗时
+     */
+    public synchronized void experts(int calls, int failures, long totalMs) {
+        this.expertCalls = calls;
+        this.expertFailures = failures;
+        this.expertTotalMs = totalMs;
     }
 
     public synchronized String routingSource() {

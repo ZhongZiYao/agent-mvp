@@ -34,11 +34,13 @@ public interface TurnTraceMapper extends BaseMapper<TurnTraceDO> {
     @Insert("insert into cs_turn_trace (turn_id, http_trace_id, session_id, user_id, "
             + "routing_source, routing_intent, routing_groups, rule_groups, "
             + "model_calls, tool_calls, tool_failures, prompt_tokens, completion_tokens, "
-            + "finish_reason, answer_digest, answer_length, error, create_time) "
+            + "finish_reason, answer_digest, answer_length, error, "
+            + "expert_calls, expert_failures, expert_total_ms, create_time) "
             + "values (#{turnId}, #{httpTraceId}, #{sessionId}, #{userId}, "
             + "#{routingSource}, #{routingIntent}, #{routingGroups}, #{ruleGroups}, "
             + "#{modelCalls}, #{toolCalls}, #{toolFailures}, #{promptTokens}, #{completionTokens}, "
-            + "#{finishReason}, #{answerDigest}, #{answerLength}, #{error}, now())")
+            + "#{finishReason}, #{answerDigest}, #{answerLength}, #{error}, "
+            + "#{expertCalls}, #{expertFailures}, #{expertTotalMs}, now())")
     @InterceptorIgnore(tenantLine = "true")
     int insertTrace(TurnTraceDO row);
 

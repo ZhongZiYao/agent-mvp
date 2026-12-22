@@ -15,6 +15,23 @@ public final class ToolCatalog {
     }
 
     /**
+     * ★ 站 77：<b>派单工具的名字</b>。
+     *
+     * <p>⚠️ 为什么提成常量：主工厂注册它、意图片段提到它、对齐测试断言它
+     * —— 三处若各写一份字面量，漂移了<b>没人会发现</b>
+     * （★ 站77 的对齐测试就为此红过两次）。</p>
+     */
+    public static final String CONSULT_EXPERT_TOOL = "consult_expert";
+
+    /**
+     * ★ 站 77：<b>派单工具注册在哪个工具组</b>。
+     *
+     * <p>挂退款组 ⇒ 只有退款意图下它才在工具面里
+     * ⇒ 「不要每轮都派」由工具面保证，而不是靠提示词叮嘱。</p>
+     */
+    public static final String CONSULT_EXPERT_GROUP = ToolGroups.REFUND;
+
+    /**
      * 注册一套「无数据源」的工具（只用于测试量工具面）。
      *
      * <p>工具对象全传 null 服务 ⇒ 工具走降级路径，但<b>schema 照样生成</b> ——

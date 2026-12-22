@@ -74,6 +74,9 @@ public final class IntentSnippets {
                    ★ 不要自己凭空追问 —— 自己问的话进度不落库，用户下一轮会被重复问同样的问题。
                 2. 收集齐了：check_refund_eligibility 判断资格，通过后 submit_refund_request 登记申请；
                    查进度用 query_refund_status。
+                   ★ 若你判断不了资格条件或进度（规则记不清、结果互相矛盾），
+                     可以把【这个具体的子问题】派给退款专家（consult_expert）判断，
+                     拿到结论后由你统一答复用户 —— 专家只做只读判断，不会替你做动作。
                 ★ 只登记申请单、不执行退款，不要承诺到账时间。""");
         SNIPPETS.put(IntentGroups.AFTER_SALE, """
                 本轮是【售后】（退货 / 换货 / 价保 / 发票 / 售后进度）：
