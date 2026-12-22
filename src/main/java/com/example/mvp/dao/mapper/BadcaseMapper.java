@@ -26,4 +26,15 @@ public interface BadcaseMapper extends BaseMapper<BadcaseDO> {
     @Select("SELECT * FROM cs_badcase WHERE status = #{status} ORDER BY create_time DESC LIMIT #{limit}")
     @InterceptorIgnore(tenantLine = "true")
     List<BadcaseDO> listByStatus(@Param("status") String status, @Param("limit") int limit);
+
+    /**
+     * ★ 站 73：管理端取<b>全量</b>坏案例（算飞轮指标用）。
+     *
+     * <p>⚠️ 必须 {@code @InterceptorIgnore(tenantLine = "true")}：
+     * 飞轮指标是<b>运营指标</b>（跨用户的），而 {@code cs_badcase} 有 {@code user_id}
+     * ⇒ 不关掉过滤就只能看到当前用户自己的坏案例。</p>
+     */
+    @Select("SELECT * FROM cs_badcase ORDER BY id")
+    @InterceptorIgnore(tenantLine = "true")
+    List<BadcaseDO> listAllForMetrics();
 }
