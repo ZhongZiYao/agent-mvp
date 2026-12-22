@@ -143,13 +143,18 @@ public class IntentClassifier {
     }
 
     /** ★ 站 90：把本次分类的耗时记进主链路的计数器。 */
-    private void recordCost(RuntimeContext mainCtx, boolean ok, long costMs, int tokens) {
+    private void recordCost(RuntimeContext mainCtx, boolean ok, long costMs, int fallbackTokens) {
         if (mainCtx == null) {
             return;
         }
         Object holder = mainCtx.get(AgentContextKeys.CLASSIFIER_COUNTER);
         if (holder instanceof ClassifierCallCounter counter) {
-            counter.record(ok, costMs, tokens);
+            counter.record(ok, costMs);
+            // ★ 站 95：【兜底】—— 中间件没记上（没收到 ModelCallEndEvent）时，
+            //   才用答复里的 usage 补一次 ⇒ 两处不会重复计数（计数器非 0 就不补）。
+            if (fallbackTokens > 0 && counter.totalTokens() == 0) {
+                counter.addTokens(fallbackTokens);
+            }
         }
     }
 
@@ -174,7 +179,7 @@ public class IntentClassifier {
         final int[] tokens = {0};
         long startedAt = System.nanoTime();
         try {
-            holder[0] = callAndJudge(governance, userId, intentSessionId, userText, tokens);
+            holder[0] = callAndJudge(governance, userId, intentSessionId, userText, tokens, mainCtx);
             return holder[0];
         } finally {
             // ★ 站 90：成功与否【从结果推导】，不手工维护标志 ——
@@ -201,10 +206,19 @@ public class IntentClassifier {
      */
     private IntentClassification callAndJudge(MvpGovernanceAssembler governance, String userId,
                                              String intentSessionId, String userText,
-                                             int[] tokensHolder) {
+                                             int[] tokensHolder, RuntimeContext mainCtx) {
         try {
             ReActAgent agent = createAgent(governance, intentSessionId);
             RuntimeContext ctx = governance.contextFor(userId, intentSessionId);
+            // ★ 站 95：把【同一个】计数器放进派生会话 ⇒
+            //   分类器自己的中间件（ClassifierTokenMeter）能把 token 记到主链路的计数器上
+            //   ⇒ 【失败/超时路径也记得到】（不依赖答复对象）
+            if (mainCtx != null) {
+                Object holder = mainCtx.get(AgentContextKeys.CLASSIFIER_COUNTER);
+                if (holder != null) {
+                    ctx.put(AgentContextKeys.CLASSIFIER_COUNTER, holder);
+                }
+            }
             String prompt = "请判断以下用户消息的意图，并调用工具输出结构化结果，不要直接用文本回答。"
                     + "待分类的用户消息：" + userText;
             Msg msg = agent.call(prompt, IntentResult.class, ctx)
@@ -282,6 +296,8 @@ public class IntentClassifier {
                 .defaultSessionId(intentSessionId)
                 .maxIters(properties.resolvedClassifierMaxIters());
         governance.applyTo(builder, MvpGovernanceAssembler.AgentAssemblyScope.INTENT_CLASSIFIER);
+        // ★ 站 95：分类器自己的 token 计量（★ 不依赖答复 ⇒ 失败路径也能记）
+        builder.middleware(new com.example.mvp.agent.middleware.ClassifierTokenMeter());
         return builder.build();
     }
 }

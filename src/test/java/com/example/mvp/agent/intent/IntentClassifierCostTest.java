@@ -99,6 +99,33 @@ class IntentClassifierCostTest {
     }
 
     @Test
+    @DisplayName("★ 站95-04：★ 分类器的派生会话里必须带着【同一个】计数器（否则中间件无处可记）")
+    void derivedSessionCarriesTheCounter() {
+        RuntimeContext ctx = RuntimeContext.builder().userId("u1").sessionId("s1").build();
+        ClassifierCallCounter counter = new ClassifierCallCounter();
+        ctx.put(AgentContextKeys.CLASSIFIER_COUNTER, counter);
+
+        FakeClassifier classifier = new FakeClassifier(enabledProperties(), governanceProvider()) {
+            @Override
+            ReActAgent createAgent(MvpGovernanceAssembler governance, String intentSessionId) {
+                ReActAgent agent = Mockito.mock(ReActAgent.class);
+                Mockito.when(agent.call(Mockito.anyString(), Mockito.eq(IntentResult.class),
+                                Mockito.any(RuntimeContext.class)))
+                        .thenAnswer(invocation -> {
+                            RuntimeContext derived = invocation.getArgument(2);
+                            Object holder = derived.get(AgentContextKeys.CLASSIFIER_COUNTER);
+                            assertTrue(holder instanceof ClassifierCallCounter,
+                                    "★ 分类器派生会话里必须有主链路的那个计数器"
+                                            + "（★ 没有它，分类器自己的中间件就无处可记 token）");
+                            return Mono.empty();
+                        });
+                return agent;
+            }
+        };
+        classifier.classify("u1", "s1", "我要退款", ctx);
+    }
+
+    @Test
     @DisplayName("★ 站94-03：★ 分类器烧掉的 token 从答复里取出来记进计数器")
     void classifierRecordsItsTokens() {
         RuntimeContext ctx = RuntimeContext.builder().userId("u1").sessionId("s1").build();

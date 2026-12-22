@@ -46,6 +46,18 @@ public final class ClassifierCallCounter {
         return totalTokens;
     }
 
+    /**
+     * ★ 站 95：累加 token（由分类器自己的中间件按模型调用事件累加）。
+     *
+     * <p>⇒ 这是「失败路径也能记」的那条路：不依赖答复对象，
+     * 只看有没有收到 {@code ModelCallEndEvent}。</p>
+     */
+    public synchronized void addTokens(int tokens) {
+        if (tokens > 0) {
+            totalTokens += tokens;
+        }
+    }
+
     public synchronized int count() {
         return calls;
     }
