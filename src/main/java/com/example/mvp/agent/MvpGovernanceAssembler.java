@@ -13,6 +13,9 @@ import com.example.mvp.agent.middleware.ToolResultMaskingMiddleware;
 import com.example.mvp.agent.middleware.ToolRiskAuthorizationMiddleware;
 import com.example.mvp.agent.middleware.ToolScopeMiddleware;
 import com.example.mvp.agent.intent.IntentClassifier;
+import com.example.mvp.observability.RequestContextHolder;
+import com.example.mvp.observability.TurnTraceMiddleware;
+import com.example.mvp.observability.TurnTraceSink;
 import com.example.mvp.config.AgentProperties;
 import com.example.mvp.config.GuardProperties;
 import com.example.mvp.config.SensitiveWordProperties;
@@ -136,6 +139,11 @@ public class MvpGovernanceAssembler {
      */
     private IntentClassifier intentClassifier;
 
+    /**
+     * ★ 站 72：轮次级调用链留痕（<b>最外层</b>）。
+     */
+    private final TurnTraceMiddleware turnTrace = new TurnTraceMiddleware();
+
     /** 框架自带的最终答复过滤。框架<b>不会自动注入</b>它，必须显式注册。 */
     private final FinalAnswerFilterMiddleware finalAnswerFilter = new FinalAnswerFilterMiddleware();
 
@@ -193,6 +201,7 @@ public class MvpGovernanceAssembler {
         // —— 站 3：自建治理件 ——
         // 这里的挂载先后【不影响】执行顺序（框架会按 order() 降序重排），
         // 但按「从外到内」的顺序书写，读代码的人一眼能对上语义。
+        builder.middleware(turnTrace);       // order 160：轮次留痕，最外层，看整轮
         builder.middleware(auditTrail);      // order 150：审计，出站最后执行，记录最终发出的内容
         builder.middleware(sensitiveWord);   // order 126：内容风控，比审计更内 ⇒ 审计看到的是拦下后的版本
         builder.middleware(redaction);       // order 125：脱敏，比审计更内 ⇒ 审计看到的是脱敏后的版本
@@ -222,6 +231,16 @@ public class MvpGovernanceAssembler {
     }
 
     /**
+     * ★ 站 72：注入轮次留痕的落库口（可选）。
+     *
+     * <p>没有落库口（数据源没开）⇒ 只采集不落库，不影响对话。</p>
+     */
+    @Autowired(required = false)
+    public void setTurnTraceSink(TurnTraceSink turnTraceSink) {
+        this.turnTrace.setSink(turnTraceSink);
+    }
+
+    /**
      * 构造一次 Agent 调用的运行时上下文。
      *
      * <p><b>这两个值决定了框架内部按 {@code (userId, sessionId)} 缓存的对话状态
@@ -232,10 +251,18 @@ public class MvpGovernanceAssembler {
      * （本轮会话标记、租户身份、org 维度命名空间），本 demo 只保留最基础的两个。</p>
      */
     public RuntimeContext contextFor(String userId, String sessionId) {
-        return RuntimeContext.builder()
+        RuntimeContext ctx = RuntimeContext.builder()
                 .userId(userId)
                 .sessionId(sessionId)
                 .build();
+        // ★ 站 72：把 HTTP 请求的 traceId 放进上下文 ——
+        //   Agent 跑在 boundedElastic 上，ThreadLocal 跟不过去
+        //   ⇒ 只能在这里（HTTP 线程上）取一次，放进上下文给中间件读。
+        String httpTraceId = RequestContextHolder.getTraceId();
+        if (httpTraceId != null && !httpTraceId.isBlank()) {
+            ctx.put(TurnTraceMiddleware.CTX_HTTP_TRACE_ID, httpTraceId);
+        }
+        return ctx;
     }
 
     /**

@@ -68,6 +68,15 @@ public class ToolScopeMiddleware implements MiddlewareBase {
     public static final String CTX_SCOPE = "mvp.tool.scope";
 
     /**
+     * ★ 站 72：<b>关键词规则本会给的组</b>（与 {@link #CTX_SCOPE} 并存）。
+     *
+     * <p>为什么要多留一份：站 72 要能回答「这一轮是规则路由的还是模型路由的、
+     * <b>两者判得一样不一样</b>」—— 只留最终结果就看不出差异，
+     * 「路由差异率」也就没有分母。</p>
+     */
+    public static final String CTX_RULE_SCOPE = "mvp.tool.ruleScope";
+
+    /**
      * ★ 站 71：<b>本轮意图识别的结果</b>（含来源与降级原因），写在上下文里给观测方读。
      *
      * <p>为什么把「规则组」与「意图结果」都留在上下文里：站 72 的调用链观测要能回答
@@ -122,6 +131,8 @@ public class ToolScopeMiddleware implements MiddlewareBase {
             List<String> groups = scopeOf(userText);
             if (ctx != null) {
                 ctx.put(CTX_SCOPE, groups);
+                // ★ 站 72：规则组也要留一份（没有分类器时两者相同）
+                ctx.put(CTX_RULE_SCOPE, groups);
             }
             return next.apply(input);
         }
@@ -141,9 +152,12 @@ public class ToolScopeMiddleware implements MiddlewareBase {
                 .onErrorResume(e -> Mono.just(IntentClassification.fallback("error: " + e.getClass().getSimpleName())))
                 .flatMapMany(result -> {
                     // ★ 分类器为准；没有结论 ⇒ 回落关键词规则（不能比改造前更差）。
-                    List<String> groups = result.usable() ? result.groups() : scopeOf(userText);
+                    List<String> ruleGroups = scopeOf(userText);
+                    List<String> groups = result.usable() ? result.groups() : ruleGroups;
                     if (ctx != null) {
                         ctx.put(CTX_SCOPE, groups);
+                        // ★ 站 72：规则组单独留一份 ⇒ 站 72 的调用链能对比两套路由
+                        ctx.put(CTX_RULE_SCOPE, ruleGroups);
                         ctx.put(CTX_INTENT, result);
                     }
                     return next.apply(input);

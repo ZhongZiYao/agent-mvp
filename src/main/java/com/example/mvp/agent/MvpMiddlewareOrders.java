@@ -50,6 +50,14 @@ public final class MvpMiddlewareOrders {
      */
     public static final int AUDIT = 150;
 
+    /**
+     * ★ 站 72：轮次级调用链留痕 —— <b>最外层</b>。
+     *
+     * <p>它要看到整轮（模型调用 / 工具执行 / 最终答复），
+     * 而治理链里任何一件都可能改写内容 ⇒ 必须比它们都靠外。</p>
+     */
+    public static final int TURN_TRACE = 160;
+
     // ---------- 出站过滤 ----------
 
     /**
