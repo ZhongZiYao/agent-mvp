@@ -49,6 +49,7 @@ import org.springframework.stereotype.Component;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -543,20 +544,38 @@ public class MvpAgentFactory {
         if (toolkit == null) {
             return "";
         }
+        // ★ 站 74：默认渲染【全部注册】的工具（目录全量）——
+        //   真正发给模型的那份会由 ToolScopeMiddleware 在 onSystemPrompt 里
+        //   按【当轮激活组】重写（见 rewriteToolSection）⇒ 两份共用同一段渲染逻辑，不会漂移。
+        return toolCapabilitySection(toolkit, new ArrayList<>(toolkit.getToolNames()));
+    }
+
+    /**
+     * ★ 站 74：渲染工具清单段（<b>按给定的工具名集合</b>）。
+     *
+     * <p>抽成重载的原因：<b>渲染逻辑只有一份</b>，
+     * 「列哪些工具」与「怎么列」分开 ⇒ 不会出现两份清单长得不一样的情况。</p>
+     *
+     * <p>★ 站 74：设为 {@code public} 是因为
+     * {@code ToolScopeMiddleware}（{@code agent.middleware} 包）要在运行期用它
+     * 重写提示词里的清单段 ⇒ 跨包必须公开。</p>
+     *
+     * @param names 要列出的工具名（null/空 ⇒ 渲染「本次没有可用工具」）
+     */
+    public static String toolCapabilitySection(Toolkit toolkit, Collection<String> names) {
+        if (toolkit == null) {
+            return "";
+        }
         StringBuilder sb = new StringBuilder();
-        sb.append("\n【当前可用工具】（由系统按实际注册的工具面生成）\n");
-        // ★ 逐个取，而不是 getToolSchemas()：
-        //   实测（javap + 跑一遍）：getToolSchemas() 只返回【当前激活组】的 schema（本项目 12 个），
-        //   而 getToolNames() 是【全部注册】的（26 个）⇒
-        //   用 getToolSchemas() 会把 after_sale / complaint / member / product 四组整组漏掉
-        //   ⇒ 那正是「模型以为工具不存在」的另一种形态。
-        List<String> names = new ArrayList<>(toolkit.getToolNames());
-        if (names.isEmpty()) {
+        sb.append("\n").append(TOOL_SECTION_BEGIN).append("\n");
+        List<String> sorted = names == null ? new ArrayList<>() : new ArrayList<>(names);
+        if (sorted.isEmpty()) {
             sb.append("- （本次没有可用工具）\n");
+            sb.append(TOOL_SECTION_END).append("\n");
             return sb.toString();
         }
-        Collections.sort(names);
-        for (String name : names) {
+        Collections.sort(sorted);
+        for (String name : sorted) {
             io.agentscope.core.tool.AgentTool tool = toolkit.getTool(name);
             if (tool == null) {
                 continue;
@@ -567,8 +586,22 @@ public class MvpAgentFactory {
             }
             sb.append('\n');
         }
+        sb.append(TOOL_SECTION_END).append("\n");
         return sb.toString();
     }
+
+    /**
+     * ★ 站 74：工具清单段的<b>边界标记</b>。
+     *
+     * <p>为什么要有边界：提示词里的清单要在<b>运行期</b>被替换成「当轮激活组」的那一份
+     * （{@code ToolScopeMiddleware#rewriteToolSection}），
+     * 而替换需要知道这段文本<b>从哪开始、到哪结束</b> ⇒ 必须有稳定的锚点，
+     * 不能靠正则猜。</p>
+     */
+    public static final String TOOL_SECTION_BEGIN = "【当前可用工具】";
+
+    /** 工具清单段的结束标记（与 {@link #TOOL_SECTION_BEGIN} 成对）。 */
+    public static final String TOOL_SECTION_END = "【/当前可用工具】";
 
     /** 描述的首句（首句就是「它能回答哪个问题」）。 */
     static String firstSentence(String description) {

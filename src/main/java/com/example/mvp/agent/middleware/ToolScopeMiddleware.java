@@ -1,5 +1,6 @@
 package com.example.mvp.agent.middleware;
 
+import com.example.mvp.agent.MvpAgentFactory;
 import com.example.mvp.agent.MvpMiddlewareOrders;
 import com.example.mvp.agent.intent.IntentClassification;
 import com.example.mvp.agent.intent.IntentClassifier;
@@ -93,6 +94,29 @@ public class ToolScopeMiddleware implements MiddlewareBase {
     private IntentClassifier classifier;
 
     /**
+     * ★ 站 74：是否按当轮激活组<b>收窄提示词里的工具清单</b>（默认开）。
+     *
+     * <p><b>为什么要有这个开关</b>：这是一个<b>行为变更</b>（发给模型的提示词内容变了），
+     * 而它的收益需要<b>同条件 A/B</b> 才能核对 ⇒ 必须能一键切回旧行为做对照。</p>
+     *
+     * <p>⚠️ ★ 站 74 的实测结论：<b>默认是【关】</b>。
+     * 同条件 A/B（同样 3 个问题、各两轮）：</p>
+     * <ul>
+     *   <li>清单列全量（关）：prompt 合计 33679 / 33686，工具调用 <b>6</b> 次；</li>
+     *   <li>清单按当轮收窄（开）：prompt 合计 35887 / 38564，工具调用 <b>8</b> 次。</li>
+     * </ul>
+     * <p>⇒ <b>收窄清单让模型「变瞎」⇒ 它用更多工具调用去探索 ⇒ 净 token 反而涨 10~15%</b>，
+     * 而且有一轮出现了「工具不可用」（它按习惯去调清单里已经没有的工具）。
+     * ⇒ 保留实现与开关（可复现的实验装置），<b>但不默认开</b>。</p>
+     */
+    private boolean promptNarrowEnabled = false;
+
+    /** 设置是否收窄提示词工具清单。 */
+    public void setPromptNarrowEnabled(boolean enabled) {
+        this.promptNarrowEnabled = enabled;
+    }
+
+    /**
      * ★ 站 71：注入意图分类器（可选）。
      *
      * <p>用 setter 而不是构造参数：{@code new ToolScopeMiddleware()} 在测试里被直接调用
@@ -162,6 +186,77 @@ public class ToolScopeMiddleware implements MiddlewareBase {
                     }
                     return next.apply(input);
                 });
+    }
+
+    /**
+     * ★ 站 74：<b>把系统提示词里的工具清单改写成「当轮实际暴露的那一份」</b>。
+     *
+     * <h3>为什么必须改</h3>
+     * <p>提示词里的清单原本渲染的是<b>目录全量</b>（全部注册的工具名），
+     * 而模型实际能调的是<b>当轮激活组</b> ⇒ <b>提示词 ⊃ 实际工具面</b>。
+     * 后果有两个，都是站 71 真机撞见过的：</p>
+     * <ul>
+     *   <li>模型会叫调不到的工具 ⇒ 框架回 {@code Unauthorized tool call}
+     *       ⇒ 白白多一轮，还容易让模型改口说「这个功能没开放」（<b>托词</b>）；</li>
+     *   <li>站 71 的分类器把工具面收得更细（一个业务组），这个差距<b>只会更大</b>。</li>
+     * </ul>
+     *
+     * <h3>★ 为什么能在这里改（探针实测）</h3>
+     * <p>执行顺序是 {@code onAgent → onSystemPrompt → onReasoning}，
+     * 且三个钩子<b>共用同一个 RuntimeContext</b>
+     * ⇒ {@code onAgent} 里算好的 scope（{@link #CTX_SCOPE}）在这里<b>一定读得到</b>
+     * ⇒ <b>不需要再算一次路由，也就不会多一次模型调用</b>。</p>
+     *
+     * <h3>★ 为什么清单用 narrow 的结果，而不是「激活组的 schema」</h3>
+     * <p>{@link #narrow} 就是 {@code onReasoning} 里真正用来收窄工具面的那段代码
+     * ⇒ <b>提示词清单与实际工具面同源</b>，以后改收窄规则时两边自动一起变，
+     * 不会各改各的又漂移。</p>
+     */
+    @Override
+    public reactor.core.publisher.Mono<String> onSystemPrompt(Agent agent, RuntimeContext ctx, String prompt) {
+        List<String> groups = ctx == null ? null : ctx.get(CTX_SCOPE, List.class);
+        Toolkit toolkit = toolkitOf(agent);
+        if (!promptNarrowEnabled || groups == null || toolkit == null) {
+            // 没算出路由（或拿不到工具集）⇒ 原样放行，【不猜】
+            return reactor.core.publisher.Mono.just(prompt);
+        }
+        return reactor.core.publisher.Mono.just(rewriteToolSection(prompt, toolkit, groups));
+    }
+
+    /**
+     * ★ 站 74：把提示词里的工具清单段替换成「当轮实际暴露的那一份」。
+     *
+     * @param prompt 原始系统提示词
+     * @param toolkit 本轮的工具集
+     * @param groups  本轮保留的工具组
+     * @return 改写后的提示词；找不到清单段时原样返回
+     */
+    static String rewriteToolSection(String prompt, Toolkit toolkit, List<String> groups) {
+        if (prompt == null || toolkit == null || groups == null) {
+            return prompt;
+        }
+        int begin = prompt.indexOf(MvpAgentFactory.TOOL_SECTION_BEGIN);
+        int end = prompt.indexOf(MvpAgentFactory.TOOL_SECTION_END);
+        if (begin < 0 || end < 0 || end < begin) {
+            return prompt;
+        }
+        // ★ 先把激活组设上（幂等；onReasoning 里还会再设一次）
+        toolkit.setActiveGroups(groups);
+        List<ToolSchema> exposed = narrow(toolkit, toolkit.getToolSchemas(), groups);
+        if (exposed == null || exposed.isEmpty()) {
+            exposed = toolkit.getToolSchemas();
+        }
+        List<String> names = new ArrayList<>();
+        for (ToolSchema schema : exposed) {
+            names.add(schema.getName());
+        }
+        String section = MvpAgentFactory.toolCapabilitySection(toolkit, names).strip();
+        // ★ 补一句边界说明：系统提示词里还有一段【工具选择】是手写的诉求→工具名映射
+        //   （「开票 → request_invoice」），清单收窄后那一段仍会提到本轮调不到的工具
+        //   ⇒ 明确告诉模型「本轮只开放清单里的工具」，它才不会去试。
+        section = section + "\n（★ 本轮只开放上面清单里的工具；清单里没有的能力，请直接转人工。）";
+        return prompt.substring(0, begin) + section
+                + prompt.substring(end + MvpAgentFactory.TOOL_SECTION_END.length());
     }
 
     @Override
