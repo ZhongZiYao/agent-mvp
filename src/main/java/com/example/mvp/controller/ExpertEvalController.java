@@ -4,6 +4,7 @@ import com.example.mvp.common.Result;
 import com.example.mvp.security.AuthInterceptor;
 import com.example.mvp.service.EvalBaselineComparator;
 import com.example.mvp.service.ExpertDispatchEvalCases;
+import com.example.mvp.agent.expert.ExpertCapabilityAuditor;
 import com.example.mvp.service.ExpertDispatchMetrics;
 import com.example.mvp.service.OrderService;
 import jakarta.servlet.http.HttpServletRequest;
@@ -41,10 +42,13 @@ public class ExpertEvalController {
 
     private final ExpertDispatchMetrics metrics;
     private final OrderService orderService;
+    private final ExpertCapabilityAuditor capabilityAuditor;
 
-    public ExpertEvalController(ExpertDispatchMetrics metrics, OrderService orderService) {
+    public ExpertEvalController(ExpertDispatchMetrics metrics, OrderService orderService,
+                                ExpertCapabilityAuditor capabilityAuditor) {
         this.metrics = metrics;
         this.orderService = orderService;
+        this.capabilityAuditor = capabilityAuditor;
     }
 
     /**
@@ -78,6 +82,19 @@ public class ExpertEvalController {
     @GetMapping("/dispatch/stats")
     public Result<Map<String, Object>> stats() {
         return Result.success(metrics.stats());
+    }
+
+    /**
+     * ★ 站 87：<b>派单的能力增量审计</b>（为什么派单默认关，以及什么条件下才该开）。
+     *
+     * <p>⇒ 派单默认关（站 80）的理由<b>不只是</b>「一次 A/B 没看到增益」，
+     * 还有一个<b>不依赖噪声的结构性理由</b>：
+     * <b>专家能做的每件事，主 Agent 在同一个意图下都能做</b>
+     * ⇒ 派单 = 重复已有查询 + 多付一次专家推理。</p>
+     */
+    @GetMapping("/dispatch/capability")
+    public Result<Map<String, Object>> capability() {
+        return Result.success(capabilityAuditor.report());
     }
 
     /**
