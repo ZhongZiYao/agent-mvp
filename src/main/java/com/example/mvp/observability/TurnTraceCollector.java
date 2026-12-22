@@ -190,6 +190,31 @@ public class TurnTraceCollector {
         return call;
     }
 
+    /**
+     * ★ 站 85：<b>补记工具失败的原因</b>（不改状态，只补错误正文）。
+     *
+     * <p>★ <b>为什么需要它</b>：框架的 {@code ToolResultEndEvent} <b>只有状态、没有错误正文</b>
+     * ⇒ 之前落库的 {@code cs_tool_call_trace.error} <b>永远是空的</b>
+     * ⇒ 「工具报错了」看得见，「为什么报错」看不见
+     * ⇒ 站 85 真机上商品域全线报错，排查只能从「用户看到的答复」一路挖到 DAO 层。</p>
+     *
+     * <p>★ 错误正文在<b>模型输入的消息</b>里（{@code ToolResultBlock} 的 output）
+     * ⇒ 由 {@code TurnTraceMiddleware#onModelCall} 取出来喂给这里。</p>
+     *
+     * <p>⚠️ 对不上调用记录时<b>不补记</b>：那说明这次调用压根没登记，
+     * 凭空造一条会把「没发生过」写成「发生过」。</p>
+     */
+    public synchronized void onToolError(String toolCallId, String error) {
+        if (toolCallId == null || error == null || error.isBlank()) {
+            return;
+        }
+        ToolCall call = toolCallsById.get(toolCallId);
+        if (call == null) {
+            return;
+        }
+        call.error = error.length() > 240 ? error.substring(0, 240) + "\u2026" : error;
+    }
+
     /** 工具执行结束：补状态与耗时。 */
     public synchronized void onToolResult(String toolCallId, String status, String error) {
         ToolCall call = toolCallId == null ? null : toolCallsById.get(toolCallId);

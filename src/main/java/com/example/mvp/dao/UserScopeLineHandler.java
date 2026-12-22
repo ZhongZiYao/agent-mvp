@@ -30,6 +30,16 @@ import java.util.Set;
  *       <td>同上（向量表也没有 user_id 列）</td></tr>
  * </table>
  *
+ * <h3>★ 站 85：为什么这张名单要有一道【结构性守卫】</h3>
+ * <p>同一个坑在站 28（知识文档）、站 70（知识缺口候选）、站 85（商品域）踩了<b>三次</b>：
+ * 凡是<b>没有 user_id 列</b>的表，只要没进这份名单，租户拦截器就会给它自动补
+ * {@code user_id = ?} ⇒ PG 报「column "user_id" does not exist」
+ * ⇒ <b>该表的工具全线报错</b>，而错误正文在框架的事件里<b>看不到</b>
+ * ⇒ 模型只能自己编一个解释（「商品库查询服务出现异常」）。</p>
+ * <p>⇒ 守卫：{@code GlobalTableScopeTest} 扫全部实体，
+ * 断言<b>凡是实体里没有 userId 字段的表，都在这份名单里</b>
+ * ⇒ 第四次就不会发生。</p>
+ *
  * <h3>⚠️ 身份缺失时必须失败</h3>
  * <p>{@link #getTenantId()} 用的是 {@link CurrentUserContext#require()} ——
  * 没有身份就抛异常，<b>绝不返回 null</b>。
@@ -62,7 +72,23 @@ public class UserScopeLineHandler implements TenantLineHandler {
             //   ⚠️ cs_knowledge_gap 的 user_id 列只是【来源用户】的记录，不用于过滤
             //     ⇒ 同样进名单（否则管理端只看得到自己的缺口）。
             "cs_knowledge_gap",
-            "cs_knowledge_candidate");
+            "cs_knowledge_candidate",
+            // ★ 站 85：售前商品域的三张【全局】表 —— ★ 这是同一个坑的第三次。
+            //   【实测】（站 84 的真机评测里撞到）：商品域工具【全线报错】，
+            //   模型只能如实说「商品库查询服务目前出现异常」——
+            //   而真实原因是 SQL 报「column "user_id" does not exist」。
+            //   根因：这三张表【没有 user_id 列】，却被租户拦截器自动补了 user_id 条件。
+            //   ⚠️ 与站 28（知识文档）、站 70（知识缺口候选）完全同款 ⇒ 第三次了。
+            //   ⇒ 同一张表的另一种修法是给每个 Mapper 方法加 @InterceptorIgnore，
+            //      但那是【逐方法】的 ⇒ 漏一个就又炸一次 ⇒ 统一进名单。
+            "cs_product",             // 商品目录：全局公共数据（对所有用户一致）
+            "cs_product_sku",         // 商品规格：同上
+            "cs_coupon",              // 优惠活动模板：全局（用户持有的券在 cs_user_coupon）
+            // ★ 站 85：死信表 —— 它【本来就没有 user_id 列】，
+            //   而 DeadLetterMapper#findPending 【漏了】@InterceptorIgnore
+            //   ⇒ 那条 SQL 一样会报「column "user_id" does not exist」。
+            //   （另两个方法标了 ⇒ 掩盖了同一个坑，直到本站在真机上撞见商品域才顺手查出来。）
+            "cs_dead_letter");
 
     @Override
     public Expression getTenantId() {

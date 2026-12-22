@@ -11,12 +11,16 @@ import io.agentscope.core.event.AgentEvent;
 import io.agentscope.core.event.AgentResultEvent;
 import io.agentscope.core.event.ModelCallEndEvent;
 import io.agentscope.core.event.ToolResultEndEvent;
+import io.agentscope.core.message.ContentBlock;
 import io.agentscope.core.message.Msg;
+import io.agentscope.core.message.TextBlock;
+import io.agentscope.core.message.ToolResultBlock;
 import io.agentscope.core.message.ToolResultState;
 import io.agentscope.core.message.ToolUseBlock;
 import io.agentscope.core.middleware.AgentInput;
 import io.agentscope.core.middleware.ActingInput;
 import io.agentscope.core.middleware.MiddlewareBase;
+import io.agentscope.core.middleware.ModelCallInput;
 import io.agentscope.core.model.ChatUsage;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -121,6 +125,54 @@ public class TurnTraceMiddleware implements MiddlewareBase {
                         collector.onToolResult(e.getToolCallId(), stateName(e.getState()), null);
                     }
                 });
+    }
+
+    /**
+     * ★ 站 85：<b>从模型输入里捞工具失败的原因</b>。
+     *
+     * <p>★ <b>为什么必须从这儿捞</b>：框架的 {@code ToolResultEndEvent}
+     * <b>只有状态、没有错误正文</b> ⇒ 落库的 {@code error} 列一直是空的
+     * ⇒ 工具失败时<b>看不出原因</b>。
+     * 而错误正文就在<b>下一轮模型输入的消息</b>里
+     * （{@code ToolResultBlock} 的 output，状态为 {@code ERROR}）✓。</p>
+     *
+     * <p>⚠️ 只在 {@code ERROR} 状态时取：正常结果不是错误，别把正常输出写进 error 列。</p>
+     */
+    @Override
+    public Flux<AgentEvent> onModelCall(Agent agent, RuntimeContext ctx, ModelCallInput input,
+                                        Function<ModelCallInput, Flux<AgentEvent>> next) {
+        TurnTraceCollector collector = collectorOf(ctx);
+        if (collector != null && input != null && input.messages() != null) {
+            for (Msg msg : input.messages()) {
+                if (msg == null) {
+                    continue;
+                }
+                for (ToolResultBlock block : msg.getContentBlocks(ToolResultBlock.class)) {
+                    if (block.getState() == ToolResultState.ERROR) {
+                        collector.onToolError(block.getId(), errorTextOf(block));
+                    }
+                }
+            }
+        }
+        return next.apply(input);
+    }
+
+    /** 工具结果块里的正文（拼成一段）。 */
+    private static String errorTextOf(ToolResultBlock block) {
+        StringBuilder sb = new StringBuilder();
+        List<ContentBlock> output = block.getOutput();
+        if (output == null) {
+            return "";
+        }
+        for (ContentBlock content : output) {
+            if (content instanceof TextBlock text) {
+                if (sb.length() > 0) {
+                    sb.append(' ');
+                }
+                sb.append(text.getText());
+            }
+        }
+        return sb.toString();
     }
 
     /** 从事件流里收「工具结果 / token / 最终答复」。 */
