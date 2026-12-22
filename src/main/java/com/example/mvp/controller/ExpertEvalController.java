@@ -83,48 +83,60 @@ public class ExpertEvalController {
     /**
      * ★ 站 81：<b>与基线对比</b>（评测门禁）。
      *
-     * @param request 当前指标 + 基线指标
+     * <p>★ 站 84：请求体里的 {@code current} / {@code baseline} 是<b>指标对象</b>
+     * （意图评测 = {@code report["metrics"]}，派单评测 = {@code report["metrics"]}），
+     * <b>不是整个报告</b> ⇒ 指标路径才能对上
+     * ⇒ 传错对象时 {@link EvalBaselineComparator#COMPARABLE_METRIC} 会把它判成失败。</p>
+     *
+     * @param request 当前指标 + 基线指标（+ 可选的实测噪声表）
      * @return 退化清单（空 = 没退化）
      */
     @PostMapping("/dispatch/baseline-check")
     public Result<Map<String, Object>> baselineCheck(@RequestBody BaselineCheckRequest request) {
-        List<EvalBaselineComparator.Degradation> degradations =
-                EvalBaselineComparator.compare(request.current(), request.baseline());
-        int turns = turnCount(request.current());
+        EvalBaselineComparator.NoiseTable noiseTable =
+                new EvalBaselineComparator.NoiseTable(request.noise());
+        EvalBaselineComparator.Comparison comparison = EvalBaselineComparator.compareDetailed(
+                request.current(), request.baseline(), noiseTable);
         Map<String, Object> out = new LinkedHashMap<>();
-        out.put("degraded", !degradations.isEmpty());
-        out.put("degradations", degradations);
-        // ★ 站 81：把「分辨率」一起给出 —— 12 条用例 ⇒ 一条判错就是 8.3%
+        out.put("degraded", comparison.degraded());
+        out.put("degradations", comparison.degradations());
+        // ★ 站 84：把「到底比了几个」写出来 ——
+        //   一个都没比上 ⇒ 门禁直接判失败（上一版这里是「全部跳过 ⇒ 永远通过」）
+        out.put("comparedMetrics", comparison.comparedMetrics());
+        out.put("unreadableMetrics", comparison.unreadableMetrics());
+        out.put("口径一致", comparison.sameScale());
+        out.put("currentTurns", comparison.currentTurns());
+        out.put("baselineTurns", comparison.baselineTurns());
+        // ★ 站 81：把「分辨率」一起给出 —— 30 条用例 ⇒ 一条判错就是 3.3%
         //   ⇒ 任何小于一个用例的差异都不可解释
+        int turns = EvalBaselineComparator.turnsOf(comparison.currentTurns());
         out.put("resolution", EvalBaselineComparator.resolution(turns));
-        out.put("口径", "质量阈值：rubric 通过率允许退化 "
-                + EvalBaselineComparator.STRICT_QUALITY_THRESHOLD
-                + "（★ 该指标实测噪声就有 0.083~0.25 ⇒ 阈值必须大）；"
-                + "宽松答对率允许退化 " + EvalBaselineComparator.LOOSE_QUALITY_THRESHOLD
-                + "（该指标实测噪声为 0）；"
-                + "成本指标（平均整轮耗时）允许上涨 " + EvalBaselineComparator.COST_THRESHOLD
-                + "；★ 派单率【不比】（派单默认关，波动主要来自开关）");
+        out.put("阈值来源", comparison.thresholdSource());
+        out.put("口径", "★ 阈值 = max(实测噪声, 一条用例) × 系数（质量 ×"
+                + EvalBaselineComparator.QUALITY_COEFFICIENT
+                + "，成本 ×" + EvalBaselineComparator.COST_COEFFICIENT + "）；"
+                + "没有实测噪声表的指标回落到内置默认阈值（质量 "
+                + EvalBaselineComparator.STRICT_QUALITY_THRESHOLD + " / "
+                + EvalBaselineComparator.LOOSE_QUALITY_THRESHOLD + "，成本 "
+                + EvalBaselineComparator.COST_THRESHOLD + "）；"
+                + "★ 派单率【不比】（派单默认关，波动主要来自开关）；"
+                + "★ 误伤率是「越少越好」⇒ 上涨才算退化；"
+                + "★ 两边用例数不一致 ⇒ 判失败（口径不同不可比）");
         out.put("★ 怎么读这个门禁", "先看 resolution：它就是「一条用例占多少比例」。"
-                + "小于一个用例的差异【不可解释】，不要当成退化。");
+                + "小于一个用例的差异【不可解释】，不要当成退化。"
+                + "再看 comparedMetrics：如果是 0，说明压根没比上（多半是参数传错）。");
         return Result.success(out);
     }
 
-    /** 当前指标里的轮次数（用于算分辨率）。 */
-    private static int turnCount(Map<String, Object> metrics) {
-        if (metrics == null) {
-            return 0;
-        }
-        for (String group : new String[]{"treated", "control"}) {
-            Object value = metrics.get(group);
-            if (value instanceof Map<?, ?> map && map.get("turns") instanceof Number number) {
-                return number.intValue();
-            }
-        }
-        return 0;
-    }
-
-    /** 基线对比请求体。 */
-    public record BaselineCheckRequest(Map<String, Object> current, Map<String, Object> baseline) {
+    /**
+     * 基线对比请求体。
+     *
+     * @param current  当前<b>指标对象</b>
+     * @param baseline 基线<b>指标对象</b>
+     * @param noise    ★ 站 84：实测噪声表（指标路径 → 波动幅度）；给了就用它定阈值
+     */
+    public record BaselineCheckRequest(Map<String, Object> current, Map<String, Object> baseline,
+                                       Map<String, Double> noise) {
     }
 
     /** 评测用例清单。 */

@@ -118,6 +118,7 @@ def main() -> int:
     parser.add_argument("--tag", default="run1")
     parser.add_argument("--keep-data", action="store_true", help="不清探针数据")
     parser.add_argument("--baseline", help="基线报告 JSON（评测门禁：跑完与它比，退化则退出码非 0）")
+    parser.add_argument("--noise", help="实测噪声表 JSON（★ 站 84：阈值由它驱动）")
     args = parser.parse_args()
     port = args.port
 
@@ -167,8 +168,14 @@ def main() -> int:
     if args.baseline:
         baseline = json.load(open(args.baseline, encoding="utf-8"))
         baseline_metrics = baseline.get("metrics", baseline)
+        noise = None
+        if args.noise:
+            noise = json.load(open(args.noise, encoding="utf-8"))
+            if "noise" in noise and isinstance(noise["noise"], dict):
+                noise = noise["noise"]
         check = http("POST", "/api/expert/dispatch/baseline-check",
-                     {"current": metrics, "baseline": baseline_metrics}, token)["data"]
+                     {"current": metrics, "baseline": baseline_metrics, "noise": noise},
+                     token)["data"]
         print("\n=== 与基线对比（基线：%s） ===" % args.baseline)
         print(json.dumps(check, ensure_ascii=False, indent=2))
         if check.get("degraded"):

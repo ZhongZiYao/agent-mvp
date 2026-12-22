@@ -86,6 +86,10 @@ def main():
     parser.add_argument("--port", type=int, default=8098)
     parser.add_argument("--tag", default="run1")
     parser.add_argument("--keep-data", action="store_true")
+    parser.add_argument("--baseline", help="基线报告 JSON（门禁：跑完与它比，退化则退出码非 0）")
+    parser.add_argument("--noise", help="实测噪声表 JSON（★ 站 84：阈值由它驱动）")
+    parser.add_argument("--out-dir", default=None,
+                        help="★ 站 84：报告存档目录（默认 docs/notes/station82-evals）")
     args = parser.parse_args()
     port = args.port
 
@@ -107,8 +111,11 @@ def main():
 
     result = http("POST", "/api/expert/intent/eval", {"samples": samples}, token, port)["data"]
 
-    OUT_DIR.mkdir(parents=True, exist_ok=True)
-    out = OUT_DIR / ("report-%s.json" % args.tag)
+    out_dir = pathlib.Path(args.out_dir) if args.out_dir else OUT_DIR
+    if not out_dir.is_absolute():
+        out_dir = PROJECT / out_dir
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out = out_dir / ("report-%s.json" % args.tag)
     out.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
 
     print("\n=== 指标 ===")
@@ -122,6 +129,27 @@ def main():
             "意图OK" if row.get("intentCorrect") else "意图BAD",
             "" if row.get("classifiedCovers") else " ★缺工具"))
     print("\n存档：%s" % out)
+
+    # ★ 站 84：与基线对比（门禁）
+    if args.baseline:
+        baseline = json.load(open(args.baseline, encoding="utf-8"))
+        baseline_metrics = baseline.get("metrics", baseline)
+        noise = None
+        if args.noise:
+            noise = json.load(open(args.noise, encoding="utf-8"))
+            if isinstance(noise, dict) and isinstance(noise.get("noise"), dict):
+                noise = noise["noise"]
+        check = http("POST", "/api/expert/dispatch/baseline-check",
+                     {"current": result.get("metrics"), "baseline": baseline_metrics, "noise": noise},
+                     token, port)["data"]
+        print("\n=== 与基线对比 ===")
+        print(json.dumps(check, ensure_ascii=False, indent=2))
+        if check.get("degraded"):
+            print("★ 指标相对基线退化 ⇒ 门禁失败")
+            if not args.keep_data:
+                cleanup(user)
+            return 1
+        print("✔ 相对基线没有退化")
 
     if not args.keep_data:
         cleanup(user)
