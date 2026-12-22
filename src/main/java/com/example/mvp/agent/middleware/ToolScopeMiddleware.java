@@ -153,6 +153,24 @@ public class ToolScopeMiddleware implements MiddlewareBase {
      */
     private IntentClassifier classifier;
 
+    /**
+     * ★ 站 83：是否<b>按当轮意图收窄工具面</b>（默认开）。
+     *
+     * <p>★ 为什么要有这个开关：站 67 的「按需暴露」与站 71 的「意图分类路由」
+     * <b>从来没有被量化过</b> —— 大家都相信它是对的，但没人量过
+     * 「收窄 vs 全量默认组」在答案质量、token、耗时上差多少。
+     * ⇒ 有了这个开关，评测就能做 A/B 对照（站 83）。</p>
+     *
+     * <p>关掉时用<b>默认激活组</b>（基础 + 订单 + 退款，站 50 定的那三个），
+     * 也就是「不做按需收窄」的历史行为。</p>
+     */
+    private boolean scopeNarrowEnabled = true;
+
+    /** 设置是否按当轮意图收窄工具面。 */
+    public void setScopeNarrowEnabled(boolean enabled) {
+        this.scopeNarrowEnabled = enabled;
+    }
+
     // ★ 站 75：站 74 的「按当轮收窄提示词工具清单」开关与实现已一并撤回 ——
     //   实测负收益：收窄后模型看不见别的能力 ⇒ 多调 2 次工具去探索 ⇒ 净 token 反涨 10~15%。
     //   （详见 docs/notes/station74-prompt-tool-alignment.md）
@@ -221,7 +239,10 @@ public class ToolScopeMiddleware implements MiddlewareBase {
                     //   留痕（站 72）直接读，不再各写一份判定（★ 真机实测漂过：
                     //   分类器明确判 other，留痕却记成 rule-fallback）。
                     List<String> ruleGroups = scopeOf(userText);
-                    Routing routing = routeOf(result, ruleGroups);
+                    // ★ 站 83：收窄开关关 ⇒ 用【默认激活组】（不做按需收窄）
+                    Routing routing = scopeNarrowEnabled
+                            ? routeOf(result, ruleGroups)
+                            : new Routing(ToolGroups.DEFAULT_ACTIVE, "rule-narrow-off");
                     if (ctx != null) {
                         ctx.put(CTX_SCOPE, routing.groups);
                         // ★ 站 72：规则组单独留一份 ⇒ 站 72 的调用链能对比两套路由

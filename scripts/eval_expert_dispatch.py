@@ -117,6 +117,7 @@ def main() -> int:
     parser.add_argument("--port", type=int, default=8098)
     parser.add_argument("--tag", default="run1")
     parser.add_argument("--keep-data", action="store_true", help="不清探针数据")
+    parser.add_argument("--baseline", help="基线报告 JSON（评测门禁：跑完与它比，退化则退出码非 0）")
     args = parser.parse_args()
     port = args.port
 
@@ -161,6 +162,21 @@ def main() -> int:
     print("\n=== 指标 ===")
     print(json.dumps(metrics, ensure_ascii=False, indent=2))
     print("\n存档：%s" % out)
+
+    # ④ 与基线对比（★ 站 81：把评测变成门禁）
+    if args.baseline:
+        baseline = json.load(open(args.baseline, encoding="utf-8"))
+        baseline_metrics = baseline.get("metrics", baseline)
+        check = http("POST", "/api/expert/dispatch/baseline-check",
+                     {"current": metrics, "baseline": baseline_metrics}, token)["data"]
+        print("\n=== 与基线对比（基线：%s） ===" % args.baseline)
+        print(json.dumps(check, ensure_ascii=False, indent=2))
+        if check.get("degraded"):
+            print("★ 指标相对基线退化 ⇒ 门禁失败")
+            if not args.keep_data:
+                cleanup(port, user)
+            return 1
+        print("✔ 相对基线没有退化")
 
     if not args.keep_data:
         cleanup(port, user)

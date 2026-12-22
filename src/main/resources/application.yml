@@ -151,6 +151,14 @@ mvp:
     dispatch-max-calls-per-turn: ${MVP_EXPERT_DISPATCH_MAX_CALLS:1}
     # 派单意图白名单（不设 = 不限制）。例：MVP_EXPERT_DISPATCH_ALLOW_INTENTS=refund
 
+  # ── 站 83：工具面按需收窄（A/B 评测用）──────────────────────────
+  # ★ true：每轮只暴露「当轮意图相关」的工具组（站 67/71 的机制）
+  #   false：退回「默认激活组」（基础+订单+退款），不做按需收窄
+  #   ⚠️ 这不是配置口味问题：收窄到底省了多少 token、会不会伤答案质量，
+  #   要靠 A/B 实测说话（站 83 的评测）。
+  tool:
+    scope-narrow-enabled: ${MVP_TOOL_SCOPE_NARROW_ENABLED:true}
+
   # ── 站 71：意图识别（模型分类器）────────────────────────────────
   # ⚠️ 默认【关】：分类器给每一轮加一次模型调用（延迟 + 成本），
   #    而它的收益（分组更准）必须靠实测说话 —— 站 71 的验收就是拿真实问法

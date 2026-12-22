@@ -147,17 +147,40 @@ public class MvpGovernanceAssembler {
     /** 框架自带的最终答复过滤。框架<b>不会自动注入</b>它，必须显式注册。 */
     private final FinalAnswerFilterMiddleware finalAnswerFilter = new FinalAnswerFilterMiddleware();
 
-    @org.springframework.beans.factory.annotation.Autowired
+    /**
+     * 供测试直接构造（工具面收窄默认开）。
+     *
+     * <p>★ 保留这个四参构造：测试里有几处直接 {@code new MvpGovernanceAssembler(...)}
+     * （站 7 的教训：加构造参数就是「改一处、动全身」）。</p>
+     */
     public MvpGovernanceAssembler(AgentProperties properties,
                                   GuardProperties guardProperties,
                                   SensitiveWordProperties sensitiveWordProperties,
                                   ObjectProvider<MiddlewareBase> pluggableMiddlewares) {
+        this(properties, guardProperties, sensitiveWordProperties, pluggableMiddlewares, true);
+    }
+
+    /**
+     * ★ 站 83：带【工具面收窄开关】的构造（Spring 走这个）。
+     *
+     * <p>★ 为什么要有这个开关：站 67 的「按需暴露」与站 71 的「意图分类路由」
+     * <b>从来没有被量化过</b> ⇒ 有了它，评测就能做 A/B 对照，
+     * 量出「按需收窄 vs 全量默认组」在答案质量、token、耗时上到底差多少。</p>
+     */
+    @org.springframework.beans.factory.annotation.Autowired
+    public MvpGovernanceAssembler(AgentProperties properties,
+                                  GuardProperties guardProperties,
+                                  SensitiveWordProperties sensitiveWordProperties,
+                                  ObjectProvider<MiddlewareBase> pluggableMiddlewares,
+                                  @org.springframework.beans.factory.annotation.Value(
+                                          "${mvp.tool.scope-narrow-enabled:true}") boolean scopeNarrowEnabled) {
         this.properties = properties;
         this.pluggableMiddlewares = pluggableMiddlewares;
         this.toolGuard = new ToolGuardMiddleware(guardProperties);
         this.loopGuard = new LoopGuardMiddleware(guardProperties);
         this.sensitiveWord = new SensitiveWordMiddleware(sensitiveWordProperties);
         this.selfCorrection = new SelfCorrectionMiddleware(guardProperties);
+        this.toolScope.setScopeNarrowEnabled(scopeNarrowEnabled);
     }
 
     /**
