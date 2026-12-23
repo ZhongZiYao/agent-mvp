@@ -2,6 +2,8 @@ import { createApp } from 'vue'
 import { pinia } from '@/store'
 import router from '@/router'
 import App from './App.vue'
+// ★ 站 100：设计令牌 + Element Plus 主题覆盖（必须在 style.css 之前）
+import './styles/theme.css'
 import './style.css'
 
 /**

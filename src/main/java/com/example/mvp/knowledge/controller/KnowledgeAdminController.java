@@ -3,6 +3,7 @@ package com.example.mvp.knowledge.controller;
 import com.example.mvp.common.Result;
 import com.example.mvp.knowledge.mq.ChunkTaskDispatcher;
 import com.example.mvp.knowledge.service.KnowledgeAdminService;
+import com.example.mvp.knowledge.service.KnowledgeChunkAdminService;
 import com.example.mvp.knowledge.vo.KnowledgeDeleteOutcome;
 import com.example.mvp.knowledge.vo.KnowledgeDocumentVO;
 import com.example.mvp.security.RequireAdmin;
@@ -10,7 +11,10 @@ import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -42,8 +46,19 @@ public class KnowledgeAdminController {
 
     private final KnowledgeAdminService adminService;
 
+    /**
+     * ★ 站 100：块级纠错（★ setter 注入 ⇒ 不动构造参数 ⇒ 既有测试零改动）。
+     */
+    private KnowledgeChunkAdminService chunkAdminService;
+
     public KnowledgeAdminController(KnowledgeAdminService adminService) {
         this.adminService = adminService;
+    }
+
+    /** ★ 站 100：注入块级纠错服务。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setChunkAdminService(KnowledgeChunkAdminService chunkAdminService) {
+        this.chunkAdminService = chunkAdminService;
     }
 
     /**
@@ -105,6 +120,10 @@ public class KnowledgeAdminController {
      */
     @GetMapping("/documents/{docId}/chunks")
     public Result<List<Map<String, Object>>> chunks(@PathVariable String docId) {
+        // ★ 站 100：改走块级纠错服务（多带 id / enabled / 字数 ⇒ 前端才能编辑与启停）
+        if (chunkAdminService != null) {
+            return Result.success(chunkAdminService.listChunks(docId));
+        }
         return Result.success(adminService.chunks(docId).stream().map(chunk -> {
             Map<String, Object> item = new java.util.LinkedHashMap<>();
             item.put("docId", chunk.getDocId());
@@ -132,4 +151,68 @@ public class KnowledgeAdminController {
         Object value = request.getAttribute("mvp.username");
         return value == null ? "unknown" : String.valueOf(value);
     }
+
+    // ─────────────────── ★ 站 100：块级人工纠错 ───────────────────
+
+    /**
+     * ★ 手工新增一个块。
+     *
+     * <p>运营场景：自动切块把一段政策切碎了 ⇒ 手工补一个块把它接起来。</p>
+     */
+    @PostMapping("/documents/{docId}/chunks")
+    public Result<Map<String, Object>> createChunk(@PathVariable String docId,
+                                                    @RequestBody ChunkRequest request,
+                                                    HttpServletRequest httpRequest) {
+        return Result.success(chunkAdminService().createChunk(docId, request.title(),
+                request.content(), request.category(), currentUser(httpRequest)));
+    }
+
+    /** ★ 改一个块（正文 / 标题 / 分类）⇒ 同步改向量文本并重建该文档的索引。 */
+    @PutMapping("/chunks/{chunkId}")
+    public Result<Map<String, Object>> updateChunk(@PathVariable Long chunkId,
+                                                    @RequestBody ChunkRequest request,
+                                                    HttpServletRequest httpRequest) {
+        return Result.success(chunkAdminService().updateChunk(chunkId, request.title(),
+                request.content(), request.category(), currentUser(httpRequest)));
+    }
+
+    /** ★ 删一个块。 */
+    @DeleteMapping("/chunks/{chunkId}")
+    public Result<Map<String, Object>> deleteChunk(@PathVariable Long chunkId,
+                                                    HttpServletRequest httpRequest) {
+        return Result.success(chunkAdminService().deleteChunk(chunkId, currentUser(httpRequest)));
+    }
+
+    /**
+     * ★ 启用 / 停用一个块。
+     *
+     * <p>★ 停用不是删除：政策写错了但还没改好时，先停用（立刻不进召回）比删掉安全。</p>
+     */
+    @PatchMapping("/chunks/{chunkId}/enabled")
+    public Result<Map<String, Object>> setChunkEnabled(@PathVariable Long chunkId,
+                                                       @RequestParam("value") boolean value,
+                                                       HttpServletRequest httpRequest) {
+        return Result.success(chunkAdminService().setEnabled(chunkId, value, currentUser(httpRequest)));
+    }
+
+    /** ★ 块变更日志（谁在什么时候把哪块改成了什么；★ 保留改前正文可回滚）。 */
+    @GetMapping("/documents/{docId}/chunk-logs")
+    public Result<Map<String, Object>> chunkLogs(@PathVariable String docId,
+                                                  @RequestParam(value = "limit", defaultValue = "20") int limit,
+                                                  @RequestParam(value = "offset", defaultValue = "0") int offset) {
+        return Result.success(chunkAdminService().chunkLogs(docId, limit, offset));
+    }
+
+    /** 块级服务（未装配时报明确错误，而不是 NPE）。 */
+    private KnowledgeChunkAdminService chunkAdminService() {
+        if (chunkAdminService == null) {
+            throw new IllegalStateException("知识管理面未启用（mvp.knowledge.enabled=false）");
+        }
+        return chunkAdminService;
+    }
+
+    /** 块内容请求体。 */
+    public record ChunkRequest(String title, String content, String category) {
+    }
+
 }

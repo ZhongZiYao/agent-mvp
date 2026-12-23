@@ -1,0 +1,117 @@
+/**
+ * ★ 站 100：管理台的设计令牌 + Element Plus 主题覆盖。
+ *
+ * <h3>★ 为什么不用 Element Plus 的默认蓝</h3>
+ * <p>默认蓝（#409EFF）+ 白卡 + 灰边框 + 圆角阴影，是「一眼模板」的组合。
+ * 这一版把品牌色换成<b>深松绿</b>，并把「语义色」交给状态本身
+ * （好=绿、注意=琥珀、故障=砖红）⇒ 结构保持克制，颜色只用来表达状态。</p>
+ *
+ * <h3>★ 令牌怎么用</h3>
+ * <ul>
+ *   <li><b>表面</b>：{@code --ops-canvas} 底 / {@code --ops-surface} 面；
+ *       分层靠<b>留白与 1px 细线</b>，不靠阴影堆卡片；</li>
+ *   <li><b>数字</b>：{@code --ops-mono}（等宽）⇒ 指标与表格里的数字对齐、刷新时不跳动；</li>
+ *   <li><b>语义</b>：{@code --ops-good} / {@code --ops-warn} / {@code --ops-bad}
+ *       与对应的柔和底色（{@code *-soft}）。</li>
+ * </ul>
+ */
+
+:root {
+  /* ── 基底 ───────────────────────────────────────────────────────── */
+  --ops-canvas: #f1f3f0;
+  --ops-surface: #ffffff;
+  --ops-elevated: #fbfcfa;
+  --ops-ink: #15181a;
+  --ops-slate: #59616a;
+  --ops-faint: #8a9299;
+  --ops-line: #e2e6e1;
+  --ops-line-soft: #eef1ed;
+
+  /* ── 品牌：深松绿（避开默认蓝，也比默认蓝更「运营」而不是「科技」） ── */
+  --ops-brand: #1f6f5c;
+  --ops-brand-ink: #155245;
+  --ops-brand-soft: #e8f1ee;
+
+  /* ── 语义：颜色只用来表达状态 ───────────────────────────────────── */
+  --ops-good: #2e7d5b;
+  --ops-good-soft: #e9f3ee;
+  --ops-warn: #b7791f;
+  --ops-warn-soft: #faf1e2;
+  --ops-bad: #b03a2e;
+  --ops-bad-soft: #faebe9;
+
+  /* ── 字体 ───────────────────────────────────────────────────────── */
+  --ops-font: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
+    'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+  /* ★ 数字用等宽：指标与表格里的数字要能上下对齐，刷新时不能左右跳。 */
+  --ops-mono: ui-monospace, 'JetBrains Mono', 'Cascadia Mono', Consolas,
+    'Courier New', monospace;
+
+  /* ── 尺寸 ───────────────────────────────────────────────────────── */
+  --ops-radius: 6px;
+  --ops-radius-sm: 4px;
+  --ops-aside-w: 232px;
+  --ops-header-h: 56px;
+
+  /* ══════════════════════════════════════════════════════════════════
+     Element Plus 主题覆盖
+     ★ 按需引入时 EP 的全局变量未必被引入 ⇒ 这里【显式定义】需要的那些
+       （不必全量覆盖，只覆盖本项目真正用到且要改的）。
+     ══════════════════════════════════════════════════════════════════ */
+  --el-color-primary: #1f6f5c;
+  --el-color-primary-light-3: #5b9a8c;
+  --el-color-primary-light-5: #8fbab0;
+  --el-color-primary-light-7: #c2dad4;
+  --el-color-primary-light-8: #d8e8e4;
+  --el-color-primary-light-9: #ecf3f1;
+  --el-color-primary-dark-2: #195448;
+
+  --el-color-success: #2e7d5b;
+  --el-color-success-light-3: #669b82;
+  --el-color-success-light-5: #93bba6;
+  --el-color-success-light-7: #c1d9cb;
+  --el-color-success-light-8: #d6e6dd;
+  --el-color-success-light-9: #ecf3ef;
+  --el-color-success-dark-2: #256349;
+
+  --el-color-warning: #b7791f;
+  --el-color-warning-light-3: #c99a55;
+  --el-color-warning-light-5: #d8b888;
+  --el-color-warning-light-7: #e9d6bb;
+  --el-color-warning-light-8: #f1e6d5;
+  --el-color-warning-light-9: #f8f1e8;
+  --el-color-warning-dark-2: #92611a;
+
+  --el-color-danger: #b03a2e;
+  --el-color-danger-light-3: #c97c73;
+  --el-color-danger-light-5: #dca69f;
+  --el-color-danger-light-7: #efcfcb;
+  --el-color-danger-light-8: #f5e0dd;
+  --el-color-danger-light-9: #faf0ee;
+  --el-color-danger-dark-2: #8e2f25;
+
+  --el-color-info: #6b7480;
+  --el-color-info-light-3: #949ba4;
+  --el-color-info-light-5: #b3b8bf;
+  --el-color-info-light-7: #d2d6da;
+  --el-color-info-light-8: #e1e4e7;
+  --el-color-info-light-9: #f0f1f3;
+  --el-color-info-dark-2: #555c66;
+
+  --el-text-color-primary: #15181a;
+  --el-text-color-regular: #3d444b;
+  --el-text-color-secondary: #59616a;
+  --el-text-color-placeholder: #9aa2a9;
+  --el-border-color: #e2e6e1;
+  --el-border-color-light: #e8ebe7;
+  --el-border-color-lighter: #eef1ed;
+  --el-fill-color-blank: #ffffff;
+  --el-fill-color-light: #f6f8f5;
+  --el-bg-color: #ffffff;
+  --el-bg-color-page: #f1f3f0;
+
+  --el-border-radius-base: 6px;
+  --el-border-radius-small: 4px;
+  --el-font-family: var(--ops-font);
+  --el-font-size-base: 13px;
+}

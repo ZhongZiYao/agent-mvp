@@ -19,7 +19,9 @@ public enum ConfigChangeBizType {
     /** 系统设置（超时、阈值等）。 */
     SETTING("系统设置"),
     /** ★ 站 98：账号与角色（★ 提权必须有账可查）。 */
-    ACCOUNT("账号与角色");
+    ACCOUNT("账号与角色"),
+    /** ★ 站 100：知识块（人工纠错）。 */
+    KNOWLEDGE_CHUNK("知识块");
 
     private final String label;
 

@@ -73,7 +73,9 @@ public class KnowledgeService {
                 if (mapper == null) {
                     throw new ServiceException(ErrorCode.INTERNAL_ERROR, "知识库服务不可用（数据库未配置）");
                 }
+                // ★ 站 100：停用的块【不进召回】（向量路同理：停用的块不写进向量表）
                 LambdaQueryWrapper<KnowledgePO> wrapper = new LambdaQueryWrapper<KnowledgePO>()
+                        .eq(KnowledgePO::getEnabled, 1)
                         .orderByAsc(KnowledgePO::getId)
                         .last("LIMIT " + limit);
                 if (keyword != null && !keyword.isBlank()) {
@@ -91,7 +93,9 @@ public class KnowledgeService {
                 if (mapper == null) {
                     throw new ServiceException(ErrorCode.INTERNAL_ERROR, "知识库服务不可用（数据库未配置）");
                 }
+                // ★ 站 100：停用的块不算「可用知识」（与检索路同口径）
                 return mapper.selectList(new LambdaQueryWrapper<KnowledgePO>()
+                        .eq(KnowledgePO::getEnabled, 1)
                         .orderByAsc(KnowledgePO::getId));
             }
         });

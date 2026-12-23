@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { Clock, Collection, DataAnalysis, User } from '@element-plus/icons-vue'
+import { Clock, Collection, DataAnalysis, Files, User } from '@element-plus/icons-vue'
 import AppBreadcrumb from './AppBreadcrumb.vue'
 import AppHeader from './AppHeader.vue'
 import TabsBar from './TabsBar.vue'
@@ -60,26 +60,37 @@ const forbidden = computed(() => isAdminOnlyPath(route.path) && !auth.isAdmin)
         <span class="brand-name">agent-mvp</span>
       </div>
 
+      <!-- ★ 站 100：导航按「运营 / 知识 / 系统」分组
+           （分组是为了回答「我现在在管哪一类东西」，不是为了装饰） -->
       <el-menu class="aside-menu" :default-active="route.path" router>
-        <!-- ★ role !== ADMIN 时不渲染这个入口 -->
-        <el-menu-item v-if="auth.isAdmin" index="/knowledge">
-          <el-icon><Collection /></el-icon>
-          <span>知识库</span>
-        </el-menu-item>
-        <!-- ★ 站 97：管理看板 + 配置变更审计 -->
-        <el-menu-item v-if="auth.isAdmin" index="/dashboard">
-          <el-icon><DataAnalysis /></el-icon>
-          <span>管理看板</span>
-        </el-menu-item>
-        <el-menu-item v-if="auth.isAdmin" index="/changes">
-          <el-icon><Clock /></el-icon>
-          <span>变更审计</span>
-        </el-menu-item>
-        <!-- ★ 站 98：账号与角色（提权入口） -->
-        <el-menu-item v-if="auth.isAdmin" index="/users">
-          <el-icon><User /></el-icon>
-          <span>账号与角色</span>
-        </el-menu-item>
+        <el-menu-item-group v-if="auth.isAdmin" title="运营">
+          <el-menu-item index="/dashboard">
+            <el-icon><DataAnalysis /></el-icon>
+            <span>管理看板</span>
+          </el-menu-item>
+          <el-menu-item index="/changes">
+            <el-icon><Clock /></el-icon>
+            <span>变更审计</span>
+          </el-menu-item>
+        </el-menu-item-group>
+
+        <el-menu-item-group v-if="auth.isAdmin" title="知识">
+          <el-menu-item index="/knowledge">
+            <el-icon><Collection /></el-icon>
+            <span>知识库</span>
+          </el-menu-item>
+          <el-menu-item index="/chunks">
+            <el-icon><Files /></el-icon>
+            <span>块纠错</span>
+          </el-menu-item>
+        </el-menu-item-group>
+
+        <el-menu-item-group v-if="auth.isAdmin" title="系统">
+          <el-menu-item index="/users">
+            <el-icon><User /></el-icon>
+            <span>账号与角色</span>
+          </el-menu-item>
+        </el-menu-item-group>
       </el-menu>
 
       <p v-if="!auth.isAdmin" class="aside-hint">
@@ -128,13 +139,14 @@ const forbidden = computed(() => isAdminOnlyPath(route.path) && !auth.isAdmin)
   width: 9px;
   height: 9px;
   border-radius: 3px;
-  background: var(--el-color-primary);
+  background: var(--ops-brand);
   flex: 0 0 auto;
 }
 
 .brand-name {
-  font-size: 14px;
-  font-weight: 600;
+  font-size: 13.5px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
   white-space: nowrap;
 }
 
@@ -157,8 +169,32 @@ const forbidden = computed(() => isAdminOnlyPath(route.path) && !auth.isAdmin)
 
 .layout-main {
   min-width: 0;
-  padding: 16px;
+  padding: 20px 22px 28px;
   background: var(--mvp-bg);
   overflow: auto;
+}
+
+/* ★ 站 100：分组标题（小字 + 弱色 + 字距，不做成 ALL-CAPS eyebrow） */
+.aside-menu :deep(.el-menu-item-group__title) {
+  padding: 14px 16px 5px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--ops-faint);
+}
+
+.aside-menu :deep(.el-menu-item) {
+  height: 36px;
+  line-height: 36px;
+  font-size: 13px;
+  border-radius: 0;
+  margin: 0 8px;
+  width: calc(100% - 16px);
+}
+
+.aside-menu :deep(.el-menu-item.is-active) {
+  background: var(--ops-brand-soft);
+  color: var(--ops-brand-ink);
+  font-weight: 600;
 }
 </style>

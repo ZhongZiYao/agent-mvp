@@ -29,17 +29,29 @@ import java.util.List;
 @Mapper
 public interface ConfigChangeLogMapper extends BaseMapper<ConfigChangeLogDO> {
 
-    /** 显式 INSERT（理由见类注释）。 */
+    /**
+     * 显式 INSERT（理由见类注释）。
+     *
+     * <p>★ 站 100：三个快照列是 {@code JSONB} ⇒ 写入必须<b>显式 cast</b>
+     * （{@code cast(? as jsonb)}）；否则 PG 报
+     * 「column is of type jsonb but expression is of type character varying」。</p>
+     */
     @Insert("insert into cs_config_change_log (user_id, biz_type, operation, target_type, "
-            + "target_id, summary, detail, trace_id, create_time) "
+            + "target_id, summary, detail, trace_id, before_snapshot, after_snapshot, change_diff, create_time) "
             + "values (#{userId}, #{bizType}, #{operation}, #{targetType}, "
-            + "#{targetId}, #{summary}, #{detail}, #{traceId}, now())")
+            + "#{targetId}, #{summary}, #{detail}, #{traceId}, "
+            + "cast(#{beforeSnapshot} as jsonb), cast(#{afterSnapshot} as jsonb), "
+            + "cast(#{changeDiff} as jsonb), now())")
     @InterceptorIgnore(tenantLine = "true")
     int insertChange(ConfigChangeLogDO row);
 
     /** 分页查询（可按类别 / 操作人过滤）。 */
     @Select("<script>"
-            + "select * from cs_config_change_log "
+            + "select id, user_id, biz_type, operation, target_type, target_id, summary, detail, "
+            + "trace_id, cast(before_snapshot as text) as before_snapshot, "
+            + "cast(after_snapshot as text) as after_snapshot, "
+            + "cast(change_diff as text) as change_diff, create_time "
+            + "from cs_config_change_log "
             + "where 1 = 1 "
             + "<if test='bizType != null and bizType != \"\"'>and biz_type = #{bizType}</if>"
             + "<if test='userId != null and userId != \"\"'>and user_id = #{userId}</if>"

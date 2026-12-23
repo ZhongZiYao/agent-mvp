@@ -649,32 +649,43 @@ onUnmounted(() => {
 }
 
 /* ── 统计条 ─────────────────────────────────────────────────────────── */
+/* ★ 站 100：统计条与看板的指标条同一套视觉
+   （白底 + 1px 细线 + 竖分隔线；数字用等宽 ⇒ 刷新时不左右跳） */
 .stats {
   display: flex;
   flex-wrap: wrap;
-  gap: 12px;
+  background: var(--ops-surface);
+  border: 1px solid var(--ops-line);
+  border-radius: var(--ops-radius);
+  overflow: hidden;
 }
 
 .stat {
-  flex: 1 1 120px;
+  flex: 1 1 130px;
+  min-width: 130px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 12px 16px;
-  background: var(--mvp-surface);
-  border: 1px solid var(--mvp-border);
-  border-radius: 10px;
+  gap: 3px;
+  padding: 13px 18px;
+  border-right: 1px solid var(--ops-line-soft);
+}
+
+.stat:last-child {
+  border-right: none;
 }
 
 .stat-label {
-  font-size: 12px;
-  color: var(--mvp-text-faint);
+  font-size: 11.5px;
+  color: var(--ops-faint);
 }
 
 .stat-value {
-  font-size: 22px;
+  font-family: var(--ops-mono);
+  font-size: 21px;
   font-weight: 600;
   line-height: 1.2;
+  color: var(--ops-ink);
+  font-variant-numeric: tabular-nums;
 }
 
 .stat--danger .stat-value {
@@ -684,9 +695,9 @@ onUnmounted(() => {
 /* ── 面板 ───────────────────────────────────────────────────────────── */
 .panel {
   padding: 14px 16px 16px;
-  background: var(--mvp-surface);
-  border: 1px solid var(--mvp-border);
-  border-radius: 10px;
+  background: var(--ops-surface);
+  border: 1px solid var(--ops-line);
+  border-radius: var(--ops-radius);
 }
 
 .panel-head {

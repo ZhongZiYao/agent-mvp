@@ -7,6 +7,7 @@ import KnowledgeView from '@/views/knowledge/KnowledgeView.vue'
 import DashboardView from '@/views/dashboard/DashboardView.vue'
 import ChangeLogView from '@/views/dashboard/ChangeLogView.vue'
 import UsersView from '@/views/users/UsersView.vue'
+import ChunkConsoleView from '@/views/chunks/ChunkConsoleView.vue'
 
 /**
  * 路由表 —— <b>只有三处</b>：登录、布局壳、知识库。
@@ -54,6 +55,13 @@ const routes: RouteRecordRaw[] = [
         name: 'Users',
         component: UsersView,
         meta: { title: '账号与角色' },
+      },
+      // ★ 站 100：块纠错（知识域的人工纠错面）
+      {
+        path: 'chunks',
+        name: 'Chunks',
+        component: ChunkConsoleView,
+        meta: { title: '块纠错' },
       },
     ],
   },

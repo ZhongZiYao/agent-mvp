@@ -1,16 +1,18 @@
 /* ── 全局基础样式 ───────────────────────────────────────────────────────
-   只放「跨页面复用」的东西：重置、CSS 变量、滚动条。
+   只放「跨页面复用」的东西：重置、设计令牌别名、滚动条、通用排版件。
    页面级样式一律写在各自的 <style scoped> 里。 */
 
+/* ★ 站 100：令牌在 styles/theme.css（连同 Element Plus 的主题覆盖）。
+   这里保留旧的 --mvp-* 名字做别名 ⇒ 既有页面的 scoped 样式一行不用改。 */
 :root {
-  --mvp-bg: #f5f7fa;
-  --mvp-surface: #ffffff;
-  --mvp-border: #e4e7ed;
-  --mvp-text: #303133;
-  --mvp-text-dim: #606266;
-  --mvp-text-faint: #909399;
-  --mvp-aside-w: 220px;
-  --mvp-header-h: 56px;
+  --mvp-bg: var(--ops-canvas);
+  --mvp-surface: var(--ops-surface);
+  --mvp-border: var(--ops-line);
+  --mvp-text: var(--ops-ink);
+  --mvp-text-dim: var(--ops-slate);
+  --mvp-text-faint: var(--ops-faint);
+  --mvp-aside-w: var(--ops-aside-w);
+  --mvp-header-h: var(--ops-header-h);
 
   color-scheme: light;
 }
@@ -28,11 +30,10 @@ body,
 }
 
 body {
-  background: var(--mvp-bg);
-  color: var(--mvp-text);
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
-    'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
-  font-size: 14px;
+  background: var(--ops-canvas);
+  color: var(--ops-ink);
+  font-family: var(--ops-font);
+  font-size: 13px;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -58,4 +59,201 @@ body {
 /* Element Plus 的表格在小屏下会撑破容器 —— 允许横向滚动而不是溢出页面 */
 .el-table {
   min-width: 0;
+}
+
+/* ══════════════════════════════════════════════════════════════════════
+   通用排版件
+   ★ 这一组是「站 100 的视觉语言」：页面头、指标条、信号条、内容面板。
+   ★ 刻意【不用卡片套卡片】：分层靠留白与 1px 细线，颜色只表达状态。
+   ══════════════════════════════════════════════════════════════════════ */
+
+/* ── 页面头：标题 + 一句话说明 + 右侧操作 ─────────────────────────── */
+.page-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  /* ★ 窄屏时右侧操作换行到下面 ⇒ 不把内容区挤窄（挤窄会让表格列被裁掉） */
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+
+.page-title {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  color: var(--ops-ink);
+}
+
+.page-sub {
+  margin: 5px 0 0;
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: var(--ops-slate);
+  max-width: 72ch;
+}
+
+/* ── 指标条：一行数字，用分隔线而不是卡片 ─────────────────────────── */
+.metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0;
+  background: var(--ops-surface);
+  border: 1px solid var(--ops-line);
+  border-radius: var(--ops-radius);
+  overflow: hidden;
+}
+
+.metric {
+  flex: 1 1 150px;
+  min-width: 150px;
+  padding: 14px 18px;
+  border-right: 1px solid var(--ops-line-soft);
+}
+
+.metric:last-child {
+  border-right: none;
+}
+
+.metric-label {
+  font-size: 11.5px;
+  color: var(--ops-faint);
+  letter-spacing: 0.02em;
+}
+
+.metric-value {
+  margin-top: 4px;
+  font-family: var(--ops-mono);
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.15;
+  color: var(--ops-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.metric-note {
+  margin-top: 3px;
+  font-size: 11.5px;
+  color: var(--ops-slate);
+}
+
+/* ── 信号条：把健康度压成一条色带（一屏看到系统状态） ─────────────── */
+.signal {
+  display: flex;
+  height: 8px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--ops-line-soft);
+}
+
+.signal-seg {
+  height: 100%;
+}
+
+.signal-seg.good {
+  background: var(--ops-good);
+}
+
+.signal-seg.warn {
+  background: var(--ops-warn);
+}
+
+.signal-seg.bad {
+  background: var(--ops-bad);
+}
+
+.signal-seg.idle {
+  background: var(--ops-line);
+}
+
+/* ── 内容面板：白底 + 细边线（不用阴影堆层次） ─────────────────────── */
+.panel {
+  background: var(--ops-surface);
+  border: 1px solid var(--ops-line);
+  border-radius: var(--ops-radius);
+}
+
+.panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--ops-line-soft);
+}
+
+.panel-title {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ops-ink);
+}
+
+.panel-body {
+  padding: 16px;
+}
+
+/* ── 工具条 ───────────────────────────────────────────────────────── */
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* ── 等宽数字 ─────────────────────────────────────────────────────── */
+.mono {
+  font-family: var(--ops-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── 弱化文字 ─────────────────────────────────────────────────────── */
+.muted {
+  color: var(--ops-faint);
+}
+
+/* ── 空状态：说明该做什么，而不是一句「暂无数据」 ─────────────────── */
+.empty-state {
+  padding: 36px 24px;
+  text-align: center;
+  color: var(--ops-slate);
+}
+
+.empty-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ops-ink);
+}
+
+.empty-hint {
+  margin-top: 6px;
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+/* ── 状态点（小圆点 + 文字，替代彩色徽章） ───────────────────────── */
+.dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  margin-right: 6px;
+  vertical-align: 1px;
+}
+
+.dot.good {
+  background: var(--ops-good);
+}
+
+.dot.warn {
+  background: var(--ops-warn);
+}
+
+.dot.bad {
+  background: var(--ops-bad);
+}
+
+.dot.idle {
+  background: var(--ops-faint);
 }

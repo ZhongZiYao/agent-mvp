@@ -202,6 +202,12 @@ export interface TimelinePoint {
 
 /** 变更审计的一行。 */
 export interface ChangeLogRow {
+  /** ★ 站 100：变更前快照（JSON 文本）。 */
+  beforeSnapshot?: string
+  /** ★ 站 100：变更后快照（JSON 文本）。 */
+  afterSnapshot?: string
+  /** ★ 站 100：字段级差异（JSON 文本：[{"field","before","after"}]）。 */
+  changeDiff?: string
   id: number
   userId: string
   bizType: string

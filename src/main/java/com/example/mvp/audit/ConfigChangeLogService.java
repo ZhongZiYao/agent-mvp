@@ -28,6 +28,21 @@ public class ConfigChangeLogService {
 
     private final ConfigChangeLogMapper mapper;
 
+    /**
+     * ★ 站 100：JSON 序列化（★ setter 注入 ⇒ 不动构造参数 ⇒ 既有测试零改动）。
+     *
+     * <p>没有 ObjectMapper 时用一个新的兜底 ⇒ 审计仍然能写（只是快照列写不了）。</p>
+     */
+    private com.fasterxml.jackson.databind.ObjectMapper objectMapper = new com.fasterxml.jackson.databind.ObjectMapper();
+
+    /** ★ 站 100：注入项目自己的 ObjectMapper（配置脱敏等规则）。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setObjectMapper(com.fasterxml.jackson.databind.ObjectMapper objectMapper) {
+        if (objectMapper != null) {
+            this.objectMapper = objectMapper;
+        }
+    }
+
     public ConfigChangeLogService(ConfigChangeLogMapper mapper) {
         this.mapper = mapper;
     }
@@ -66,6 +81,66 @@ public class ConfigChangeLogService {
         }
     }
 
+    /**
+     * ★ 站 100：<b>带字段级差异</b>的审计。
+     *
+     * <p>★ 为什么要「差异」而不是只记摘要：「改了退款政策」回答不了
+     * 「<b>哪一句</b>改成什么了」⇒ 运营真正要问的是后者。</p>
+     *
+     * <p>★ <b>没有实质差异就不记</b>：运营点了保存但一个字没改
+     * ⇒ 不该在审计里刷一条 ⇒ 否则「今天改了几次」会被噪声淹没。</p>
+     *
+     * @param before 变更前快照（可空）
+     * @param after  变更后快照（可空）
+     * @return 是否真的记了（无差异 ⇒ false）
+     */
+    public boolean recordWithDiff(String userId,
+                                  ConfigChangeBizType bizType,
+                                  ConfigChangeOperation operation,
+                                  String targetType,
+                                  String targetId,
+                                  String summary,
+                                  String detail,
+                                  java.util.Map<String, Object> before,
+                                  java.util.Map<String, Object> after) {
+        try {
+            java.util.List<java.util.Map<String, Object>> diff = ChangeDiff.diff(before, after);
+            if (diff.isEmpty()) {
+                // ★ 没有实质变化 ⇒ 不记（审计要的是「发生了什么」，不是「有人点了保存」）
+                return false;
+            }
+            ConfigChangeLogDO row = new ConfigChangeLogDO();
+            row.setUserId(userId == null || userId.isBlank() ? "unknown" : userId);
+            row.setBizType(bizType == null ? null : bizType.name());
+            row.setOperation(operation == null ? null : operation.name());
+            row.setTargetType(targetType);
+            row.setTargetId(targetId);
+            row.setSummary(summary == null ? null : truncate(summary, 500));
+            row.setDetail(detail == null ? null : truncate(detail, 4000));
+            row.setBeforeSnapshot(toJson(before));
+            row.setAfterSnapshot(toJson(after));
+            row.setChangeDiff(toJson(diff));
+            mapper.insertChange(row);
+            return true;
+        } catch (Exception e) {
+            // ★ 与 record 同一纪律：审计写失败不许影响主流程
+            log.warn("[change-log] 带差异的审计写入失败（不影响主流程）：{}", e.toString());
+            return false;
+        }
+    }
+
+    /** 对象 ⇒ JSON 文本（失败返回 null，不抛）。 */
+    private String toJson(Object value) {
+        if (value == null) {
+            return null;
+        }
+        try {
+            return objectMapper.writeValueAsString(value);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     /** 分页查询（管理台用；管理员看全量）。 */
     public Map<String, Object> page(int limit, int offset, String bizType, String userId) {
         int size = limit <= 0 ? 20 : Math.min(limit, 200);
@@ -94,6 +169,10 @@ public class ConfigChangeLogService {
         item.put("targetId", row.getTargetId());
         item.put("summary", row.getSummary());
         item.put("detail", row.getDetail());
+        // ★ 站 100：变更前 / 变更后 / 字段级差异（JSON 文本，前端按字段渲染差异表）
+        item.put("beforeSnapshot", row.getBeforeSnapshot());
+        item.put("afterSnapshot", row.getAfterSnapshot());
+        item.put("changeDiff", row.getChangeDiff());
         item.put("createTime", row.getCreateTime());
         return item;
     }

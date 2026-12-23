@@ -58,6 +58,14 @@ public class KnowledgePO {
     /** 分类（如 退款/退货/物流/换货）。 */
     private String category;
 
+    /**
+     * ★ 站 100：<b>块级启停</b>（1 = 启用 / 0 = 停用）。
+     *
+     * <p>★ 为什么要「停用」而不是只有「删除」：政策写错了但还没改好时，
+     * 先停用（<b>立刻不进召回</b>）比删除安全 —— 原文还在、能对照、随时启用回来。</p>
+     */
+    private Integer enabled;
+
     private LocalDateTime createTime;
 
     private LocalDateTime updateTime;
@@ -136,6 +144,15 @@ public class KnowledgePO {
 
     public String getCategory() {
         return category;
+    }
+
+    /** 块级启停（空 ⇒ 视为启用，避免历史数据被误判成停用）。 */
+    public Integer getEnabled() {
+        return enabled == null ? 1 : enabled;
+    }
+
+    public void setEnabled(Integer enabled) {
+        this.enabled = enabled;
     }
 
     public void setCategory(String category) {

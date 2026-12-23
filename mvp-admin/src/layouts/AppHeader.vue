@@ -79,7 +79,7 @@ async function onCommand(command: string): Promise<void> {
   <header class="app-header">
     <div class="header-left">
       <span class="brand-mark" aria-hidden="true"></span>
-      <span class="brand-name">agent-mvp · 知识库管理</span>
+      <span class="brand-name">agent-mvp · 管理台</span>
     </div>
 
     <div class="header-right">
