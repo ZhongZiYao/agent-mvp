@@ -11,6 +11,7 @@ import ChunkConsoleView from '@/views/chunks/ChunkConsoleView.vue'
 import ConversationsView from '@/views/ops/ConversationsView.vue'
 import DialogAuditView from '@/views/ops/DialogAuditView.vue'
 import KnowledgeOpsView from '@/views/ops/KnowledgeOpsView.vue'
+import PromptSlotsView from '@/views/ops/PromptSlotsView.vue'
 
 /**
  * 路由表 —— <b>只有三处</b>：登录、布局壳、知识库。
@@ -85,6 +86,13 @@ const routes: RouteRecordRaw[] = [
         name: 'KnowledgeOps',
         component: KnowledgeOpsView,
         meta: { title: '知识运营' },
+      },
+      // ★ 站 104：提示词槽位（改提示词不用发版）
+      {
+        path: 'prompts',
+        name: 'Prompts',
+        component: PromptSlotsView,
+        meta: { title: '提示词槽位' },
       },
     ],
   },

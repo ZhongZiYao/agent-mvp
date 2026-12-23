@@ -169,6 +169,17 @@ public class MvpAgentFactory {
             - SO202611250002：已付款等待发货，89.50 元，无线鼠标
             """;
 
+    /**
+     * ★ 站 104：提示词槽位（★ 可选依赖 ⇒ 数据库没开时用内置提示词）。
+     */
+    private com.example.mvp.service.PromptSlotService promptSlots;
+
+    /** ★ 站 104：注入提示词槽位服务（可选）。 */
+    @Autowired(required = false)
+    public void setPromptSlots(com.example.mvp.service.PromptSlotService promptSlots) {
+        this.promptSlots = promptSlots;
+    }
+
     private final Model model;
     private final AgentProperties properties;
     private final MvpGovernanceAssembler governance;
@@ -428,7 +439,7 @@ public class MvpAgentFactory {
         ReActAgent.Builder builder = ReActAgent.builder()
                 .name("MvpCustomerServiceAgent")
                 .description("电商平台智能客服助手")
-                .sysPrompt(systemPrompt(toolkit))
+                .sysPrompt(systemPromptWithSlots(toolkit))
                 .model(model)
                 .toolkit(toolkit)
                 // 迭代上限：工具调用轮数的硬顶，防止模型绕圈烧 token
@@ -525,9 +536,12 @@ public class MvpAgentFactory {
      * <p>生产级客服系统也这么做：模型训练知识有时间滞后，不注入当前日期，
      * 模型会把合法单号推理成「未来日期，不合逻辑」而拒查。
      */
+    /**
+     * ★ 站 104：当前生效的系统提示词（★ 含槽位覆盖 ⇒ 管理台看到的 = 实际用的）。
+     */
     public String systemPrompt() {
         // ★ 站 67：快照里也要看到【真实生效】的那份提示词（含按实际工具面生成的清单）
-        return systemPrompt(buildToolkit());
+        return systemPromptWithSlots(buildToolkit());
     }
 
     /**
@@ -542,6 +556,36 @@ public class MvpAgentFactory {
      * <p>★ 清单从 {@link Toolkit#getToolSchemas()} <b>自动生成</b> ⇒ 加工具后这里自动更新
      * ⇒ 不再有「提示词与工具面两份真相」的问题。</p>
      */
+    /**
+     * ★ 站 104：<b>按槽位取值</b>的系统提示词（★ 装配时读库 ⇒ 改完不用发版）。
+     *
+     * <p>★ 静态的 {@link #systemPrompt(Toolkit)} 保留不动（测试与纯函数用途），
+     * 这里给出<b>带槽位</b>的实例版本。</p>
+     */
+    public String systemPromptWithSlots(Toolkit toolkit) {
+        String base = SYSTEM_PROMPT;
+        String override = "";
+        if (promptSlots != null) {
+            base = promptSlots.slot(com.example.mvp.service.PromptSlotService.SLOT_SYSTEM_CORE, SYSTEM_PROMPT);
+            override = promptSlots.slot(
+                    com.example.mvp.service.PromptSlotService.SLOT_POLICY_OVERRIDE, "");
+        }
+        StringBuilder sb = new StringBuilder(base);
+        sb.append("\n补充事实与约束：\n")
+                .append("- 当前日期：").append(LocalDate.now()).append("（以此为准判断时间）。\n")
+                .append("- 订单号不要凭格式猜有效性，一律调用工具核实。\n")
+                .append(toolCapabilitySection(toolkit));
+        if (override != null && !override.isBlank()) {
+            sb.append("\n【运营补充约束】\n").append(override.strip()).append("\n");
+        }
+        return sb.toString();
+    }
+
+    /** ★ 站 104：内置系统提示词（管理台要拿它当「恢复默认」的基准）。 */
+    public static String builtinSystemPrompt() {
+        return SYSTEM_PROMPT;
+    }
+
     public static String systemPrompt(Toolkit toolkit) {
         return SYSTEM_PROMPT + "\n补充事实与约束：\n"
                 + "- 当前日期：" + LocalDate.now() + "（以此为准判断时间）。\n"

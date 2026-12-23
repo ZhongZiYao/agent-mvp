@@ -1,7 +1,15 @@
 <script setup lang="ts">
 import { computed, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { ChatDotRound, Clock, Collection, DataAnalysis, Files, User } from '@element-plus/icons-vue'
+import {
+  ChatDotRound,
+  Clock,
+  Collection,
+  DataAnalysis,
+  EditPen,
+  Files,
+  User,
+} from '@element-plus/icons-vue'
 import AppBreadcrumb from './AppBreadcrumb.vue'
 import AppHeader from './AppHeader.vue'
 import TabsBar from './TabsBar.vue'
@@ -96,6 +104,11 @@ const forbidden = computed(() => isAdminOnlyPath(route.path) && !auth.isAdmin)
           <el-menu-item index="/knowledge-ops">
             <el-icon><Collection /></el-icon>
             <span>知识运营</span>
+          </el-menu-item>
+          <!-- ★ 站 104：提示词槽位（改提示词不用发版） -->
+          <el-menu-item index="/prompts">
+            <el-icon><EditPen /></el-icon>
+            <span>提示词槽位</span>
           </el-menu-item>
         </el-menu-item-group>
 
