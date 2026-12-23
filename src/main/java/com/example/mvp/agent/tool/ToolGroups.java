@@ -40,6 +40,12 @@ public final class ToolGroups {
     /** 默认激活组：先覆盖最常发生的两类，其余按需激活。 */
     public static final List<String> DEFAULT_ACTIVE = List.of(BASE, ORDER, REFUND);
 
+    /**
+     * ★ 站 105：<b>全部工具分组</b>（管理台总览用；★ 默认激活的只有上面那几个）。
+     */
+    public static final List<String> ALL = List.of(
+            BASE, ORDER, REFUND, AFTER_SALE, COMPLAINT, MEMBER, PRODUCT);
+
     private ToolGroups() {
     }
 }

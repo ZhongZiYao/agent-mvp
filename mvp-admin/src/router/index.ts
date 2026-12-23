@@ -12,6 +12,7 @@ import ConversationsView from '@/views/ops/ConversationsView.vue'
 import DialogAuditView from '@/views/ops/DialogAuditView.vue'
 import KnowledgeOpsView from '@/views/ops/KnowledgeOpsView.vue'
 import PromptSlotsView from '@/views/ops/PromptSlotsView.vue'
+import SystemOverviewView from '@/views/ops/SystemOverviewView.vue'
 
 /**
  * 路由表 —— <b>只有三处</b>：登录、布局壳、知识库。
@@ -93,6 +94,13 @@ const routes: RouteRecordRaw[] = [
         name: 'Prompts',
         component: PromptSlotsView,
         meta: { title: '提示词槽位' },
+      },
+      // ★ 站 105：系统与工具总览（只读 + 脱敏）
+      {
+        path: 'system',
+        name: 'System',
+        component: SystemOverviewView,
+        meta: { title: '系统总览' },
       },
     ],
   },

@@ -8,6 +8,7 @@ import {
   DataAnalysis,
   EditPen,
   Files,
+  Setting,
   User,
 } from '@element-plus/icons-vue'
 import AppBreadcrumb from './AppBreadcrumb.vue'
@@ -109,6 +110,11 @@ const forbidden = computed(() => isAdminOnlyPath(route.path) && !auth.isAdmin)
           <el-menu-item index="/prompts">
             <el-icon><EditPen /></el-icon>
             <span>提示词槽位</span>
+          </el-menu-item>
+          <!-- ★ 站 105：系统总览（只读 + 脱敏） -->
+          <el-menu-item index="/system">
+            <el-icon><Setting /></el-icon>
+            <span>系统总览</span>
           </el-menu-item>
         </el-menu-item-group>
 
