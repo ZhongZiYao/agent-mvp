@@ -8,6 +8,8 @@ import DashboardView from '@/views/dashboard/DashboardView.vue'
 import ChangeLogView from '@/views/dashboard/ChangeLogView.vue'
 import UsersView from '@/views/users/UsersView.vue'
 import ChunkConsoleView from '@/views/chunks/ChunkConsoleView.vue'
+import ConversationsView from '@/views/ops/ConversationsView.vue'
+import DialogAuditView from '@/views/ops/DialogAuditView.vue'
 
 /**
  * 路由表 —— <b>只有三处</b>：登录、布局壳、知识库。
@@ -62,6 +64,19 @@ const routes: RouteRecordRaw[] = [
         name: 'Chunks',
         component: ChunkConsoleView,
         meta: { title: '块纠错' },
+      },
+      // ★ 站 101：运营视角的对话数据（跨用户）
+      {
+        path: 'conversations',
+        name: 'Conversations',
+        component: ConversationsView,
+        meta: { title: '会话与消息' },
+      },
+      {
+        path: 'dialog-audit',
+        name: 'DialogAudit',
+        component: DialogAuditView,
+        meta: { title: '对话审计' },
       },
     ],
   },

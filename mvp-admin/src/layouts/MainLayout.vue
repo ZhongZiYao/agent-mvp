@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { Clock, Collection, DataAnalysis, Files, User } from '@element-plus/icons-vue'
+import { ChatDotRound, Clock, Collection, DataAnalysis, Files, User } from '@element-plus/icons-vue'
 import AppBreadcrumb from './AppBreadcrumb.vue'
 import AppHeader from './AppHeader.vue'
 import TabsBar from './TabsBar.vue'
@@ -71,6 +71,15 @@ const forbidden = computed(() => isAdminOnlyPath(route.path) && !auth.isAdmin)
           <el-menu-item index="/changes">
             <el-icon><Clock /></el-icon>
             <span>变更审计</span>
+          </el-menu-item>
+          <!-- ★ 站 101：运营视角的对话数据（跨用户） -->
+          <el-menu-item index="/conversations">
+            <el-icon><ChatDotRound /></el-icon>
+            <span>会话与消息</span>
+          </el-menu-item>
+          <el-menu-item index="/dialog-audit">
+            <el-icon><Clock /></el-icon>
+            <span>对话审计</span>
           </el-menu-item>
         </el-menu-item-group>
 
