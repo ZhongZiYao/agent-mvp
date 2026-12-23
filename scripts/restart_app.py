@@ -37,7 +37,14 @@ PORT = int(os.environ.get("MVP_PORT", "8093"))
 # ★ 本机开发用的环境变量：值都能用同名环境变量覆盖（别把真实密钥写进仓库）。
 ENV_DEFAULTS = {
     "MVP_KNOWLEDGE_ENABLED": "true",
-    "ROCKETMQ_NAME_SERVER": "127.0.0.1:9876",
+    # ★ 站 100 修正：**默认不接 RocketMQ**。
+    #   为什么：接了 MQ 就注册了切块消费者 ⇒ 这个实例会【抢走别的实例的切块任务】
+    #   ⇒ 而多实例通常各连各的库 ⇒ 抢到的任务在这个库里找不到文档 ⇒ 白跑；
+    #   更糟的是：抢到的是【同一个库】时，任务会被这个实例处理，
+    #   而它的向量路可能是关的（RAG=false）⇒ 文档【只有块行、没有向量】
+    #   ⇒ 向量检索召不回它（★ 站 100 真的踩到了，详见 docs/notes/station100-*.md）。
+    #   ⇒ 需要接 MQ 时显式 export：ROCKETMQ_NAME_SERVER=127.0.0.1:9876
+    #   （不接 MQ 时切块自动退回【同步】执行，功能不缺，只是上传慢一点）
     # ★ 站 61：**不要**在这里写死模型配置 ——
     #   模型该由 .env / 环境变量 / application.yml 决定（默认是 MiniMax）。
     #   这里硬写会【盖掉 .env】：环境变量的优先级高于 spring.config.import 进来的 .env
@@ -49,6 +56,14 @@ ENV_DEFAULTS = {
     "MVP_STATE_STORE": "redis",
     "REDIS_PASSWORD": "123456",
     "MVP_JWT_SECRET": "test-secret-for-local",
+    # ★ 站 100 修正：**评测实例默认不参与知识写侧**。
+    #   为什么：知识写侧会注册 RocketMQ 消费者（mvp.knowledge.enabled + rocketmq.name-server）
+    #   ⇒ 与【别的实例共用同一个 topic 与消费者组】时，谁抢到任务谁处理；
+    #   而本脚本的实例通常关着向量路（RAG=false）⇒ 抢到的任务【只写块行、不写向量】
+    #   ⇒ 那份文档在向量检索里永远召不回（★ 真的踩到过，见站 100 文档的「事故与修复」）。
+    #   ⇒ 评测只需要读侧（search_policy），写侧关掉即可；
+    #   ⇒ 需要用它做上传/切块时显式 export MVP_KNOWLEDGE_ENABLED=true（并确认向量路是开的）。
+    "MVP_KNOWLEDGE_ENABLED": "false",
     "MVP_MINERU_SELF_HOSTED": "true",
     "MVP_MINERU_TIER": "basic",
 }
