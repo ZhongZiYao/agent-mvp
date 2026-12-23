@@ -6,6 +6,7 @@ import LoginView from '@/views/LoginView.vue'
 import KnowledgeView from '@/views/knowledge/KnowledgeView.vue'
 import DashboardView from '@/views/dashboard/DashboardView.vue'
 import ChangeLogView from '@/views/dashboard/ChangeLogView.vue'
+import UsersView from '@/views/users/UsersView.vue'
 
 /**
  * 路由表 —— <b>只有三处</b>：登录、布局壳、知识库。
@@ -46,6 +47,13 @@ const routes: RouteRecordRaw[] = [
         name: 'ChangeLog',
         component: ChangeLogView,
         meta: { title: '变更审计' },
+      },
+      // ★ 站 98：账号与角色（提权入口）
+      {
+        path: 'users',
+        name: 'Users',
+        component: UsersView,
+        meta: { title: '账号与角色' },
       },
     ],
   },

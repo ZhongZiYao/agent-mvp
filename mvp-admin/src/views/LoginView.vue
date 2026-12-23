@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, type FormInstance, type FormRules } from 'element-plus'
 import { Lock, User } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/store/auth'
+import AdminGrantHints from '@/views/users/AdminGrantHints.vue'
 
 /**
  * 登录页。
@@ -65,8 +66,8 @@ async function onSubmit(): Promise<void> {
     <div class="login-card">
       <div class="login-head">
         <span class="brand-mark" aria-hidden="true"></span>
-        <h1 class="login-title">agent-mvp · 知识库管理</h1>
-        <p class="login-sub">管理上传到 RAG 的知识文档</p>
+        <h1 class="login-title">agent-mvp · 管理台</h1>
+        <p class="login-sub">看板 / 变更审计 / 知识库 / 账号与角色</p>
       </div>
 
       <el-form
@@ -111,9 +112,11 @@ async function onSubmit(): Promise<void> {
       </el-form>
 
       <p class="login-hint">
-        知识库的写侧（上传 / 重切 / 删除）只对<b>管理员</b>开放。
-        普通账号可以登录，但看不到「知识库」入口。
+        本管理台<b>只对管理员（ADMIN）开放</b>：非管理员账号会被挡在登录之外
+        （服务端每个管理接口也都带管理员校验）。
       </p>
+
+      <AdminGrantHints />
     </div>
   </div>
 </template>

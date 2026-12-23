@@ -223,3 +223,26 @@ export interface ChangeLogPage {
   offset: number
   口径: string
 }
+
+/** ★ 站 98：管理台看到的一行账号（★ 不含密码哈希）。 */
+export interface AdminUserRow {
+  userId: string
+  username: string
+  nickname?: string
+  /** USER / ADMIN。 */
+  role: string
+  /** ACTIVE / DISABLED。 */
+  status: string
+  createTime?: string
+  updateTime?: string
+}
+
+/** ★ 站 98：账号分页结果。 */
+export interface UserPage {
+  rows: AdminUserRow[]
+  total: number
+  limit: number
+  offset: number
+  /** 口径说明（分母是什么）。 */
+  口径?: string
+}

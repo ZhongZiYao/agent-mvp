@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { Clock, Collection, DataAnalysis } from '@element-plus/icons-vue'
+import { Clock, Collection, DataAnalysis, User } from '@element-plus/icons-vue'
 import AppBreadcrumb from './AppBreadcrumb.vue'
 import AppHeader from './AppHeader.vue'
 import TabsBar from './TabsBar.vue'
 import ForbiddenView from '@/views/ForbiddenView.vue'
+// ★ 站 98：哪些页面要管理员（纯函数，可单测）⇒ 不再只管知识库
+import { isAdminOnlyPath } from '@/views/users/access'
 import { useAuthStore } from '@/store/auth'
 import { useTabsStore } from '@/store/tabs'
 
@@ -38,8 +40,15 @@ watch(
   { immediate: true },
 )
 
-/** 非管理员访问知识库 ⇒ 内容区显示 403 页。 */
-const forbidden = computed(() => route.path.startsWith('/knowledge') && !auth.isAdmin)
+/**
+ * 非管理员访问管理端 ⇒ 内容区显示 403 页。
+ *
+ * ★ 站 98 修的真 bug：改造前这里只判了 {@code /knowledge}
+ * ⇒ 非管理员直接敲 {@code /dashboard} 的 URL ⇒ 页面<b>照常发请求</b>
+ * ⇒ 后端回 403 ⇒ 顶部一条红色报错 ⇒ 看起来就是「看板的请求坏了」。
+ * ⇒ 现在所有管理页统一先判角色、<b>不发请求</b>。
+ */
+const forbidden = computed(() => isAdminOnlyPath(route.path) && !auth.isAdmin)
 </script>
 
 <template>
@@ -65,6 +74,11 @@ const forbidden = computed(() => route.path.startsWith('/knowledge') && !auth.is
         <el-menu-item v-if="auth.isAdmin" index="/changes">
           <el-icon><Clock /></el-icon>
           <span>变更审计</span>
+        </el-menu-item>
+        <!-- ★ 站 98：账号与角色（提权入口） -->
+        <el-menu-item v-if="auth.isAdmin" index="/users">
+          <el-icon><User /></el-icon>
+          <span>账号与角色</span>
         </el-menu-item>
       </el-menu>
 

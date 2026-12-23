@@ -1,7 +1,8 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import * as accountApi from '@/api/account'
-import { clearAuth, getAuthUser, getToken, ROLE_ADMIN, updateAuthUser, type AuthUser } from '@/api/auth'
+import { clearAuth, getAuthUser, getToken, updateAuthUser, type AuthUser } from '@/api/auth'
+import { isAdminRole } from '@/views/users/access'
 
 /**
  * 鉴权状态 —— <b>登录 / 登出 / 启动校验</b>。
@@ -34,7 +35,7 @@ export const useAuthStore = defineStore('auth', () => {
    * 真正的门在后端（{@code @RequireAdmin}）。前端漏判最多是「看到了点不动」，
    * 后端漏判才是「普通用户改了知识库」。</p>
    */
-  const isAdmin = computed(() => (user.value?.role ?? '').toUpperCase() === ROLE_ADMIN)
+  const isAdmin = computed(() => isAdminRole(user.value?.role))
 
   /**
    * 拉一次 {@code /api/auth/me}，刷新用户信息（<b>主要是 role</b>）。
@@ -54,6 +55,14 @@ export const useAuthStore = defineStore('auth', () => {
         username: me.username,
         nickname: user.value?.nickname,
         role: me.role || 'USER',
+      }
+      // ★ 站 98：管理台只对管理员开放 ⇒ 角色被回收（或本来就不是管理员）时，
+      //   直接清掉本地登录态 ⇒ 路由守卫把他送回登录页，
+      //   而不是让他停在一个「什么入口都没有」的空白页面上。
+      if (!isAdminRole(next.role)) {
+        clearAuth()
+        user.value = null
+        return
       }
       user.value = next
       // 把最新的 role 写回本地 —— 否则刷新一下管理入口就消失了

@@ -17,7 +17,9 @@ public enum ConfigChangeBizType {
     /** 模型配置与路由。 */
     MODEL("模型"),
     /** 系统设置（超时、阈值等）。 */
-    SETTING("系统设置");
+    SETTING("系统设置"),
+    /** ★ 站 98：账号与角色（★ 提权必须有账可查）。 */
+    ACCOUNT("账号与角色");
 
     private final String label;
 

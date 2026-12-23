@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useAuthStore } from '@/store/auth'
+import AdminGrantHints from '@/views/users/AdminGrantHints.vue'
 
 /**
  * 403 页 —— <b>已登录，但不是管理员</b>。
@@ -20,12 +21,14 @@ import { useAuthStore } from '@/store/auth'
  */
 const auth = useAuthStore()
 const router = useRouter()
+const route = useRoute()
 
 async function onRefreshPermission(): Promise<void> {
   await auth.refreshProfile()
   if (auth.isAdmin) {
-    ElMessage.success('权限已更新，正在进入知识库…')
-    await router.replace('/knowledge')
+    ElMessage.success('权限已更新')
+    // ★ 回到刚才想去的那个页面（而不是硬跳知识库）
+    await router.replace(route.fullPath)
     return
   }
   ElMessage.warning('当前账号仍不是管理员')
@@ -39,7 +42,11 @@ async function onLogout(): Promise<void> {
 
 <template>
   <div class="forbidden-page">
-    <el-result icon="warning" title="403 · 没有管理权限" sub-title="知识库的写侧只对管理员开放。">
+    <el-result
+      icon="warning"
+      title="403 · 没有管理权限"
+      sub-title="管理台只对管理员开放。★ 如果你是被降了权，重新登录即可。"
+    >
       <template #extra>
         <div class="forbidden-extra">
           <p class="forbidden-meta">
@@ -49,6 +56,7 @@ async function onLogout(): Promise<void> {
             <el-button type="primary" @click="onRefreshPermission">刷新权限</el-button>
             <el-button @click="onLogout">换个账号登录</el-button>
           </div>
+          <AdminGrantHints />
         </div>
       </template>
     </el-result>

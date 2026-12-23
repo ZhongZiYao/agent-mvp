@@ -49,6 +49,8 @@ import org.springframework.context.annotation.Configuration;
         com.example.mvp.knowledge.KnowledgeProperties.class,
         // ★ 站 71：意图识别参数（模型分类器，默认关）
         IntentProperties.class,
+        // ★ 站 98：初始管理员名单（配置即授权，默认空 = 不给任何人额外权限）
+        AdminBootstrapProperties.class,
         })
 public class ModelConfiguration {
 
