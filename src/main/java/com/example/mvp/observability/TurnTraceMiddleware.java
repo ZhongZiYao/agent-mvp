@@ -6,7 +6,6 @@ import com.example.mvp.agent.middleware.ToolScopeMiddleware;
 import io.agentscope.core.agent.Agent;
 import com.example.mvp.agent.AgentContextKeys;
 import com.example.mvp.agent.ClassifierCallCounter;
-import com.example.mvp.agent.ExpertCallCounter;
 import io.agentscope.core.agent.RuntimeContext;
 import io.agentscope.core.event.AgentEvent;
 import io.agentscope.core.event.AgentResultEvent;
@@ -96,8 +95,6 @@ public class TurnTraceMiddleware implements MiddlewareBase {
                 ctx == null ? null : ctx.get(CTX_HTTP_TRACE_ID, String.class));
         if (ctx != null) {
             ctx.put(CTX_COLLECTOR, collector);
-            // ★ 站 77：派单计数器放进上下文 ⇒ 派单工具写、这里读 ⇒ 同一份计数
-            ctx.put(AgentContextKeys.EXPERT_COUNTER, new ExpertCallCounter());
             // ★ 站 90：分类器计数器同理（分类器跑在派生会话里 ⇒ 只能借上下文带计数回来）
             ctx.put(AgentContextKeys.CLASSIFIER_COUNTER, new ClassifierCallCounter());
         }
@@ -214,12 +211,6 @@ public class TurnTraceMiddleware implements MiddlewareBase {
                 String source = ctx.get(ToolScopeMiddleware.CTX_ROUTING_SOURCE, String.class);
                 collector.routing(source == null ? "rule" : source,
                         intent == null ? null : intent.intent(), groups, ruleGroups);
-                // ★ 站 77：专家派单统计
-                Object counter = ctx.get(AgentContextKeys.EXPERT_COUNTER);
-                if (counter instanceof ExpertCallCounter expertCounter) {
-                    collector.experts(expertCounter.count(), expertCounter.failures(),
-                            expertCounter.totalMillis());
-                }
                 // ★ 站 78：本轮总耗时（派单 vs 不派单的耗时成本对比要用）
                 collector.costMs(collector.elapsedMs());
                 // ★ 站 90：分类器自己的耗时与调用次数（★ 它此前完全不可见）

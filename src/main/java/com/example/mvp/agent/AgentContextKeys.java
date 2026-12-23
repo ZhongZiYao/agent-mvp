@@ -35,17 +35,10 @@ public final class AgentContextKeys {
     public static final String SLOT_FORM = "mvp.slot.form";
 
     /**
-     * ★ 站 77：<b>本轮的专家派单计数器</b>（工具写、留痕读）。
-     *
-     * <p>值是 {@code ExpertCallCounter} 实例（放同一个对象 ⇒ 两边看到的是同一份计数）。</p>
-     */
-    public static final String EXPERT_COUNTER = "mvp.expert.counter";
-
-    /**
      * ★ 站 90：<b>意图分类器的调用计数</b>（{@link ClassifierCallCounter}）。
      *
      * <p>分类器在<b>主链路之外</b>跑（它自己建派生会话）⇒ 它自己写不进主留痕
-     * ⇒ 必须借上下文把计数带回来（与 {@link #EXPERT_COUNTER} 同一套做法）。</p>
+     * ⇒ 必须借上下文把计数带回来。</p>
      */
     public static final String CLASSIFIER_COUNTER = "mvp.classifier.counter";
 

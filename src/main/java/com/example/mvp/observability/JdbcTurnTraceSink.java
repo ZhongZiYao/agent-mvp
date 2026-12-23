@@ -61,9 +61,6 @@ public class JdbcTurnTraceSink implements TurnTraceSink {
         // ★ 站 77：专家派单三列（★ 真机抓到的坑：漏了这一步 ⇒ Integer 默认 null
         //   ⇒ 撞上 NOT NULL 约束 ⇒ 每一轮留痕都落库失败 ⇒ 整张表是空的，
         //   而对话完全正常（trace 失败只记日志）——「观测静默失效」最难查的一种）。
-        turn.setExpertCalls(collector.expertCalls());
-        turn.setExpertFailures(collector.expertFailures());
-        turn.setExpertTotalMs(collector.expertTotalMs());
         // ★ 站 78：本轮总耗时（评测「派单的耗时成本」要用）
         turn.setCostMs(collector.costMs());
         // ★ 站 90：分类器的调用次数与耗时（★ 必须赋值：加了列忘赋值 ⇒ 落库失败 ⇒ 整表空）

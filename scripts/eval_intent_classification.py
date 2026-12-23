@@ -162,7 +162,7 @@ def main():
             noise = json.load(open(args.noise, encoding="utf-8"))
             if isinstance(noise, dict) and isinstance(noise.get("noise"), dict):
                 noise = noise["noise"]
-        check = http("POST", "/api/expert/dispatch/baseline-check",
+        check = http("POST", "/api/eval/baseline-check",
                      {"current": result.get("metrics"), "baseline": baseline_metrics, "noise": noise},
                      token, port)["data"]
         print("\n=== 与基线对比 ===")

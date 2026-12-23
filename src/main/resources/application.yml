@@ -139,18 +139,6 @@ mvp:
   #   收窄后模型看不见别的能力 ⇒ 多调 2 次工具去探索 ⇒ 净 token 反而高 10~15%。
   #   详见 docs/notes/station74-prompt-tool-alignment.md
 
-  # ── 站 78：专家派单 ────────────────────────────────────────────
-  # ★ 评测用：关掉即退回「主 Agent 自己答」，用来跑对照组算「答案增益」
-  #   （没有对照组 ⇒ 增益只能靠感觉）。
-  expert:
-    # ★ 站 80：默认【关】—— 站 79 的 A/B 实测显示派单当前没有价值
-    #   （答案增益 0、rubric 通过率增益 −16.7%、耗时 +45%）。
-    #   需要时用 MVP_EXPERT_DISPATCH_ENABLED=true 打开（也用于评测的对照组）。
-    dispatch-enabled: ${MVP_EXPERT_DISPATCH_ENABLED:false}
-    # 单轮最多派单几次（成本护栏）：一次派单实测 +4.2 秒 ⇒ 不能让它反复派
-    dispatch-max-calls-per-turn: ${MVP_EXPERT_DISPATCH_MAX_CALLS:1}
-    # 派单意图白名单（不设 = 不限制）。例：MVP_EXPERT_DISPATCH_ALLOW_INTENTS=refund
-
   # ── 站 83：工具面按需收窄（A/B 评测用）──────────────────────────
   # ★ true：每轮只暴露「当轮意图相关」的工具组（站 67/71 的机制）
   #   false：退回「默认激活组」（基础+订单+退款），不做按需收窄

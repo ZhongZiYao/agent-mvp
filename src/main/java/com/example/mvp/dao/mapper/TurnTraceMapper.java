@@ -35,13 +35,13 @@ public interface TurnTraceMapper extends BaseMapper<TurnTraceDO> {
             + "routing_source, routing_intent, routing_groups, rule_groups, "
             + "model_calls, tool_calls, tool_failures, prompt_tokens, completion_tokens, "
             + "finish_reason, answer_digest, answer_length, error, "
-            + "expert_calls, expert_failures, expert_total_ms, cost_ms, create_time, "
+            + "cost_ms, create_time, "
             + "classifier_calls, classifier_ms, classifier_tokens) "
             + "values (#{turnId}, #{httpTraceId}, #{sessionId}, #{userId}, "
             + "#{routingSource}, #{routingIntent}, #{routingGroups}, #{ruleGroups}, "
             + "#{modelCalls}, #{toolCalls}, #{toolFailures}, #{promptTokens}, #{completionTokens}, "
             + "#{finishReason}, #{answerDigest}, #{answerLength}, #{error}, "
-            + "#{expertCalls}, #{expertFailures}, #{expertTotalMs}, #{costMs}, now(), "
+            + "#{costMs}, now(), "
             + "#{classifierCalls}, #{classifierMs}, #{classifierTokens})")
     @InterceptorIgnore(tenantLine = "true")
     int insertTrace(TurnTraceDO row);
@@ -57,14 +57,11 @@ public interface TurnTraceMapper extends BaseMapper<TurnTraceDO> {
      * 不依赖拦截器对「无 where 的聚合」的处理方式。</p>
      */
     @Select("select count(*) as turns, "
-            + "sum(case when expert_calls > 0 then 1 else 0 end) as dispatched, "
             // ★ 站 83：分类降级轮次（routing_source = rule-fallback）
             //   —— 分类器是同步阻塞的，降级意味着【白等了一次分类的超时】
             + "sum(case when routing_source = 'rule-fallback' then 1 else 0 end) as degraded, "
-            + "sum(expert_failures) as expert_failures, "
             + "avg(cost_ms) as avg_cost_ms, "
             + "avg(prompt_tokens + completion_tokens) as avg_tokens, "
-            + "avg(expert_total_ms) as avg_expert_ms, "
             + "sum(tool_calls) as tool_calls, "
             // ★ 站 90：分类器自己的耗时（★ 此前完全不可见 ⇒ 分类器的成本无从判断）
             + "avg(classifier_ms) as avg_classifier_ms, "

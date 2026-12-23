@@ -13,11 +13,6 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 /**
  * ★ 站 77：<b>留痕落库的字段映射</b>。
- *
- * <p>★ 为什么要有这个测试：它是<b>真机抓到的坑</b> ——
- * 加了三个新列（{@code expert_calls} 等）却忘了在 sink 里赋值，
- * {@code Integer} 默认 null ⇒ 撞上 NOT NULL 约束 ⇒
- * <b>每一轮留痕都落库失败、整张表是空的，而对话完全正常</b>
  * （trace 失败只记日志）⇒ 最难查的那种「观测静默失效」。</p>
  *
  * <p>⇒ 这个测试的作用是：<b>凡是要落库的列，都必须在这里被断言到</b>，
@@ -37,8 +32,6 @@ class JdbcTurnTraceSinkTest {
         collector.routing("classifier", "refund", java.util.List.of("base", "refund"),
                 java.util.List.of("base", "order"));
         collector.onAnswer("好的。", "MODEL_STOP");
-        collector.experts(1, 0, 42L);
-        // ★ 站 90：分类器的两列也必须被赋值（★ 加了列忘赋值 ⇒ 落库失败 ⇒ 整表空）
         collector.classifier(1, 0, 250L);
         collector.classifierTokens(420);
 
@@ -65,28 +58,5 @@ class JdbcTurnTraceSinkTest {
         assertEquals(250, row.getClassifierMs());
         // ★ 站 94：分类器的 token 这一列同样不能忘（忘了 ⇒ 落库失败 ⇒ 整表空）
         assertEquals(420, row.getClassifierTokens());
-        // ★ 这三列漏了就是真机踩的那个坑（NOT NULL 违反 ⇒ 整表空）
-        assertNotNull(row.getExpertCalls(), "★ expert_calls 必须被赋值（null 会撞 NOT NULL）");
-        assertNotNull(row.getExpertFailures(), "★ expert_failures 必须被赋值");
-        assertNotNull(row.getExpertTotalMs(), "★ expert_total_ms 必须被赋值");
-        assertEquals(1, row.getExpertCalls());
-        assertEquals(0, row.getExpertFailures());
-        assertEquals(42L, row.getExpertTotalMs());
-    }
-
-    @Test
-    @DisplayName("站77-11：没有派单时三列也是 0（不是 null）")
-    void zeroWhenNoDispatch() {
-        TurnTraceMapper turnMapper = Mockito.mock(TurnTraceMapper.class);
-        JdbcTurnTraceSink sink = new JdbcTurnTraceSink(turnMapper,
-                Mockito.mock(ToolCallTraceMapper.class));
-
-        TurnTraceCollector collector = new TurnTraceCollector("turn-2", "s1", "u1", null);
-        sink.save(collector);
-
-        ArgumentCaptor<TurnTraceDO> captor = ArgumentCaptor.forClass(TurnTraceDO.class);
-        Mockito.verify(turnMapper).insertTrace(captor.capture());
-        assertNotNull(captor.getValue().getExpertCalls());
-        assertEquals(0, captor.getValue().getExpertCalls());
-    }
+}
 }

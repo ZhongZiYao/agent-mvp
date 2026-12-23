@@ -59,7 +59,7 @@ def main():
     print("=== 门禁端到端自检（场景来自 %s）===" % path.name)
     try:
         for scenario in doc.get("scenarios") or []:
-            out = http("POST", "/api/expert/dispatch/baseline-check",
+            out = http("POST", "/api/eval/baseline-check",
                        {"current": scenario["current"], "baseline": scenario["baseline"],
                         "noise": scenario.get("noise")}, token, args.port)["data"]
             metrics = [d.get("metric") for d in (out.get("degradations") or [])]

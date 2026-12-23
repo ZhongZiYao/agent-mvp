@@ -1,7 +1,6 @@
 package com.example.mvp.agent;
 
 import com.example.mvp.config.AgentProperties;
-import com.example.mvp.config.ExpertProperties;
 import com.example.mvp.config.RagProperties;
 import io.agentscope.core.ReActAgent;
 import io.agentscope.core.middleware.FinalAnswerFilterMiddleware;
@@ -27,7 +26,6 @@ import com.example.mvp.agent.tool.ProductTools;
 import com.example.mvp.agent.tool.RefundIntakeTools;
 import com.example.mvp.agent.tool.RefundRequestTools;
 import com.example.mvp.agent.tool.RefundTools;
-import com.example.mvp.agent.tool.ConsultExpertTools;
 import com.example.mvp.agent.tool.ToolCatalog;
 import com.example.mvp.agent.tool.ToolGroups;
 import com.example.mvp.service.KnowledgeService;
@@ -224,18 +222,6 @@ public class MvpAgentFactory {
      * <p>走 setter 注入而不是构造参数：与 {@code mcpPolicyClient} 同一套理由
      * （站 7 的教训：加构造参数就是「改一处、动全身」）。</p>
      */
-    private ConsultExpertTools consultExpertTools;
-
-    /**
-     * ★ 站 80：派单开关（决定派单工具<b>是否进工具面</b>）。
-     *
-     * <p>⚠️ 为什么开关要作用在【注册层】而不只是【调用层】：
-     * 调用层拒绝 = 模型仍然看得见这个工具、仍然会调它、仍然浪费一轮；
-     * 注册层不挂 = 模型根本不知道有派单这回事 ⇒ <b>「关」才是真关</b>
-     * （★ 这正是本项目记过的「配了不生效的开关比没有开关更危险」）。</p>
-     */
-    private ExpertProperties expertProperties;
-
     /**
      * ★ 站 50：退款域新工具（可选依赖，由 setter 装配）。
      *
@@ -337,18 +323,6 @@ public class MvpAgentFactory {
     @Autowired(required = false)
     public void setMcpPolicyClient(McpPolicyClient mcpPolicyClient) {
         this.mcpPolicyClient = mcpPolicyClient;
-    }
-
-    /** ★ 站 77：注入派单工具（可选；没有数据源时不挂）。 */
-    @Autowired(required = false)
-    public void setConsultExpertTools(ConsultExpertTools consultExpertTools) {
-        this.consultExpertTools = consultExpertTools;
-    }
-
-    /** ★ 站 80：注入派单开关（决定派单工具是否进工具面）。 */
-    @Autowired(required = false)
-    public void setExpertProperties(ExpertProperties expertProperties) {
-        this.expertProperties = expertProperties;
     }
 
     /** ★ 站 27：注入 RAG 参数（可选依赖，缺失也不影响启动）。 */
@@ -530,11 +504,6 @@ public class MvpAgentFactory {
         //   ⇒ 「不要每轮都派」由工具面保证，而不是靠提示词叮嘱。
         // ★ 站 80：开关【关】时根本不挂派单工具 ⇒ 模型看不见它、不会浪费一轮去调。
         //   开关开时才挂（评测的对照组靠这个得到「工具不存在」的干净对照）。
-        if (consultExpertTools != null
-                && (expertProperties == null || expertProperties.resolvedDispatchEnabled())) {
-            toolkit.registration().tool(consultExpertTools)
-                    .group(ToolCatalog.CONSULT_EXPERT_GROUP).apply();
-        }
         // ★ 站 69：把【外部 MCP server 的工具】也挂进工具面 ——
         //   这是「工具面可扩展」的落地：外部服务按 MCP 协议提供工具，本项目不改代码。
         //   ⚠️ MCP 不可用 ⇒ 跳过（不挂），应用照常起（不让一个可选能力拖垮启动）。

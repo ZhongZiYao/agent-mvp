@@ -45,13 +45,6 @@ public class TurnTraceDO {
     private Integer classifierMs;
     /** ★ 站 94：意图分类器自己烧掉的 token。 */
     private Integer classifierTokens;
-    private Integer expertCalls;
-
-    /** ★ 站 77：专家派单失败次数。 */
-    private Integer expertFailures;
-
-    /** ★ 站 77：专家派单总耗时（毫秒）。 */
-    private Long expertTotalMs;
 
     /** 分类器给出的意图。 */
     private String routingIntent;
@@ -131,13 +124,6 @@ public class TurnTraceDO {
         this.costMs = costMs;
     }
 
-    public Integer getExpertCalls() {
-        return expertCalls;
-    }
-
-    public void setExpertCalls(Integer expertCalls) {
-        this.expertCalls = expertCalls;
-    }
 
     public Integer getClassifierCalls() {
         return classifierCalls;
@@ -163,21 +149,6 @@ public class TurnTraceDO {
         this.classifierTokens = classifierTokens;
     }
 
-    public Integer getExpertFailures() {
-        return expertFailures;
-    }
-
-    public void setExpertFailures(Integer expertFailures) {
-        this.expertFailures = expertFailures;
-    }
-
-    public Long getExpertTotalMs() {
-        return expertTotalMs;
-    }
-
-    public void setExpertTotalMs(Long expertTotalMs) {
-        this.expertTotalMs = expertTotalMs;
-    }
 
     public String getRoutingSource() {
         return routingSource;
