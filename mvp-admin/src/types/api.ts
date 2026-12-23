@@ -144,3 +144,82 @@ export type KnowledgeStreamEvent =
    * 重连后收到这一帧 ⇒ 整表替换 ⇒ 不用手动刷新。
    */
   | { type: 'snapshot'; documents: KnowledgeDocumentVO[] }
+
+/* ── ★ 站 97：管理看板 ─────────────────────────────────────────── */
+
+/** 核心 KPI（每个数都带口径）。 */
+export interface DashboardOverview {
+  turns: number
+  sessions: number
+  avgCostMs: number
+  avgTokens: number
+  avgToolCalls: number
+  toolCalls: number
+  toolFailures: number
+  toolFailureRate: number
+  degradedTurns: number
+  degradeRate: number
+  errorTurns: number
+  avgClassifierMs: number
+  avgClassifierTokens: number
+  classifierShare: number
+  /** 一条用例占多少比例（★ 小于它的差异不可解释）。 */
+  resolution: number
+  口径: string
+}
+
+/** 意图分布的一行。 */
+export interface IntentStat {
+  intent: string
+  turns: number
+  avg_cost_ms: number
+}
+
+/** 工具调用统计的一行。 */
+export interface ToolStat {
+  tool_name: string
+  calls: number
+  errors: number
+  avg_cost_ms: number
+}
+
+/** 工具错误 Top N 的一行。 */
+export interface ToolErrorStat {
+  error_digest: string
+  occurrences: number
+  sample_tool: string
+}
+
+/** 按天趋势的一行。 */
+export interface TimelinePoint {
+  day: string
+  turns: number
+  avg_cost_ms: number
+  avg_tokens: number
+}
+
+/* ── ★ 站 97：配置变更审计 ─────────────────────────────────────── */
+
+/** 变更审计的一行。 */
+export interface ChangeLogRow {
+  id: number
+  userId: string
+  bizType: string
+  bizLabel: string | null
+  operation: string
+  operationLabel: string | null
+  targetType: string | null
+  targetId: string | null
+  summary: string | null
+  detail: string | null
+  createTime: string | null
+}
+
+/** 变更审计分页结果。 */
+export interface ChangeLogPage {
+  rows: ChangeLogRow[]
+  total: number
+  limit: number
+  offset: number
+  口径: string
+}

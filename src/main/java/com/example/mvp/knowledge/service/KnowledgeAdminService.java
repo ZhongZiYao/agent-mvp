@@ -6,6 +6,9 @@ import com.example.mvp.dao.mapper.KnowledgeDocumentMapper;
 import com.example.mvp.exception.ClientException;
 import com.example.mvp.common.ErrorCode;
 import com.example.mvp.knowledge.KnowledgeProperties;
+import com.example.mvp.audit.ConfigChangeBizType;
+import com.example.mvp.audit.ConfigChangeLogService;
+import com.example.mvp.audit.ConfigChangeOperation;
 import com.example.mvp.knowledge.mq.ChunkTaskDispatcher;
 import com.example.mvp.knowledge.mq.KnowledgeDocumentEventBus;
 import com.example.mvp.knowledge.parser.MimeDetector;
@@ -78,6 +81,21 @@ public class KnowledgeAdminService {
     private final KnowledgeProperties properties;
     /** ★ 站 29：状态变化推给 SSE 订阅者（前端不用轮询）。 */
     private final KnowledgeDocumentEventBus eventBus;
+
+    /**
+     * ★ 站 97：配置变更审计（★ 记在 service 层 ⇒ 任何入口的写操作都记得到）。
+     *
+     * <p>⚠️ <b>刻意用 setter 注入而不是构造参数</b>：
+     * ★ 本项目记过的坑 —— 「加构造参数就是改一处、动全身」（三个既有测试都得改）。
+     * ⇒ 审计是<b>旁路</b>（它挂了不该让知识管理起不来）⇒ 可选依赖 + setter 更合适。</p>
+     */
+    private ConfigChangeLogService changeLog;
+
+    /** ★ 站 97：注入配置变更审计（可选；没装配时写操作仍可用，只是没有审计）。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setChangeLog(ConfigChangeLogService changeLog) {
+        this.changeLog = changeLog;
+    }
 
     public KnowledgeAdminService(KnowledgeDocumentMapper documentMapper,
                                 FileStorage storage,
@@ -172,6 +190,12 @@ public class KnowledgeAdminService {
         }
 
         log.info("[knowledge] 已上传：docId={} name={} mime={} size={}B", docId, docName, mimeType, bytes.length);
+        // ★ 站 97：记一条配置变更（知识内容变了 ⇒ 检索结果会变 ⇒ 必须可归因）
+        recordChange(operator, ConfigChangeBizType.KNOWLEDGE, ConfigChangeOperation.CREATE,
+                "knowledge_document", docId,
+                "上传文档《" + docName + "》（" + mimeType + "，" + bytes.length + " 字节）",
+                "{\"docName\":\"" + docName + "\",\"mimeType\":\"" + mimeType
+                        + "\",\"size\":" + bytes.length + "}");
         return toVo(document);
     }
 
@@ -196,6 +220,10 @@ public class KnowledgeAdminService {
         } else {
             dispatcher.dispatch(docId, ChunkTaskDispatcher.Mode.ASYNC);
         }
+        // ★ 站 97：重建索引单列一个操作类型（★ 原文没变，但检索结果变了 ⇒ 归因上不是一回事）
+        recordChange(operator, ConfigChangeBizType.KNOWLEDGE, ConfigChangeOperation.REINDEX,
+                "knowledge_document", docId,
+                "重建索引：" + document.getDocName() + "（" + mode + "）", null);
         return toVo(require(docId));
     }
 
@@ -268,6 +296,10 @@ public class KnowledgeAdminService {
         // 文档行
         documentMapper.deleteById(document.getId());
         log.info("[knowledge] 已删除文档（DB）：docId={} by={}", docId, operator);
+        // ★ 站 97：删除也要记（★ 删政策是影响面最大的一类变更）
+        recordChange(operator, ConfigChangeBizType.KNOWLEDGE, ConfigChangeOperation.DELETE,
+                "knowledge_document", docId,
+                "删除文档《" + document.getDocName() + "》", null);
 
         // ★ 原文件删除：推迟到【事务提交之后】（★ 没有事务环境时直接删）
         KnowledgeDeleteOutcome outcome = new KnowledgeDeleteOutcome(docId);
@@ -522,5 +554,16 @@ public class KnowledgeAdminService {
             return null;
         }
         return message.length() <= 500 ? message : message.substring(0, 500) + "…";
+    }
+
+    /** ★ 站 97：记一条变更（审计没装配时只记一条 WARN，不影响知识管理）。 */
+    private void recordChange(String operator, ConfigChangeBizType bizType,
+                              ConfigChangeOperation operation, String targetType,
+                              String targetId, String summary, String detail) {
+        if (changeLog == null) {
+            log.warn("[change-log] 配置变更审计未装配 ⇒ 这次变更不会被记录（target={}）", targetId);
+            return;
+        }
+        changeLog.record(operator, bizType, operation, targetType, targetId, summary, detail);
     }
 }

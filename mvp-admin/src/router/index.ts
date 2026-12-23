@@ -4,6 +4,8 @@ import { useAuthStore } from '@/store/auth'
 import MainLayout from '@/layouts/MainLayout.vue'
 import LoginView from '@/views/LoginView.vue'
 import KnowledgeView from '@/views/knowledge/KnowledgeView.vue'
+import DashboardView from '@/views/dashboard/DashboardView.vue'
+import ChangeLogView from '@/views/dashboard/ChangeLogView.vue'
 
 /**
  * 路由表 —— <b>只有三处</b>：登录、布局壳、知识库。
@@ -30,6 +32,20 @@ const routes: RouteRecordRaw[] = [
         name: 'Knowledge',
         component: KnowledgeView,
         meta: { title: '知识库' },
+      },
+      // ★ 站 97：管理看板（基于已有的调用轨迹，不新增埋点）
+      {
+        path: 'dashboard',
+        name: 'Dashboard',
+        component: DashboardView,
+        meta: { title: '管理看板' },
+      },
+      // ★ 站 97：配置变更审计（谁改了什么）
+      {
+        path: 'changes',
+        name: 'ChangeLog',
+        component: ChangeLogView,
+        meta: { title: '变更审计' },
       },
     ],
   },

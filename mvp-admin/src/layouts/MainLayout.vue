@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { Collection } from '@element-plus/icons-vue'
+import { Clock, Collection, DataAnalysis } from '@element-plus/icons-vue'
 import AppBreadcrumb from './AppBreadcrumb.vue'
 import AppHeader from './AppHeader.vue'
 import TabsBar from './TabsBar.vue'
@@ -56,6 +56,15 @@ const forbidden = computed(() => route.path.startsWith('/knowledge') && !auth.is
         <el-menu-item v-if="auth.isAdmin" index="/knowledge">
           <el-icon><Collection /></el-icon>
           <span>知识库</span>
+        </el-menu-item>
+        <!-- ★ 站 97：管理看板 + 配置变更审计 -->
+        <el-menu-item v-if="auth.isAdmin" index="/dashboard">
+          <el-icon><DataAnalysis /></el-icon>
+          <span>管理看板</span>
+        </el-menu-item>
+        <el-menu-item v-if="auth.isAdmin" index="/changes">
+          <el-icon><Clock /></el-icon>
+          <span>变更审计</span>
         </el-menu-item>
       </el-menu>
 
