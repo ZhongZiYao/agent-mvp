@@ -14,6 +14,8 @@ import KnowledgeOpsView from '@/views/ops/KnowledgeOpsView.vue'
 import PromptSlotsView from '@/views/ops/PromptSlotsView.vue'
 import SystemOverviewView from '@/views/ops/SystemOverviewView.vue'
 import IntentRulesView from '@/views/ops/IntentRulesView.vue'
+import TracesView from '@/views/ops/TracesView.vue'
+import AdminConfigView from '@/views/ops/AdminConfigView.vue'
 
 /**
  * 路由表 —— <b>只有三处</b>：登录、布局壳、知识库。
@@ -109,6 +111,20 @@ const routes: RouteRecordRaw[] = [
         name: 'IntentRules',
         component: IntentRulesView,
         meta: { title: '意图规则' },
+      },
+      // ★ 站 107：链路追踪管理台
+      {
+        path: 'traces',
+        name: 'Traces',
+        component: TracesView,
+        meta: { title: '链路追踪' },
+      },
+      // ★ 站 108：示例问题 + 查询词映射
+      {
+        path: 'admin-config',
+        name: 'AdminConfig',
+        component: AdminConfigView,
+        meta: { title: '示例与映射' },
       },
     ],
   },

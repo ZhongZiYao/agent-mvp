@@ -6,10 +6,12 @@ import {
   ChatDotRound,
   Clock,
   Collection,
+  Connection,
   DataAnalysis,
   EditPen,
   Files,
   Setting,
+  Tickets,
   User,
 } from '@element-plus/icons-vue'
 import AppBreadcrumb from './AppBreadcrumb.vue'
@@ -121,6 +123,16 @@ const forbidden = computed(() => isAdminOnlyPath(route.path) && !auth.isAdmin)
           <el-menu-item index="/intent-rules">
             <el-icon><Aim /></el-icon>
             <span>意图规则</span>
+          </el-menu-item>
+          <!-- ★ 站 107：链路追踪 -->
+          <el-menu-item index="/traces">
+            <el-icon><Connection /></el-icon>
+            <span>链路追踪</span>
+          </el-menu-item>
+          <!-- ★ 站 108：示例问题 + 查询词映射 -->
+          <el-menu-item index="/admin-config">
+            <el-icon><Tickets /></el-icon>
+            <span>示例与映射</span>
           </el-menu-item>
         </el-menu-item-group>
 
