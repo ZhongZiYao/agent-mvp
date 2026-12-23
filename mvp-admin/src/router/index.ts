@@ -10,6 +10,7 @@ import UsersView from '@/views/users/UsersView.vue'
 import ChunkConsoleView from '@/views/chunks/ChunkConsoleView.vue'
 import ConversationsView from '@/views/ops/ConversationsView.vue'
 import DialogAuditView from '@/views/ops/DialogAuditView.vue'
+import KnowledgeOpsView from '@/views/ops/KnowledgeOpsView.vue'
 
 /**
  * 路由表 —— <b>只有三处</b>：登录、布局壳、知识库。
@@ -77,6 +78,13 @@ const routes: RouteRecordRaw[] = [
         name: 'DialogAudit',
         component: DialogAuditView,
         meta: { title: '对话审计' },
+      },
+      // ★ 站 103：知识运营闭环（缺口 → 候选 → 审批 → 发布）
+      {
+        path: 'knowledge-ops',
+        name: 'KnowledgeOps',
+        component: KnowledgeOpsView,
+        meta: { title: '知识运营' },
       },
     ],
   },

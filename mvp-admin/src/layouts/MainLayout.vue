@@ -92,6 +92,11 @@ const forbidden = computed(() => isAdminOnlyPath(route.path) && !auth.isAdmin)
             <el-icon><Files /></el-icon>
             <span>块纠错</span>
           </el-menu-item>
+          <!-- ★ 站 103：知识运营闭环 -->
+          <el-menu-item index="/knowledge-ops">
+            <el-icon><Collection /></el-icon>
+            <span>知识运营</span>
+          </el-menu-item>
         </el-menu-item-group>
 
         <el-menu-item-group v-if="auth.isAdmin" title="系统">
