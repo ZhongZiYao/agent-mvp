@@ -52,6 +52,13 @@ public class KnowledgeDocumentDO {
 
     private LocalDateTime updateTime;
 
+    /**
+     * ★ 站 102：<b>文档级启停</b>（1 = 启用 / 0 = 停用）。
+     *
+     * <p>★ 停用的文档<b>整体不进召回</b>（它的块会被一起停用 + 向量被清掉）。</p>
+     */
+    private Integer enabled;
+
     public Long getId() {
         return id;
     }
@@ -155,4 +162,14 @@ public class KnowledgeDocumentDO {
     public void setUpdateTime(LocalDateTime updateTime) {
         this.updateTime = updateTime;
     }
+
+    /** ★ 站 102：文档级启停（空 ⇒ 视为启用）。 */
+    public Integer getEnabled() {
+        return enabled == null ? 1 : enabled;
+    }
+
+    public void setEnabled(Integer enabled) {
+        this.enabled = enabled;
+    }
+
 }

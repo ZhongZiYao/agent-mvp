@@ -71,6 +71,12 @@ public class KnowledgeChunkAdminService {
     /** ★ 配置变更审计（setter 注入 ⇒ 不动构造参数）。 */
     private ConfigChangeLogService changeLog;
 
+    /**
+     * ★ 站 102：切块预算（★ setter 注入）——
+     * 用于把「摄取档位与预算」由后端下发给前端（前端不硬编码这些数）。
+     */
+    private com.example.mvp.knowledge.chunk.ChunkerProperties chunkerProperties;
+
     public KnowledgeChunkAdminService(KnowledgeMapper knowledgeMapper,
                                       KnowledgeDocumentMapper documentMapper,
                                       ChunkLogMapper chunkLogMapper,
@@ -85,6 +91,12 @@ public class KnowledgeChunkAdminService {
     @Autowired(required = false)
     public void setChangeLog(ConfigChangeLogService changeLog) {
         this.changeLog = changeLog;
+    }
+
+    /** ★ 站 102：注入切块预算（用于下发摄取档位 schema）。 */
+    @Autowired(required = false)
+    public void setChunkerProperties(com.example.mvp.knowledge.chunk.ChunkerProperties chunkerProperties) {
+        this.chunkerProperties = chunkerProperties;
     }
 
     // ─────────────────────────── 读 ───────────────────────────
@@ -256,6 +268,169 @@ public class KnowledgeChunkAdminService {
         recordAudit(operator, operation, block, before, after,
                 (enabled ? "启用块：" : "停用块：") + (block.getTitle() == null ? "" : block.getTitle()));
         return toView(block);
+    }
+
+    // ─────────────────────────── 站 102：文档级与批量 ───────────────────────────
+
+    /**
+     * ★ 站 102：<b>文档级启停</b>（整篇下架 / 恢复）。
+     *
+     * <p>★ 口径：<b>文档级启停作用于它的所有块</b> ⇒
+     * 停用时该文档的块全部停用 + 从向量表清掉 ⇒ <b>两条召回路同时失效</b>；
+     * 启用时块全部恢复 + 重建向量。</p>
+     */
+    public Map<String, Object> setDocumentEnabled(String docId, boolean enabled, String operator) {
+        KnowledgeDocumentDO document = documentMapper.selectOne(
+                new LambdaQueryWrapper<KnowledgeDocumentDO>().eq(KnowledgeDocumentDO::getDocId, docId));
+        if (document == null) {
+            throw new ClientException(ErrorCode.INVALID_PARAM, "文档不存在：" + docId);
+        }
+        int target = enabled ? 1 : 0;
+        documentMapper.updateEnabled(docId, target);
+        knowledgeMapper.setEnabledForDoc(docId, target);
+
+        // ★ 向量路：停用 ⇒ 把这个文档的向量分块全删；启用 ⇒ 只写启用的块
+        if (ingestService != null) {
+            if (enabled) {
+                ingestService.ingestDoc(docId, knowledgeMapper.selectEnabledBlocks(docId));
+            } else {
+                ingestService.deleteDoc(docId);
+            }
+        }
+
+        Map<String, Object> before = new LinkedHashMap<>();
+        before.put("enabled", enabled ? 0 : 1);
+        Map<String, Object> after = new LinkedHashMap<>();
+        after.put("enabled", target);
+        if (changeLog != null) {
+            changeLog.recordWithDiff(operator, ConfigChangeBizType.KNOWLEDGE,
+                    enabled ? ConfigChangeOperation.ENABLE : ConfigChangeOperation.DISABLE,
+                    "knowledge_document", docId,
+                    (enabled ? "启用文档：" : "停用文档：") + document.getDocName(),
+                    "★ 文档级启停作用于它的所有块（两条召回路同时生效）", before, after);
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("ok", true);
+        out.put("docId", docId);
+        out.put("enabled", target);
+        out.put("口径", "文档级启停【作用于该文档的所有块】；★ 文档被停用前就停用的块，会在恢复后一起启用");
+        return out;
+    }
+
+    /**
+     * ★ 站 102：<b>块批量启停</b>。
+     *
+     * <p>★ 逐块写日志与审计（口径与单个操作一致：一次操作 = 一个对象）。</p>
+     */
+    public Map<String, Object> batchSetChunkEnabled(List<Long> chunkIds, boolean enabled, String operator) {
+        if (chunkIds == null || chunkIds.isEmpty()) {
+            throw new ClientException(ErrorCode.INVALID_PARAM, "请先勾选要操作的块");
+        }
+        int target = enabled ? 1 : 0;
+        int affected = knowledgeMapper.setEnabledForChunks(chunkIds, target);
+
+        // ★ 受影响的文档要重算向量（停用的块不该留在向量表里）
+        java.util.Set<String> touchedDocs = new java.util.LinkedHashSet<>();
+        for (Long chunkId : chunkIds) {
+            KnowledgePO block = knowledgeMapper.selectById(chunkId);
+            if (block == null) {
+                continue;
+            }
+            touchedDocs.add(block.getDocId());
+            Map<String, Object> before = new LinkedHashMap<>();
+            before.put("enabled", enabled ? 0 : 1);
+            Map<String, Object> after = new LinkedHashMap<>();
+            after.put("enabled", target);
+            writeLog(block, enabled ? ConfigChangeOperation.ENABLE : ConfigChangeOperation.DISABLE,
+                    String.valueOf(enabled ? 0 : 1), String.valueOf(target),
+                    (enabled ? "启用块：" : "停用块：") + (block.getTitle() == null ? "" : block.getTitle()),
+                    operator);
+            if (changeLog != null) {
+                changeLog.recordWithDiff(operator, ConfigChangeBizType.KNOWLEDGE_CHUNK,
+                        enabled ? ConfigChangeOperation.ENABLE : ConfigChangeOperation.DISABLE,
+                        "knowledge_chunk", String.valueOf(chunkId),
+                        (enabled ? "启用块：" : "停用块：") + (block.getTitle() == null ? "" : block.getTitle()),
+                        "★ 批量启停", before, after);
+            }
+        }
+        if (ingestService != null) {
+            for (String docId : touchedDocs) {
+                ingestService.ingestDoc(docId, knowledgeMapper.selectEnabledBlocks(docId));
+            }
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("ok", true);
+        out.put("affected", affected);
+        out.put("touchedDocs", touchedDocs.size());
+        out.put("口径", "affected = 实际改动的块数；★ 逐块记日志与审计（一次操作 = 一个对象）");
+        return out;
+    }
+
+    /**
+     * ★ 站 102：<b>跨文档搜索</b>（顶栏全局搜索）。
+     *
+     * <p>★ 只搜启用中的文档（停用的不该被搜出来）。</p>
+     */
+    public Map<String, Object> searchDocuments(String keyword, int limit) {
+        int size = limit <= 0 ? 20 : Math.min(limit, 100);
+        String key = keyword == null || keyword.isBlank() ? null : keyword.trim();
+        List<Map<String, Object>> rows = documentMapper.adminSearch(key, size);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("rows", rows.stream()
+                .map(com.example.mvp.ops.RowViews::camelize)
+                .toList());
+        out.put("limit", size);
+        out.put("口径", "只搜【启用中】的文档；按文档名 / 文档 id 模糊匹配");
+        return out;
+    }
+
+    /**
+     * ★ 站 102：<b>摄取档位由后端下发表单 schema</b>。
+     *
+     * <p>★ 为什么不让前端硬编码：加一种解析档位或调切块预算时，
+     * <b>后端改一处、前端自动跟随</b>；两边各写一份就会漂移。</p>
+     */
+    public Map<String, Object> ingestionSchema() {
+        List<Map<String, Object>> options = new ArrayList<>();
+        for (com.example.mvp.knowledge.parser.registry.ParseProfile profile
+                : com.example.mvp.knowledge.parser.registry.ParseProfile.values()) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("value", profile.getCode());
+            item.put("label", "fast".equals(profile.getCode()) ? "快速档" : "保真档");
+            item.put("hint", "fast".equals(profile.getCode())
+                    ? "能结构化就结构化，不追求版面还原（快、便宜）"
+                    : "复杂版面走版面解析（慢、贵，但版面还原更好）");
+            options.add(item);
+        }
+        List<Map<String, Object>> budgetFields = new ArrayList<>();
+        com.example.mvp.knowledge.chunk.model.ChunkBudget budget = chunkerProperties == null
+                ? new com.example.mvp.knowledge.chunk.model.ChunkBudget(
+                        com.example.mvp.knowledge.chunk.model.ChunkBudget.DEFAULT_MAX_CHARS,
+                        com.example.mvp.knowledge.chunk.model.ChunkBudget.defaultOverlapFor(
+                                com.example.mvp.knowledge.chunk.model.ChunkBudget.DEFAULT_MAX_CHARS),
+                        com.example.mvp.knowledge.chunk.model.ChunkBudget.DEFAULT_ROWS_PER_CHUNK)
+                : chunkerProperties.resolvedBudget();
+        budgetFields.add(field("maxChars", "块目标大小（字符）", budget.maxChars(), 256, 8192));
+        budgetFields.add(field("overlapChars", "块重叠（字符）", budget.overlapChars(), 0, 1024));
+        budgetFields.add(field("rowsPerChunk", "每块行数", budget.rowsPerChunk(), 1, 1000));
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("parseProfileLabel", "解析档位");
+        out.put("options", options);
+        out.put("budgetFields", budgetFields);
+        out.put("口径", "★ 档位与预算由后端下发（前端不硬编码）；默认值取当前配置");
+        return out;
+    }
+
+    /** 一个预算字段的表单描述。 */
+    private static Map<String, Object> field(String key, String label, int defaultValue, int min, int max) {
+        Map<String, Object> item = new LinkedHashMap<>();
+        item.put("key", key);
+        item.put("label", label);
+        item.put("defaultValue", defaultValue);
+        item.put("min", min);
+        item.put("max", max);
+        return item;
     }
 
     // ─────────────────────────── 内部 ───────────────────────────

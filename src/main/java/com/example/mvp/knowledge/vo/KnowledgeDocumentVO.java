@@ -26,5 +26,7 @@ public record KnowledgeDocumentVO(
         Integer chunkCount,
         String lastError,
         String createdBy,
-        LocalDateTime createTime) {
+        LocalDateTime createTime,
+        /** ★ 站 102：文档级启停（1 = 启用 / 0 = 停用）。 */
+        Integer enabled) {
 }

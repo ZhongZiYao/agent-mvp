@@ -49,7 +49,7 @@ class KnowledgeStreamControllerTest {
     private KnowledgeDocumentVO doc(String docId, String status) {
         // ★ KnowledgeDocumentVO 是 record（不可变）⇒ 用规范构造器，不用 setter
         return new KnowledgeDocumentVO(docId, docId + ".md", "text/markdown", 10L,
-                status, 1, 1, null, "admin", java.time.LocalDateTime.now());
+                status, 1, 1, null, "admin", java.time.LocalDateTime.now(), 1);
     }
 
     @Test

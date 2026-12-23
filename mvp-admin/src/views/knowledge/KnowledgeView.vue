@@ -8,6 +8,7 @@ import {
   type UploadProps,
 } from 'element-plus'
 import { UploadFilled } from '@element-plus/icons-vue'
+import { useRouter } from 'vue-router'
 import { useKnowledgeStore } from '@/store/knowledge'
 import * as knowledgeApi from '@/api/knowledge'
 import { describeDeleteOutcome } from './deleteOutcome'
@@ -409,6 +410,50 @@ onUnmounted(() => {
   // 离开页面就断开流 —— 否则切来切去会开出多条流
   store.stopStream()
 })
+// ── ★ 站 102：文档级启停 + 全局搜索 ─────────────────────────────────
+/** 全局搜索命中（★ 后端只搜启用中的文档）。 */
+const router = useRouter()
+const searchHits = ref<{ docId: string; docName: string; chunkCount?: number; enabled?: number }[]>([])
+const searchKeyword = ref('')
+
+/** ★ 跳到块纠错页并选中该文档（两个页面联动）。 */
+/** 表格插槽里的 row 是 DefaultRow ⇒ 收口在一处断言。 */
+function docRow(row: unknown): { docId: string; enabled?: number } {
+  return row as { docId: string; enabled?: number }
+}
+
+function goToChunks(docId: string): void {
+  void router.push({ path: '/chunks', query: { doc: docId } })
+}
+const searching = ref(false)
+
+async function onSearch(keyword: string): Promise<void> {
+  if (!keyword.trim()) {
+    searchHits.value = []
+    return
+  }
+  searching.value = true
+  try {
+    const result = await knowledgeApi.searchDocuments(keyword.trim(), 10)
+    searchHits.value = (result.rows ?? []) as never
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : String(e))
+    searchHits.value = []
+  } finally {
+    searching.value = false
+  }
+}
+
+/** 文档级启停（★ 作用于该文档的所有块）。 */
+async function onToggleDoc(row: { docId: string; enabled?: number }, value: boolean): Promise<void> {
+  try {
+    await knowledgeApi.setDocumentEnabled(row.docId, value)
+    ElMessage.success(value ? '文档已启用' : '文档已停用（不再进入召回）')
+    await store.loadDocuments()
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : String(e))
+  }
+}
 </script>
 
 <template>
@@ -482,6 +527,35 @@ onUnmounted(() => {
       </div>
     </section>
 
+    <!-- ── ★ 站 102：全局搜索（只搜启用中的文档） ─────────────────── -->
+    <div class="panel ops-search-panel">
+      <div class="ops-search-row">
+        <el-input
+          v-model="searchKeyword"
+          placeholder="全局搜索文档（只搜启用中的）"
+          clearable
+          class="ops-search-input"
+          @keyup.enter="onSearch(searchKeyword)"
+          @clear="onSearch('')"
+        />
+        <el-button :loading="searching" @click="onSearch(searchKeyword)">搜索</el-button>
+      </div>
+      <ul v-if="searchHits.length" class="ops-hit-list">
+        <li v-for="hit in searchHits" :key="hit.docId" class="ops-hit">
+          <span class="ops-hit-name">{{ hit.docName }}</span>
+          <span class="mono muted">{{ hit.chunkCount ?? 0 }} 块</span>
+          <el-button
+            link
+            type="primary"
+            @click="goToChunks(hit.docId)"
+          >去纠错</el-button>
+        </li>
+      </ul>
+      <p v-else-if="searchKeyword && !searching" class="muted ops-search-empty">
+        没有命中的文档（★ 停用的文档不会被搜出来）。
+      </p>
+    </div>
+
     <!-- ── 文档列表 ─────────────────────────────────────────────────── -->
     <section class="panel">
       <div class="panel-head">
@@ -512,6 +586,14 @@ onUnmounted(() => {
           还会引出「悬停弹出的 tooltip 盖住表头」那个烦人的浮层。
           ⇒ 这里显示 pptx / pdf / md 这种短类型，完整 mime 仍可悬停查看。
         -->
+        <el-table-column label="启用" width="86">
+          <template #default="{ row }">
+            <el-switch
+              :model-value="(row.enabled ?? 1) === 1"
+              @change="(value: string | number | boolean) => onToggleDoc(docRow(row), value === true)"
+            />
+          </template>
+        </el-table-column>
         <el-table-column label="类型" width="86">
           <template #default="{ row }">
             <el-tooltip :content="row.mimeType || '—'" placement="top" :show-after="300">
@@ -690,6 +772,47 @@ onUnmounted(() => {
 
 .stat--danger .stat-value {
   color: var(--el-color-danger);
+}
+
+/* ── ★ 站 102：全局搜索 ──────────────────────────────────────────── */
+.ops-search-panel {
+  padding: 12px 16px;
+}
+
+.ops-search-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.ops-search-input {
+  max-width: 360px;
+  width: 100%;
+}
+
+.ops-hit-list {
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ops-hit {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--ops-line-soft);
+  font-size: 12.5px;
+}
+
+.ops-hit-name {
+  flex: 1;
+  color: var(--ops-ink);
+}
+
+.ops-search-empty {
+  margin: 10px 0 0;
+  font-size: 12px;
 }
 
 /* ── 面板 ───────────────────────────────────────────────────────────── */

@@ -22,7 +22,7 @@ class KnowledgeDocumentEventBusTest {
 
     private static KnowledgeDocumentVO document(String docId, String status) {
         return new KnowledgeDocumentVO(docId, "a.md", "text/markdown", 12L, status,
-                0, 0, null, "admin", LocalDateTime.now());
+                0, 0, null, "admin", LocalDateTime.now(), 1);
     }
 
     @Test

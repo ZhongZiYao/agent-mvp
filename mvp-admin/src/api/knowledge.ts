@@ -1,4 +1,4 @@
-import { del, get, post, postForm } from './http'
+import { del, get, patch, post, postForm } from './http'
 import type {
   KnowledgeDocumentVO,
   KnowledgeDeleteOutcome,
@@ -76,5 +76,42 @@ export function previewDocument(docId: string): Promise<KnowledgePreview> {
 export function listChunks(docId: string): Promise<KnowledgeChunk[]> {
   return get<KnowledgeChunk[]>(
     `/api/knowledge/documents/${encodeURIComponent(docId)}/chunks`,
+  )
+}
+
+/**
+ * ★ 站 102：文档级启停 / 块批量启停 / 跨文档搜索。
+ */
+
+/** 文档级启停（整篇下架或恢复；★ 作用于该文档的所有块）。 */
+export function setDocumentEnabled(
+  docId: string,
+  enabled: boolean,
+): Promise<{ ok: boolean; docId: string; enabled: number }> {
+  return patch<{ ok: boolean; docId: string; enabled: number }>(
+    `/api/knowledge/documents/${encodeURIComponent(docId)}/enabled?value=${enabled ? 'true' : 'false'}`,
+    {},
+  )
+}
+
+/** 块批量启停（逐块记日志与审计）。 */
+export function batchSetChunksEnabled(
+  chunkIds: number[],
+  enabled: boolean,
+): Promise<{ ok: boolean; affected: number }> {
+  return patch<{ ok: boolean; affected: number }>('/api/knowledge/chunks/enabled', {
+    chunkIds,
+    value: enabled,
+  })
+}
+
+/** 跨文档搜索（★ 只搜启用中的文档）。 */
+export function searchDocuments(
+  keyword: string,
+  limit = 20,
+): Promise<{ rows: KnowledgeDocumentVO[]; limit: number; 口径?: string }> {
+  const query = new URLSearchParams({ keyword, limit: String(limit) })
+  return get<{ rows: KnowledgeDocumentVO[]; limit: number; 口径?: string }>(
+    `/api/knowledge/documents/search?${query.toString()}`,
   )
 }

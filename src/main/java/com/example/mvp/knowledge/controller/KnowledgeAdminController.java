@@ -203,6 +203,48 @@ public class KnowledgeAdminController {
         return Result.success(chunkAdminService().chunkLogs(docId, limit, offset));
     }
 
+    // ─────────────────── ★ 站 102：文档级 / 批量 / 搜索 / 档位 ───────────────────
+
+    /**
+     * ★ 文档级启停（整篇下架 / 恢复）。
+     *
+     * <p>★ 口径：文档级启停<b>作用于它的所有块</b> ⇒ 两条召回路同时失效。</p>
+     */
+    @PatchMapping("/documents/{docId}/enabled")
+    public Result<Map<String, Object>> setDocumentEnabled(@PathVariable String docId,
+                                                         @RequestParam("value") boolean value,
+                                                         HttpServletRequest httpRequest) {
+        return Result.success(chunkAdminService().setDocumentEnabled(docId, value, currentUser(httpRequest)));
+    }
+
+    /** ★ 块批量启停（逐块记日志与审计）。 */
+    @PatchMapping("/chunks/enabled")
+    public Result<Map<String, Object>> batchSetChunksEnabled(@RequestBody BatchEnabledRequest request,
+                                                             HttpServletRequest httpRequest) {
+        return Result.success(chunkAdminService().batchSetChunkEnabled(
+                request.chunkIds(), request.value(), currentUser(httpRequest)));
+    }
+
+    /** ★ 跨文档搜索（顶栏全局搜索用；只搜启用中的文档）。 */
+    @GetMapping("/documents/search")
+    public Result<Map<String, Object>> searchDocuments(
+            @RequestParam(value = "keyword", required = false) String keyword,
+            @RequestParam(value = "limit", defaultValue = "20") int limit) {
+        return Result.success(chunkAdminService().searchDocuments(keyword, limit));
+    }
+
+    /**
+     * ★ 摄取档位与切块预算的<b>表单 schema</b>（由后端下发，前端不硬编码）。
+     */
+    @GetMapping("/ingestion/schema")
+    public Result<Map<String, Object>> ingestionSchema() {
+        return Result.success(chunkAdminService().ingestionSchema());
+    }
+
+    /** 批量启停请求体。 */
+    public record BatchEnabledRequest(java.util.List<Long> chunkIds, boolean value) {
+    }
+
     /** 块级服务（未装配时报明确错误，而不是 NPE）。 */
     private KnowledgeChunkAdminService chunkAdminService() {
         if (chunkAdminService == null) {

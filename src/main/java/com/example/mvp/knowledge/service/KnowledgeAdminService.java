@@ -546,7 +546,7 @@ public class KnowledgeAdminService {
         return new KnowledgeDocumentVO(document.getDocId(), document.getDocName(), document.getMimeType(),
                 document.getFileSize(), document.getStatus(), document.getBlockCount(),
                 document.getChunkCount(), document.getLastError(), document.getCreatedBy(),
-                document.getCreateTime());
+                document.getCreateTime(), document.getEnabled());
     }
 
     private static String abbreviate(String message) {

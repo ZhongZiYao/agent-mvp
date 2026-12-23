@@ -18,7 +18,7 @@
  */
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { listDocuments } from '@/api/knowledge'
+import { batchSetChunksEnabled, listDocuments } from '@/api/knowledge'
 import {
   createChunk,
   deleteChunk,
@@ -44,6 +44,9 @@ const drawerOpen = ref(false)
 const drawerMode = ref<'edit' | 'create'>('edit')
 const draft = reactive({ id: 0, title: '', content: '', category: '' })
 const saving = ref(false)
+
+/** ★ 站 102：批量选择的块（批量启停用）。 */
+const selected = ref<ChunkRow[]>([])
 
 const currentDoc = computed(() =>
   documents.value.find((doc) => doc.docId === currentDocId.value) ?? null,
@@ -154,6 +157,23 @@ async function save(): Promise<void> {
   }
 }
 
+/** ★ 站 102：批量启停（★ 逐块记日志与审计）。 */
+async function batchEnable(value: boolean): Promise<void> {
+  const ids = selected.value.map((row) => row.id)
+  if (!ids.length) {
+    ElMessage.warning('先勾选要操作的块')
+    return
+  }
+  try {
+    const result = await batchSetChunksEnabled(ids, value)
+    ElMessage.success(`${value ? '启用' : '停用'}了 ${result.affected ?? ids.length} 个块`)
+    selected.value = []
+    await reload()
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : String(e))
+  }
+}
+
 /** 启停一个块。 */
 async function toggleEnabled(row: ChunkRow, value: boolean): Promise<void> {
   try {
@@ -251,9 +271,23 @@ function asChunk(row: unknown): ChunkRow {
       <div class="panel-head">
         <h3 class="panel-title">块列表</h3>
         <span class="muted">序号即原文顺序；删除会留下序号空档，但不影响顺序。</span>
+        <el-button size="small" :disabled="!selected.length" @click="batchEnable(true)">
+          启用选中
+        </el-button>
+        <el-button size="small" :disabled="!selected.length" @click="batchEnable(false)">
+          停用选中
+        </el-button>
       </div>
 
-      <el-table :data="chunks" v-loading="loading" size="small" empty-text="这个文档还没有块">
+      <el-table
+          :data="chunks"
+          v-loading="loading"
+          size="small"
+          row-key="id"
+          empty-text="这个文档还没有块"
+          @selection-change="(rows: unknown[]) => (selected = rows as ChunkRow[])"
+        >
+          <el-table-column type="selection" width="42" />
         <el-table-column label="#" width="56">
           <template #default="{ row }">
             <span class="mono muted">{{ asChunk(row).chunkIndex + 1 }}</span>

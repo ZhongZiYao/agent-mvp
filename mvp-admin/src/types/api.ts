@@ -67,6 +67,8 @@ export interface KnowledgeDocumentVO {
   createdBy: string
   /** 上传时间 —— 后端是 {@code LocalDateTime}，序列化成 ISO 字符串。 */
   createTime: string
+  /** ★ 站 102：文档级启停（1 = 启用 / 0 = 停用）。 */
+  enabled?: number
 }
 
 /**
