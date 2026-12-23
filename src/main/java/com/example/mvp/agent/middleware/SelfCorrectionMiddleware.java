@@ -45,7 +45,7 @@ import java.util.function.Function;
  * 用户信了就是客诉与资金纠纷。而「您的订单已发货」这类<b>状态转述</b>是可以合法的
  * （查询工具真的返回了「已发货」），所以本件<b>不拦有据的转述</b>。</p>
  *
- * <p>判定口径与 customer_work 的 100 {@code SELF_CORRECTION} 同构：
+ * <p>判定口径与生产级客服系统的 100 {@code SELF_CORRECTION} 同构：
  * <b>完成态断言必须能在工具结果里找到同样的完成态词</b>；找不到 ⇒ 判为凭空断言。</p>
  *
  * <h3>证据从哪来：<b>上下文里的全部工具结果</b></h3>
@@ -80,7 +80,7 @@ import java.util.function.Function;
  * <p>证据匹配是<b>轮次级、词面级</b>的，不区分对象：
  * 同一轮里别处出现过「已退款」，会给另一笔业务的断言提供假支撑（漏判）；
  * 反过来，跨轮的旧事实若已被上下文裁剪掉，也会误判。
- * 要做到对象级核对，得上结构化抽取 + 分类器（customer_work 那边是关键词 + Jev 语义补拦）。</p>
+ * 要做到对象级核对，得上结构化抽取 + 分类器（生产级客服系统那边是关键词 + Jev 语义补拦）。</p>
  */
 public class SelfCorrectionMiddleware implements MiddlewareBase {
 
@@ -359,7 +359,7 @@ public class SelfCorrectionMiddleware implements MiddlewareBase {
             boolean supported = evidence != null
                     && operation.evidence().stream().anyMatch(evidence::contains);
             if (supported) {
-                // ★ 转述工具真值 ⇒ 放行（与 customer_work 的「查过真实状态 ⇒ 放行」同口径）
+                // ★ 转述工具真值 ⇒ 放行（与生产级客服系统的「查过真实状态 ⇒ 放行」同口径）
                 continue;
             }
             labels.add(operation.label());

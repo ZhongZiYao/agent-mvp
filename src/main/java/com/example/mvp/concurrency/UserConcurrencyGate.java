@@ -12,8 +12,8 @@ import java.util.concurrent.ConcurrentHashMap;
 /**
  * 单用户并发门 —— <b>一个用户最多 N 个会话同时在跑</b>。
  *
- * <h3>★ 这是本项目的新需求，不是照抄 customer_work</h3>
- * <p>customer_work 只有「单会话串行锁」（同一 sessionId 的请求排队），
+ * <h3>★ 这是本项目的新需求，不是照抄生产级客服系统</h3>
+ * <p>生产级客服系统只有「单会话串行锁」（同一 sessionId 的请求排队），
  * <b>没有「单用户跨会话的并发上限」</b>（全量搜索 {@code maxSession} /
  * {@code sessionLimit} / {@code maxConcurrent} 零命中）。
  * 两者解决的是不同问题：</p>
@@ -41,7 +41,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * ⇒ {@code null} 会话号一律换成「本次请求独占」的占位 key（见 {@link #acquire}）。</p>
  *
  * <h3>★★ 为什么必须做引用计数回收</h3>
- * <p>这里踩的是 customer_work 注释里写的同一个坑：
+ * <p>这里踩的是生产级客服系统注释里写的同一个坑：
  * 「每见一个新 userId 就往 Map 里放一个条目且永不移除，长期运行会累积成内存泄漏」。
  * <b>归零即摘除</b>，且用 {@code compute} 保证原子性。</p>
  *

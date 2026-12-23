@@ -9,7 +9,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * 管的是「一轮对话有多长」，长期记忆管的是「跨会话记多少」——
  * <b>两件事的量纲、生命周期、开关都不同</b>，混在一段里迟早互相干扰。</p>
  *
- * <p>★ 站 32 阶段八：<b>注入口径退回「全量注入」</b>（对齐 ragent）——
+ * <p>★ 站 32 阶段八：<b>注入口径退回「全量注入」</b>（对齐参考实现）——
  * 长期记忆的量本来就不大，全量带进去<b>不会漏</b>；
  * 相关召回是<b>规模问题</b>的解（Mem0 的「召回省 51~72% token」是在 500 条量级上测的）。
  * 记忆攒到几十上百条、噪声开始挤占上下文时，再引入召回。</p>
@@ -70,7 +70,7 @@ public record LongTermMemoryProperties(
      * ★ 站 32 阶段四：<b>保留期（天）</b>。
      *
      * <p>记忆是从用户自己的话里抽出来的个人信息 ⇒ 不能无限期留存。
-     * customer_work 用 180 天；本项目取 90 天（demo 数据量小，留更短）。</p>
+     * 生产级客服系统用 180 天；本项目取 90 天（demo 数据量小，留更短）。</p>
      */
     public int resolvedRetentionDays() {
         return retentionDays == null ? DEFAULT_RETENTION_DAYS : retentionDays;

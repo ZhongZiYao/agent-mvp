@@ -25,13 +25,13 @@ import org.springframework.http.converter.json.Jackson2ObjectMapperBuilder;
  * 而 {@code com.fasterxml.jackson.core:jackson-databind}（Jackson 2）
  * 在这里只是 {@code agentscope-harness} 传递进来的<b>共存产物</b>，没有任何自动配置会给它建 bean。
  *
- * <p><b>对照 customer_work</b>：那边是 <b>Boot 3.2.5</b>（Jackson 2 时代），
+ * <p><b>对照生产级客服系统</b>：那边是 <b>Boot 3.2.5</b>（Jackson 2 时代），
  * {@code JacksonAutoConfiguration} 就在 {@code spring-boot-autoconfigure} 里，
  * 产出的正是 {@code com.fasterxml.jackson.databind.ObjectMapper}，所以那边能直接注入。
  * <b>同一个类名，在 Boot 3 与 Boot 4 下由不同的自动配置提供</b> —— 这是升级时的高发坑。
  *
  * <p><b>demo 这里选 Jackson 2 而不是 Jackson 3</b>：理由是对照性 ——
- * customer_work 全程用 {@code com.fasterxml.jackson.databind.ObjectMapper}，
+ * 生产级客服系统全程用 {@code com.fasterxml.jackson.databind.ObjectMapper}，
  * demo 用同一套 API，读者能一行行对得上。
  *
  * <h3>⚠️ 站 6 的一次误判与更正（留作记录）</h3>
@@ -44,7 +44,7 @@ import org.springframework.http.converter.json.Jackson2ObjectMapperBuilder;
  *
  * <p><b>教训</b>：<b>「只有中文出错」不等于「服务端编码器版本不对」</b>。
  * 客户端实际发出的字节序列要先确认过，再去怀疑服务端。
- * 本类的实现保持原样（Jackson 2）—— <b>它没有 bug，改它反而会偏离 customer_work 的对照口径</b>。</p>
+ * 本类的实现保持原样（Jackson 2）—— <b>它没有 bug，改它反而会偏离生产级客服系统的对照口径</b>。</p>
  *
  * @see <a href="https://github.com/spring-projects/spring-boot/wiki/Spring-Boot-4.0-Release-Notes">Spring Boot 4.0 Release Notes</a>
  */

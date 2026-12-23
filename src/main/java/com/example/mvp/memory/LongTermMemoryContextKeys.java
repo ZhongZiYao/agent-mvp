@@ -14,13 +14,13 @@ package com.example.mvp.memory;
  * <p>⚠️ 两条路都会处理<b>同一条用户消息</b> ⇒ 同一条事实被写两遍
  * （实测：「不接受电话催收」+「我不接受电话催收」）。</p>
  *
- * <p>⇒ 解法（对齐 ragent 的 {@code REPLY_TO_MESSAGE_ID} 机制）：
+ * <p>⇒ 解法（对齐参考实现的 {@code REPLY_TO_MESSAGE_ID} 机制）：
  * <b>把「本轮请求消息 id」放进运行时上下文</b>，工具写的时候记进 {@code source_message_id}；
  * 后台裁决时<b>跳过那些已经有记忆指向它们的消息</b>
  * ⇒ 同一条消息只被处理一次 ⇒ <b>确定性</b>（不依赖模型自觉）。</p>
  *
- * <p>★ ragent 的同名机制在它自己的包 {@code agent/trace/AgentTraceContextKeys} 里
- * （{@code "ragent_reply_to_message_id"}）—— 框架只提供 {@code RuntimeContext.put}，
+ * <p>★ 参考实现的同名机制在它自己的包 {@code agent/trace/AgentTraceContextKeys} 里
+ * （{@code "参考实现_reply_to_message_id"}）—— 框架只提供 {@code RuntimeContext.put}，
  * 键名由应用自己定。</p>
  */
 public final class LongTermMemoryContextKeys {

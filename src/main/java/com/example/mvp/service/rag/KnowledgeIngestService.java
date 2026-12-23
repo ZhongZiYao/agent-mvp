@@ -36,7 +36,7 @@ import java.util.Set;
  *
  * <h3>★ 向量文本 vs 展示文本</h3>
  * <p>向量表里存的是<b>向量文本</b>（章节路径 + 正文），展示文本在 {@code cs_knowledge.content}。
- * 这与 ragent 的 {@code content} / {@code embedding_text} 两列同构。</p>
+ * 这与参考实现的 {@code content} / {@code embedding_text} 两列同构。</p>
  *
  * <h3>★ 顺序：<b>先写后删</b>，不是「先清空再写」</h3>
  * <p>【实测，javap】框架的 {@code Document} 主键 id 是
@@ -169,7 +169,7 @@ public class KnowledgeIngestService {
      * 一个块 ⇒ 一条向量行。
      *
      * <p>★ 向量文本取 {@code embedding_text}（章节路径 + 正文），取不到才回落展示文本
-     * —— 这正是 ragent 把两者分成两列的原因：章节路径只存在于向量文本里，
+     * —— 这正是参考实现把两者分成两列的原因：章节路径只存在于向量文本里，
      * 用展示文本重算会静默丢掉它。</p>
      */
     private Document toDocument(KnowledgePO block) {

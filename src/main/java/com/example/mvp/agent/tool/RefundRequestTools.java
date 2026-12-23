@@ -12,7 +12,7 @@ import io.agentscope.core.tool.ToolParam;
 import java.math.BigDecimal;
 
 /**
- * 退款域的两个工具（站 50，对齐 customer_work 的 {@code AfterSalesTools}）。
+ * 退款域的两个工具（站 50，对齐生产级客服系统的 {@code AfterSalesTools}）。
  *
  * <p><b>调用顺序写进描述里</b>：{@code check_refund_eligibility} → {@code submit_refund_request}。
  * 但真正的闸在<b>代码</b>里（{@link RefundRequestService} 内部会再校验一次），

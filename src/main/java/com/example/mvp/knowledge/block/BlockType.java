@@ -3,7 +3,7 @@ package com.example.mvp.knowledge.block;
 /**
  * ★ 站 30：结构化块的<b>类型枚举</b>。
  *
- * <p>为什么要显式枚举：分块器按<b>块的类型</b>查表分发（ragent 的做法），
+ * <p>为什么要显式枚举：分块器按<b>块的类型</b>查表分发（参考实现的做法），
  * 而"块是什么"必须由解析器说了算 —— 不能由"空行"猜。</p>
  */
 public enum BlockType {

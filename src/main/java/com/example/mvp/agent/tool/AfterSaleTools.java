@@ -14,7 +14,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 售后域工具（退货 / 换货 / 价保 / 发票），对齐 customer_work 的 {@code AfterSalesTools}。
+ * 售后域工具（退货 / 换货 / 价保 / 发票），对齐生产级客服系统的 {@code AfterSalesTools}。
  *
  * <p><b>四个工具的口径是一致的：</b></p>
  * <ul>

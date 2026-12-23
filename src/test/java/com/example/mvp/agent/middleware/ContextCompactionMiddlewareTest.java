@@ -41,7 +41,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * <ol>
  *   <li><b>压缩后系统提示词不丢</b> —— 站 32 挖出来的洞：压缩重建上行列表时
  *       把框架拼在最前面的 {@code SYSTEM} 一起丢了；</li>
- *   <li><b>压缩优先于裁剪</b>（贵的先做 ⇒ 不行再退回便宜的），对齐 ragent；</li>
+ *   <li><b>压缩优先于裁剪</b>（贵的先做 ⇒ 不行再退回便宜的），对齐参考实现；</li>
  *   <li><b>压缩失败退回裁剪</b>，不拖垮整轮；</li>
  *   <li><b>摘要被截断 ⇒ 放弃压缩</b>；</li>
  *   <li><b>摘要不比原文短 ⇒ 放弃压缩</b>；</li>

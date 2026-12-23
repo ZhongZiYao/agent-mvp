@@ -6,7 +6,7 @@ import java.util.List;
 /**
  * ★ 站 32 阶段二：<b>长期记忆条目</b> —— 用户维度的「一条值得记住的事实」。
  *
- * <p>形状对齐 ragent 的 {@code AgentMemoryItem}（{@code agent/memory/}）。
+ * <p>形状对齐参考实现的 {@code AgentMemoryItem}（{@code agent/memory/}）。
  * 本项目做了一处简化：{@link #id()} 用 <b>String</b>（表主键的字符串形式）而不是 Long ——
  * 因为它要出现在<b>裁决器的输出里</b>（{@code targetId}），
  * 模型给出字符串比给出数字更不容易出错。</p>
@@ -46,7 +46,7 @@ public record LongTermMemoryItem(
      * 当前有效记忆的快照 —— 「这个用户目前记得什么」。
      *
      * <p>⚠️ <b>「有效」= {@code invalid_at IS NULL}</b>：
-     * 删除走的是<b>失效</b>而不是物理删除（对齐 ragent）
+     * 删除走的是<b>失效</b>而不是物理删除（对齐参考实现）
      * ⇒ 好处是「这条记忆什么时候被删的、为什么被删的」在数据上可查。</p>
      */
     public record Snapshot(List<LongTermMemoryItem> items) {

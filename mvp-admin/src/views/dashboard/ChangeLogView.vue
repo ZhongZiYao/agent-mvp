@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * ★ 站 97：配置变更审计（对齐 ragent 的 BizChangeLog）。
+ * ★ 站 97：配置变更审计（对齐参考实现的 BizChangeLog）。
  *
  * <p>★ 与「对话链路审计」是两笔账：这一页答的是
  * <b>「谁、在什么时候、改了什么」</b> ⇒ 没有它，

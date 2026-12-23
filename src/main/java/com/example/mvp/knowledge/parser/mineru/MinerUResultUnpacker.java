@@ -19,20 +19,20 @@ import java.util.zip.ZipInputStream;
 /**
  * ★ 站 30：<b>MinerU 结果解包器</b>（zip 字节 ⇒ 块列表）。
  *
- * <p>★ 参照 ragent 的
- * {@code rag/src/main/java/com/nageoffer/ai/ragent/core/parser/mineru/MinerUResultUnpacker.java}。</p>
+ * <p>★ 参照参考实现的
+ * {@code rag/src/main/java/com/nageoffer/ai/参考实现/core/parser/mineru/MinerUResultUnpacker.java}。</p>
  *
  * <h3>zip 里是什么</h3>
  * <p>一份 markdown（版面对还原后的正文）+ 若干图片（版面上的插图）。</p>
  *
- * <h3>★ 与 ragent 的差异（本项目<b>两件事都不做</b>）</h3>
+ * <h3>★ 与参考实现的差异（本项目<b>两件事都不做</b>）</h3>
  * <ul>
- *   <li><b>不上传资产桶</b>：ragent 会把 zip 里的图片逐个上传到自己的资产桶、
+ *   <li><b>不上传资产桶</b>：参考实现会把 zip 里的图片逐个上传到自己的资产桶、
  *       换成公开 URL 再改写 markdown 里的图片地址。本项目<b>没有资产桶改写这一层</b>
  *       ⇒ 图片块的 url 就是 <b>zip 内路径</b>（如 {@code images/abc.jpg}）。
  *       代价要说清楚：<b>这个 URL 只在本次解析的上下文里有意义</b>，
  *       出了这份文档就取不到图；但换来的是「不引入对象存储依赖、不改写正文」。</li>
- *   <li><b>不调 VLM 图生文</b>：ragent 会顺带把图片字节送去 VLM 生成描述，
+ *   <li><b>不调 VLM 图生文</b>：参考实现会顺带把图片字节送去 VLM 生成描述，
  *       让内嵌图的向量文本不止一条 URL。本项目<b>没有图生文</b>
  *       ⇒ 图片块的 {@code description} 恒为空，向量文本回落到图注或链接本身。</li>
  * </ul>

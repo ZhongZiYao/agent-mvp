@@ -6,7 +6,7 @@ import java.io.InputStream;
  * ★ 站 28：<b>文件存储端口</b>（上传的原始文件放哪）。
  *
  * <h3>为什么是端口而不是直接写 MinIO</h3>
- * <p>ragent 那边的抽象是「存 URL」：{@code fileUrl} 落库，取文件时按 URL 反查。
+ * <p>参考实现那边的抽象是「存 URL」：{@code fileUrl} 落库，取文件时按 URL 反查。
  * 本站照抄这个抽象 ⇒ 换存储实现（本地磁盘 / 别的对象存储）<b>不改任何调用方</b>。</p>
  */
 public interface FileStorage {

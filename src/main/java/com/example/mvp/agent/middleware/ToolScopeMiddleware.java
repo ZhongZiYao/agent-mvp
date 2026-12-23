@@ -33,10 +33,10 @@ import java.util.Set;
 import java.util.function.Function;
 
 /**
- * ★ 站 50：<b>工具面按需激活</b>（对齐 customer_work 的 {@code JevToolScopeMiddleware}）。
+ * ★ 站 50：<b>工具面按需激活</b>（对齐生产级客服系统的 {@code JevToolScopeMiddleware}）。
  *
  * <p><b>解决的问题</b>：工具目录从 6 个涨到 20+ 个后，如果每轮都把全部工具的 schema
- * 发给模型，工具面就会吃掉大半个上下文预算（customer_work 24 工具时是 54%）。
+ * 发给模型，工具面就会吃掉大半个上下文预算（生产级客服系统 24 工具时是 54%）。
  * 但「少做工具」不是答案 —— 客服 Agent 的价值恰恰在于工具全。
  *
  * <p><b>做法</b>：目录全量、暴露按需。
@@ -44,7 +44,7 @@ import java.util.function.Function;
  * 本中间件在推理期把 {@code ReasoningInput.tools()} 收窄到这几组。
  *
  * <p><b>为什么先上规则而不是分类器</b>：规则零依赖、零延迟、可单测；
- * 分类器（ragent 的意图树 / customer_work 的 Jev 意图）会引入一次模型调用与一个置信度阈值，
+ * 分类器（参考实现的意图树 / 生产级客服系统的 Jev 意图）会引入一次模型调用与一个置信度阈值，
  * 而阈值定错就会「该给工具时不给」。规则版先把「分组暴露」这件事跑通，
  * 后续把路由换成模型时，接口不用变。</p>
  *
@@ -231,7 +231,7 @@ public class ToolScopeMiddleware implements MiddlewareBase {
         return Mono.fromCallable(() -> classifier.classify(userId, sessionId, userText, ctx))
                 .subscribeOn(Schedulers.boundedElastic())
                 // ⚠️ defaultIfEmpty 不是可选的：Mono.fromCallable 返回 null 会变成【空流】，
-                //   下游 flatMapMany 永远不执行 ⇒ 整轮无回复（customer_work 记过这个坑）。
+                //   下游 flatMapMany 永远不执行 ⇒ 整轮无回复（生产级客服系统记过这个坑）。
                 .defaultIfEmpty(IntentClassification.fallback("null-result"))
                 .onErrorResume(e -> Mono.just(IntentClassification.fallback("error: " + e.getClass().getSimpleName())))
                 .flatMapMany(result -> {

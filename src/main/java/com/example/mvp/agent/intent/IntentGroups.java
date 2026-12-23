@@ -20,7 +20,7 @@ import java.util.Map;
  * <p>「咨询」在客服语境里主要就是问政策 ⇒ 知识检索工具。
  * 而知识检索本来就在基础组里，所以 {@code consult} ⇒ 基础组。</p>
  *
- * <p>⚠️ 对照 customer_work：那边的 {@code expertsForIntent} 是「意图 → 专家 Agent」
+ * <p>⚠️ 对照生产级客服系统：那边的 {@code expertsForIntent} 是「意图 → 专家 Agent」
  * 的纯函数，本类是同构的「意图 → 专家」在 agent-mvp 里的对应物 ——
  * 这边的专家就是<b>工具组</b>。差别是本项目的工具组是<b>目录全量、暴露按需</b>，
  * 所以「选专家」在这里等于「选暴露哪几组工具」。</p>

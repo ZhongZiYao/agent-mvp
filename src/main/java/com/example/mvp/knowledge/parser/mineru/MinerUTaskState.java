@@ -3,7 +3,7 @@ package com.example.mvp.knowledge.parser.mineru;
 /**
  * ★ 站 30：<b>MinerU 任务状态</b>。
  *
- * <p>★ 参照 ragent 的 {@code core/parser/mineru/MinerUTaskState.java}（映射表逐字照搬）。</p>
+ * <p>★ 参照参考实现的 {@code core/parser/mineru/MinerUTaskState.java}（映射表逐字照搬）。</p>
  *
  * <p>与 MinerU 返回的 {@code state} 字段映射：</p>
  * <ul>

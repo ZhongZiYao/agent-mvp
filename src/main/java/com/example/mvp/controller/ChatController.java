@@ -95,7 +95,7 @@ public class ChatController {
             chatSessionService.ensureSession(sessionId, userId, request.message());
             // ★ 站 32 阶段九：记下【本轮用户消息 id】——
             //   长期记忆有两条写入路径（工具当场写 / 后台裁决写），它们都会处理这条消息
-            //   ⇒ 必须让两边都认得「这条消息是我」⇒ 靠这个 id（对齐 ragent 的 REPLY_TO_MESSAGE_ID）。
+            //   ⇒ 必须让两边都认得「这条消息是我」⇒ 靠这个 id（对齐参考实现的 REPLY_TO_MESSAGE_ID）。
             ChatMessage userMessage = chatSessionService.recordUser(sessionId, userId, request.message());
 
             ReActAgent agent = agentFactory.create(userId, sessionId);

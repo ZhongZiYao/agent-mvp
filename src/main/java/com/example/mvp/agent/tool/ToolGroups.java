@@ -7,12 +7,12 @@ import java.util.List;
  *
  * <p><b>为什么分组</b>：工具面成本落在<b>每一轮对话的每一次模型调用</b>上。
  * 工具目录从 6 个涨到 20+ 个之后，如果每轮全量暴露，
- * 工具 schema 就会吃掉大半个上下文预算（customer_work 在 24 工具时是 54%）。
+ * 工具 schema 就会吃掉大半个上下文预算（生产级客服系统在 24 工具时是 54%）。
  *
  * <p>解法不是「少做工具」，而是<b>目录全量、暴露按需</b>：
  * 所有工具都注册进目录（模型知道能做什么），
  * 但每轮只把当前相关的<b>组</b>暴露给模型（工具面可控）。
- * 这与 customer_work 的 {@code ToolRegistrar} + {@code JevToolScopeMiddleware} 同构。</p>
+ * 这与生产级客服系统的 {@code ToolRegistrar} + {@code JevToolScopeMiddleware} 同构。</p>
  */
 public final class ToolGroups {
 

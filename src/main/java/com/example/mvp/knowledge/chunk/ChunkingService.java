@@ -13,7 +13,7 @@ import java.util.List;
 /**
  * ★ 站 30：<b>分块入口</b> —— 解析产出的 Block 列表 → 成品块。
  *
- * <h3>★ 参照 ragent 的 {@code core/chunk/ChunkingService}</h3>
+ * <h3>★ 参照参考实现的 {@code core/chunk/ChunkingService}</h3>
  * <p>★ 只有两个分支，分支依据是<b>预算</b>而不是用户选的策略：
  * 整文档单块，或按 Block 类型分发。</p>
  */

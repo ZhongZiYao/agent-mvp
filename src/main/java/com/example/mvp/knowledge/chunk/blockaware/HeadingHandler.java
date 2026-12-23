@@ -8,7 +8,7 @@ import java.util.List;
 /**
  * ★ 站 30：<b>标题处理器</b> —— 按原始 heading 级别弹栈，维护章节路径。
  *
- * <p>★ 参照 ragent 的 {@code core/chunk/blockaware/HeadingHandler}：
+ * <p>★ 参照参考实现的 {@code core/chunk/blockaware/HeadingHandler}：
  * 无状态（摄取并发共用同一实例），路径由调用方持有并逐块传入。</p>
  *
  * <p>★ 为什么路径要连同<b>各级原始级别</b>一起留着：

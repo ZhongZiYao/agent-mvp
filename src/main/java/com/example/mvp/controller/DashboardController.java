@@ -12,7 +12,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * ★ 站 97：<b>管理看板</b>（对齐 ragent 的 Dashboard）。
+ * ★ 站 97：<b>管理看板</b>（对齐参考实现的 Dashboard）。
  *
  * <h3>★ 它回答的是「现在怎么样」</h3>
  * <p>agent-mvp 之前只有<b>调用轨迹</b>（{@code cs_turn_trace} / {@code cs_tool_call_trace}）

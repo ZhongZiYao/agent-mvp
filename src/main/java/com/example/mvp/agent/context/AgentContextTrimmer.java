@@ -26,7 +26,7 @@ import java.util.Set;
  * 聊到第 20 轮，上下文里躺着 20 条 800 字的历史检索结果 ⇒
  * 「一轮上下文的总预算」形同虚设。</p>
  *
- * <h3>做法（对齐 ragent 的 {@code AgentContextTrimmer}）</h3>
+ * <h3>做法（对齐参考实现的 {@code AgentContextTrimmer}）</h3>
  * <ol>
  *   <li><b>按工具循环切分上下文</b>：一条带 {@code tool_use} 的 assistant 消息开启一个循环，
  *       遇到用户消息或纯文本回答即闭合；</li>
@@ -49,7 +49,7 @@ import java.util.Set;
  * <p>{@code reclaimable = 原文字符数 - 占位长度}，只有 <b>&gt; 0</b> 才裁。
  * 否则会出现「为了省空间反而变大」的荒唐结果。</p>
  *
- * <p><b>对照 ragent</b>：{@code AgentContextTrimmer}（{@code agent/memory/}）。
+ * <p><b>对照参考实现</b>：{@code AgentContextTrimmer}（{@code agent/memory/}）。
  * 本类是它的等价实现，语义（保护范围、占位格式、配对 id、白名单）逐条对齐。</p>
  */
 public class AgentContextTrimmer {
@@ -225,7 +225,7 @@ public class AgentContextTrimmer {
      * {@code withContent} 保留 id / name / role / metadata / timestamp（javap -c 实测），
      * 而 {@code Msg.builder()} 重建会<b>丢掉 metadata</b> ——
      * 框架把「结束原因」等写在 metadata 里，丢了就会静默退回默认值
-     * （customer_work 站 23 踩过这个坑）。</p>
+     * （生产级客服系统站 23 踩过这个坑）。</p>
      */
     private Map<Msg, Msg> apply(List<Msg> messages, List<Candidate> candidates) {
         Map<ToolResultBlock, Candidate> hit = new IdentityHashMap<>();

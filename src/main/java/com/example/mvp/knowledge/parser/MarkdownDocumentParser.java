@@ -51,13 +51,13 @@ import java.util.Set;
  * 剩下的按空行分段就是站 29 被否掉的做法。commonmark 给的是<b>带结构的 AST</b>，
  * 「一块是什么」由文档结构决定，不由空行猜。</p>
  *
- * <p>★ 参照 ragent 的
- * {@code rag/src/main/java/com/nageoffer/ai/ragent/core/parser/MarkdownDocumentParser.java}
+ * <p>★ 参照参考实现的
+ * {@code rag/src/main/java/com/nageoffer/ai/参考实现/core/parser/MarkdownDocumentParser.java}
  * —— 块类型映射、只处理顶层块、GFM 表格、内嵌 HTML 的处理方式全部照搬。</p>
  *
- * <h3>★ 与 ragent 的差异</h3>
+ * <h3>★ 与参考实现的差异</h3>
  * <ul>
- *   <li>图片块：ragent 用 {@code AssetRef}（资产桶 URL）；本项目的
+ *   <li>图片块：参考实现用 {@code AssetRef}（资产桶 URL）；本项目的
  *       {@link ImageBlock} 直接存 url + mime + caption + description，
  *       且<b>本项目不做图生文</b> ⇒ description 恒为 null；</li>
  *   <li>visitor 抽成了 {@link #parseMarkdownBlocks(String, Provenance)} 公开静态方法，
@@ -369,7 +369,7 @@ public class MarkdownDocumentParser implements StructuredDocumentParser {
     /**
      * 图片节点 ⇒ 图片块。
      *
-     * <p>★ 与 ragent 的差异：ragent 会把图片<b>上传到资产桶</b>再换成公开 URL；
+     * <p>★ 与参考实现的差异：参考实现会把图片<b>上传到资产桶</b>再换成公开 URL；
      * 本项目<b>没有资产桶改写</b> ⇒ url 就是作者写的原样地址（外链或相对路径）。
      * description 恒为 null —— 本项目<b>不做图生文</b>，图注（alt）当 caption 用。</p>
      */

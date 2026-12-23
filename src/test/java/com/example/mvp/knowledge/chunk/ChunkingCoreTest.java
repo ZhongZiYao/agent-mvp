@@ -123,7 +123,7 @@ class ChunkingCoreTest {
                 new TableBlock(PROVENANCE, List.of("项目", "说明"), List.of(List.of("退货", "签收后 7 天")))
         ), ChunkBudget.defaults());
 
-        // ★ ragent 的语义：短文档（整节不超预算）就是一节一块 ——
+        // ★ 参考实现的语义：短文档（整节不超预算）就是一节一块 ——
         //   「切口只落在节边界」意味着不该为了凑块数而把一节切碎。
         assertFalse(chunks.isEmpty(), "至少要切出一块");
         for (Chunk chunk : chunks) {

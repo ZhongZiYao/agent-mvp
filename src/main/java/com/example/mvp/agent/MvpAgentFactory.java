@@ -91,7 +91,7 @@ import java.util.Set;
  *   <li><b>唯一装配入口</b> —— 框架不强制，靠纪律 + 守卫测试。</li>
  * </ul>
  *
- * <p><b>对照 customer_work</b>：那边是 {@code CustomerServiceAgentFactory#createAgent}，
+ * <p><b>对照生产级客服系统</b>：那边是 {@code CustomerServiceAgentFactory#createAgent}，
  * 装 14 个零件（含 Nacos 提示词、长期记忆、RAG、Skill、MCP、trace 导出…）。
  * <b>本 demo 只装 11 个</b> —— 差的 3 个（长期记忆 / RAG / Skill）留到站 4，
  * 它们在框架侧同样是「Builder 上的一格」，边界性质完全一样。
@@ -102,7 +102,7 @@ public class MvpAgentFactory {
     /**
      * 系统提示词。
      *
-     * <p><b>提示词也是装配的一部分</b>：customer_work 那边它来自 Nacos 配置中心
+     * <p><b>提示词也是装配的一部分</b>：生产级客服系统那边它来自 Nacos 配置中心
      * （{@code NacosPromptService}），发布时可热改；本 demo 用常量，
      * 但<b>拼接位置在同一个地方</b> —— 这才是「装配层」的形状。
      */
@@ -370,7 +370,7 @@ public class MvpAgentFactory {
      * {@code new MvpAgentFactory(...)}，加构造参数就是「改一处、动全身」
      * （站 7 已经记过这个反面教材）。而这三个依赖本就是<b>增益型</b>的：
      * 没有数据源时工具降级说明即可，不该让工厂构造失败。
-     * —— 与 customer_work 给 {@code ToolRegistrar} 加可选依赖用的是同一招。</p>
+     * —— 与生产级客服系统给 {@code ToolRegistrar} 加可选依赖用的是同一招。</p>
      *
      * <p>{@code ObjectProvider} 永远可注入（它自己不是可选 Bean），
      * 拿不到服务时 {@code getIfAvailable()} 返回 null ⇒ 工具走降级路径。</p>
@@ -468,7 +468,7 @@ public class MvpAgentFactory {
     /**
      * 构造运行时上下文 —— 转发到治理装配器，<b>口径只有一处</b>。
      *
-     * <p>customer_work 把这条也收敛进 {@code AgentGovernanceAssembler#contextFor}，
+     * <p>生产级客服系统把这条也收敛进 {@code AgentGovernanceAssembler#contextFor}，
      * 理由一样：多 Agent 编排器走的是同一份实现，
      * 两条路径的 {@code (userId, sessionId)} 口径必须一致，
      * 否则同一个会话在不同路径上会落到框架的不同状态槽位。
@@ -522,7 +522,7 @@ public class MvpAgentFactory {
     /**
      * 生效的系统提示词 = 内置提示词 + 运行期事实注入。
      *
-     * <p>customer_work 也这么做：模型训练知识有时间滞后，不注入当前日期，
+     * <p>生产级客服系统也这么做：模型训练知识有时间滞后，不注入当前日期，
      * 模型会把合法单号推理成「未来日期，不合逻辑」而拒查。
      */
     public String systemPrompt() {

@@ -17,7 +17,7 @@ import java.util.Optional;
 import java.util.concurrent.ThreadLocalRandom;
 
 /**
- * 投诉工单（对齐 customer_work 的 {@code ComplaintTools#fileComplaint/queryComplaint}）。
+ * 投诉工单（对齐生产级客服系统的 {@code ComplaintTools#fileComplaint/queryComplaint}）。
  *
  * <p><b>只建单，不解决</b>：写一行 {@code cs_complaint}（status=PENDING、handler 为空）。
  * 工单存在 <b>≠</b> 有人接手 <b>≠</b> 问题解决 —— 更不能承诺处理时限。</p>

@@ -67,14 +67,14 @@ public record RagProperties(
     /** ★ 站 32：单条命中块注入上下文的字符上限（默认）。 */
     private static final int DEFAULT_INJECTION_MAX_CHARS = 800;
     /**
-     * 最终进 LLM 的条数（漏斗第三段，ragent 叫 {@code contextTopK}）。
+     * 最终进 LLM 的条数（漏斗第三段，参考实现叫 {@code contextTopK}）。
      *
      * <p>★ 站 27：以前一个 {@code topK} 同时当「召回条数」与「最终条数」用
      * ⇒ 模型多要几条，检索就少召几条（<b>要得多反而拿得少</b>）。</p>
      */
     private static final int DEFAULT_TOP_K = 3;
     /**
-     * 每通道的召回条数（漏斗第一段，ragent 叫 {@code recallBudget}）。
+     * 每通道的召回条数（漏斗第一段，参考实现叫 {@code recallBudget}）。
      *
      * <p>【实测】站 27：这是「要多召回」的那一段 —— 与最终条数<b>解耦</b>，
      * 候选池（第二段）再从中挑，最后裁到 {@code contextTopK}。</p>
@@ -114,7 +114,7 @@ public record RagProperties(
     private static final String DEFAULT_KEYWORD_CHANNEL = "bigram";
     /**
      * RRF 平滑常数：教科书取 60；本站按候选池量级实测扫描后取 <b>20</b>
-     * （理由同 ragent：候选池只有 20~40 条，k=60 会把头尾名次的分数差拉平；
+     * （理由同参考实现：候选池只有 20~40 条，k=60 会把头尾名次的分数差拉平；
      *   【实测】k 取 10/20/60 在向量权重 ≥3 时结果完全一样）。
      */
     private static final int DEFAULT_RRF_K = 20;
@@ -183,7 +183,7 @@ public record RagProperties(
     }
 
     /**
-     * ★ 站 27：<b>漏斗单调不变式的启动期校验</b>（照 ragent 的 {@code SearchChannelProperties}）。
+     * ★ 站 27：<b>漏斗单调不变式的启动期校验</b>（照参考实现的 {@code SearchChannelProperties}）。
      *
      * <p>不变式：{@code recallBudget ≥ contextTopK} 且 {@code candidateLimit ≥ contextTopK}。
      * 违反 ⇒ <b>启动即失败并说明怎么改</b> ——

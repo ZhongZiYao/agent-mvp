@@ -17,7 +17,7 @@ import java.time.LocalDateTime;
  * 这带来一个后果 —— <b>「让某个用户已签发的所有令牌立即失效」做不到</b>
  * （退出登录只能清客户端的 token，别人捡到旧 token 仍然能用）。</p>
  *
- * <p>解法（customer_work 的做法）：在 JWT 里带一个 {@code epoch} claim，
+ * <p>解法（生产级客服系统的做法）：在 JWT 里带一个 {@code epoch} claim，
  * 验签时与库里的 {@code sessionEpoch} 比对；
  * 「踢人」就是把库里的 epoch 加一 ⇒ 所有旧令牌瞬间失效。</p>
  *

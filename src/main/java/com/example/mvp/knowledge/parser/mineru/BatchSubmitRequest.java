@@ -3,7 +3,7 @@ package com.example.mvp.knowledge.parser.mineru;
 /**
  * ★ 站 30：<b>申请上传链接的请求体</b>（单文件）。
  *
- * <p>★ 参照 ragent 的 {@code core/parser/mineru/BatchSubmitRequest.java}。
+ * <p>★ 参照参考实现的 {@code core/parser/mineru/BatchSubmitRequest.java}。
  * 真实请求 JSON 由 {@link MinerUClient#requestUpload} 构造，字段名按 MinerU 官方：</p>
  * <pre>
  * {

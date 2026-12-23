@@ -59,7 +59,7 @@ class TextSplitterTest {
     @Test
     @DisplayName("站30-05：★ 被换行拆开的 URL 被修复")
     void brokenUrlIsRepaired() {
-        // ★ 切点后紧跟 '/' 才是「URL 被换行拆开」（ragent 的判定规则）
+        // ★ 切点后紧跟 '/' 才是「URL 被换行拆开」（参考实现的判定规则）
         String text = "详见 https://example.com/policy\n/doc 页面上的说明。";
         String normalized = TextSplitter.normalize(text);
         assertTrue(normalized.contains("https://example.com/policy/doc"),

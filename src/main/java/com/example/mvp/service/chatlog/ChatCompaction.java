@@ -3,9 +3,9 @@ package com.example.mvp.service.chatlog;
 /**
  * 一次上下文压缩的留痕（领域对象）—— <b>站 11 阶段 B6</b>。
  *
- * <p>结构对齐 ragent 的 {@code t_agent_context_compaction}：每压缩一次留一行。
+ * <p>结构对齐参考实现的 {@code t_agent_context_compaction}：每压缩一次留一行。
  * <b>最新一行的 {@link #summary} 就是这个会话的会话摘要</b>（B5）——
- * 所以本项目没有再单建一张「会话摘要表」（ragent 分两张表是因为它的摘要另有用途）。</p>
+ * 所以本项目没有再单建一张「会话摘要表」（参考实现分两张表是因为它的摘要另有用途）。</p>
  *
  * @param sessionId         会话号
  * @param userId            归属用户

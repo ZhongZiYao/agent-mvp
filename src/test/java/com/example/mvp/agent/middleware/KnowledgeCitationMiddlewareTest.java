@@ -33,7 +33,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * ① 引用列表是<b>中间件级字段</b> ⇒ 跨轮跨用户累积（同问题连问 3 轮，来源从 3 条涨到 6 条）；
  * ② 用户不需要看到文件路径。</p>
  *
- * <p>现在的口径（用户定，对齐 customer_work）：<b>出处只落 {@code answer_evidence} 列</b>，
+ * <p>现在的口径（用户定，对齐生产级客服系统）：<b>出处只落 {@code answer_evidence} 列</b>，
  * 模型自述的「（来源：X）」也从正文里剥掉。</p>
  */
 class KnowledgeCitationMiddlewareTest {

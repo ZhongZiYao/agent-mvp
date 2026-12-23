@@ -17,7 +17,7 @@ import java.time.LocalDateTime;
  * <p><b>⚠️ 状态语义（工具描述里必须原样传达给模型）</b>：
  * {@code APPLYING}（申请中）≠ {@code APPROVED}（审核通过）≠ {@code REFUNDED}（资金已退）。
  * <b>「申请受理」不代表「退款获批」，更不代表「资金到账」</b> ——
- * 这正是 customer_work 那句「申请受理不代表退款获批或资金到账」的落点。</p>
+ * 这正是生产级客服系统那句「申请受理不代表退款获批或资金到账」的落点。</p>
  */
 @TableName("cs_refund")
 public class RefundPO {

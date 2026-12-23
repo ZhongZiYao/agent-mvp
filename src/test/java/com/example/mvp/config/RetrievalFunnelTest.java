@@ -13,7 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * <h3>为什么要有这条门禁</h3>
  * <p>【实测，2026-12-09】改之前，<b>一个 {@code topK} 同时当「召回条数」与「最终条数」用</b>
  * ⇒ 模型多要几条，检索就少召几条 ⇒ <b>「要得多反而拿得少」</b>。
- * ragent 那边早就把这条拆成了三段（{@code RetrievalBudget}：
+ * 参考实现那边早就把这条拆成了三段（{@code RetrievalBudget}：
  * {@code recallBudget → candidateLimit → contextTopK}）并做启动期校验，
  * 本站现在照抄这个形状。</p>
  *
@@ -33,7 +33,7 @@ class RetrievalFunnelTest {
     void validFunnelPasses() {
         assertDoesNotThrow(() -> properties(3, 10).validateFunnel(6),
                 "10 ≥ 3 且 6 ≥ 3 ⇒ 漏斗合法");
-        // 边界：相等也合法（ragent 的不变式是 ≥）
+        // 边界：相等也合法（参考实现的不变式是 ≥）
         assertDoesNotThrow(() -> properties(3, 3).validateFunnel(3));
     }
 

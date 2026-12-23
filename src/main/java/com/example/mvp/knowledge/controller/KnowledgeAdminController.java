@@ -31,7 +31,7 @@ import java.util.Map;
  * <h3>★ 这个面在 agent-mvp 里，不另起 admin 应用</h3>
  * <p>理由：写侧与读侧<b>同应用同库</b>（{@code cs_knowledge} 与
  * {@code cs_knowledge_vector} 都在这个 PG 里）⇒ 上传后写块与建索引
- * <b>没有跨库事务问题</b>；另起一个 admin 应用（像 customer_work 那样）
+ * <b>没有跨库事务问题</b>；另起一个 admin 应用（像生产级客服系统那样）
  * 会把 RAG 的写侧与读侧拆到两个进程，事务边界立刻变复杂。</p>
  */
 @RestController

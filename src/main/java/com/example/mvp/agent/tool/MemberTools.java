@@ -7,7 +7,7 @@ import io.agentscope.core.tool.Tool;
 import io.agentscope.core.tool.ToolParam;
 
 /**
- * 会员与账号工具组（站 51，对齐 customer_work 的 {@code MemberTools}）。
+ * 会员与账号工具组（站 51，对齐生产级客服系统的 {@code MemberTools}）。
  *
  * <p><b>身份从 {@code RuntimeContext} 来，不从参数来</b>（与 {@code OrderTools} 同一纪律）：
  * 这三个工具<b>没有 userId 参数</b> —— 身份只能来自已鉴权上下文，

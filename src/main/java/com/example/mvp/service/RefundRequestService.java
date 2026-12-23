@@ -15,7 +15,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.concurrent.ThreadLocalRandom;
 
 /**
- * 退款申请登记（站 50，对齐 customer_work 的 {@code submitRefund}）。
+ * 退款申请登记（站 50，对齐生产级客服系统的 {@code submitRefund}）。
  *
  * <p><b>只登记，不执行</b>：写一行 {@code cs_refund}（status=APPLYING、approver 为空），
  * 等人工复核。刻意<b>不</b>接支付渠道、不扣款 ——

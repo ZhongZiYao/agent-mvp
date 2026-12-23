@@ -13,8 +13,8 @@ import java.util.List;
  * 但它有<b>自己的处置分档</b>与<b>自己的兜底话术</b> ——
  * 塞进同一个 record 会让「一个 record 装三件不相干的事」这条线继续变长。</p>
  *
- * <p><b>对照 customer_work</b>：那边对应 {@code SensitiveWordProperties}
- * （{@code customer-work.sensitive-word.*}），词表来自后台维护的词库
+ * <p><b>对照生产级客服系统</b>：那边对应 {@code SensitiveWordProperties}
+ * （{@code 生产级客服系统.sensitive-word.*}），词表来自后台维护的词库
  * （{@code SensitiveWordStore} + 定时刷新）。本 demo 只做<b>配置词表</b> ——
  * 词库后台是另一个工程量（站 55 不做，理由见站次文档）。</p>
  *

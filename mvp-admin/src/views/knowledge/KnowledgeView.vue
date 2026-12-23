@@ -34,8 +34,8 @@ const store = useKnowledgeStore()
  * ★ 站 30：支持的文件类型 —— 与后端【解析器注册表】的口径一致。
  *
  * <p>⚠️ **Excel（xls / xlsx）现在不在清单里**：站 28 是「Tika 抽纯文本」，
- * 什么都能抽一点；站 30 照 ragent 改成「每个格式有专属解析器」，
- * 而 Excel 需要 POI 解析器（ragent 有 {@code ExcelDocumentParser}，本站还没搬）
+ * 什么都能抽一点；站 30 照参考实现改成「每个格式有专属解析器」，
+ * 而 Excel 需要 POI 解析器（参考实现有 {@code ExcelDocumentParser}，本站还没搬）
  * ⇒ **注册表不认领它 ⇒ 上传会被明确拒**。
  * 清单与后端必须一致，否则就是「界面说支持、后端拒收」。</p>
  *

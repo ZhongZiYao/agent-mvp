@@ -18,11 +18,11 @@ import java.time.Duration;
 /**
  * ★ 站 30：<b>MinerU SaaS HTTP 客户端</b>（本地文件批量上传解析链路）。
  *
- * <h3>★ 参照 ragent 的
- * {@code rag/src/main/java/com/nageoffer/ai/ragent/core/parser/mineru/MinerUClient.java}</h3>
+ * <h3>★ 参照参考实现的
+ * {@code rag/src/main/java/com/nageoffer/ai/参考实现/core/parser/mineru/MinerUClient.java}</h3>
  *
- * <h3>★ 与 ragent 的差异：okhttp ⇒ JDK {@code java.net.http.HttpClient}</h3>
- * <p>ragent 用 okhttp（{@code syncHttpClient} Bean）；<b>本项目没有 okhttp 依赖</b>，
+ * <h3>★ 与参考实现的差异：okhttp ⇒ JDK {@code java.net.http.HttpClient}</h3>
+ * <p>参考实现用 okhttp（{@code syncHttpClient} Bean）；<b>本项目没有 okhttp 依赖</b>，
  * 而 JDK 21 自带 {@code java.net.http.HttpClient} ⇒ 直接用它，不引新依赖
  * （本项目的纪律：<b>不引入新依赖</b>）。四个接口的报文格式、鉴权方式、
  * 「预签名 PUT 不带 Content-Type/Authorization」的约束全部照搬。</p>
@@ -212,7 +212,7 @@ public class MinerUClient {
     /**
      * ★ 站 30：<b>Agent 轻量 API</b> —— 申请上传地址（免 Token，按 IP 限频）。
      *
-     * <p>★ MinerU 官方有两套接口：精准解析 API（要 Token，ragent 用的那套）与
+     * <p>★ MinerU 官方有两套接口：精准解析 API（要 Token，参考实现用的那套）与
      * <b>Agent 轻量 API</b>（免登录，≤10MB / ≤20页 / 只出 Markdown）。
      * 没有 Key 时用这一套，<b>仍然不是 Tika</b>（拿回来的仍是 Markdown ⇒ 照样能切块）。</p>
      *

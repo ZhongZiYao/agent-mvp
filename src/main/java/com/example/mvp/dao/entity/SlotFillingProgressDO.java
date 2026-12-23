@@ -11,7 +11,7 @@ import java.time.LocalDateTime;
  *
  * <p>它是「多轮任务态」的落点：模型靠对话历史记住已问过什么，
  * 而历史会被裁剪 ⇒ 收集进度必须自己落库。
- * 与 customer_work 的 SlotFillingProgress 同构。</p>
+ * 与生产级客服系统的 SlotFillingProgress 同构。</p>
  */
 @TableName("cs_slot_filling_progress")
 public class SlotFillingProgressDO {

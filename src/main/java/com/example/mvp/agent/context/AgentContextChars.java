@@ -34,7 +34,7 @@ import java.util.List;
  * 站 32 加的「单条命中块 800 字封顶」只管住了<b>一次</b>检索，
  * 而<b>跨轮累积</b>（聊得越久，工具结果堆得越多）没有任何闸门。</p>
  *
- * <h3>口径定义（对齐 ragent 的 {@code AgentContextChars}）</h3>
+ * <h3>口径定义（对齐参考实现的 {@code AgentContextChars}）</h3>
  * <table border="1">
  *   <caption>各内容块的计法</caption>
  *   <tr><th>块类型</th><th>计入</th></tr>

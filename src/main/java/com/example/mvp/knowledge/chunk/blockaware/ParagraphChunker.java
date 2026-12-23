@@ -11,7 +11,7 @@ import java.util.List;
 /**
  * ★ 站 30：<b>段落块分块器</b> —— 优先整段保留，超出容忍上限才降级切。
  *
- * <p>★ 参照 ragent 的 {@code core/chunk/blockaware/ParagraphChunker}：
+ * <p>★ 参照参考实现的 {@code core/chunk/blockaware/ParagraphChunker}：
  * 切分一律委托 {@link TextSplitter}（由它做边界回溯与文本归一化），
  * 本类不自行按下标截断。</p>
  */

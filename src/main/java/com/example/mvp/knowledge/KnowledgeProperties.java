@@ -7,7 +7,7 @@ import java.time.Duration;
 /**
  * ★ 站 28：<b>知识管理面</b>的装配参数（上传 → 解析 → 异步切块 → 索引）。
  *
- * <p>形状照 ragent 的知识管理面（两阶段：上传快、切块慢），
+ * <p>形状照参考实现的知识管理面（两阶段：上传快、切块慢），
  * 但实现是自己的（它带 MinIO + RocketMQ + Tika 一整套，我们只要这三样）。</p>
  *
  * @param storageType     存储实现：minio / none（none ⇒ 上传功能不可用）

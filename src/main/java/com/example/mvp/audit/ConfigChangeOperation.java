@@ -1,7 +1,7 @@
 package com.example.mvp.audit;
 
 /**
- * ★ 站 97：<b>操作类型</b>（对齐 ragent 的 {@code BizChangeOperationType}）。
+ * ★ 站 97：<b>操作类型</b>（对齐参考实现的 {@code BizChangeOperationType}）。
  *
  * <p>★ 为什么把 {@code REINDEX} 单列：重建索引<b>不改原文</b>，只改派生索引
  * ⇒ 它与「上传 / 删除」在归因上不是一回事（原文没变，但检索结果变了）⇒ 必须能分开看。</p>

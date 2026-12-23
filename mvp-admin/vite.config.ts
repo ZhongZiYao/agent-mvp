@@ -88,7 +88,7 @@ export default defineConfig({
     environment: 'happy-dom',
   },
   server: {
-    // 5181 = mvp-admin（5174=customer-admin-web、5175=customer-work-app、5176=mvp-web）
+    // 5181 = mvp-admin（5176 = mvp-web；5174 / 5175 被本机另外两个前端应用占用 ⇒ 错开避免端口打架）
     port: 5181,
     host: '0.0.0.0',
     proxy: {

@@ -17,7 +17,7 @@ import java.time.Duration;
  *
  * <h3>这一站回答的问题</h3>
  * <p>边界清单站 5 的第 1 问是：「{@code AgentStateStore} 框架只给接口，
- * {@code InMemory} / {@code JsonFile} 两个实现够不够？customer_work 自建的 Redis 版能不能替掉？
+ * {@code InMemory} / {@code JsonFile} 两个实现够不够？生产级客服系统自建的 Redis 版能不能替掉？
  * <b>版本号 CAS 谁来做</b>（框架默认实现返回 {@code -1} = 不支持版本）？」
  *
  * <h3>实测结清（2026-12-07，javap 反编译核实，非记忆）</h3>

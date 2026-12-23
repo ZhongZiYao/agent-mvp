@@ -39,7 +39,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
  *       {@code maxRetries} 推导出来的那个 {@code executionConfig} 就被<b>整体替换</b>了。</li>
  * </ol>
  *
- * <p><b>为什么这条值得钉住</b>：customer_work 自建了 {@code ResilientChatModel}
+ * <p><b>为什么这条值得钉住</b>：生产级客服系统自建了 {@code ResilientChatModel}
  * （在 Model 装饰器层重试），而底层 {@code OpenAIChatModel} 又会按
  * {@code executionConfig} 重试 —— <b>两层叠起来，总尝试数是乘积</b>，
  * 且每一次重试都是一次完整的 HTTP 请求（token 成本同步放大）。

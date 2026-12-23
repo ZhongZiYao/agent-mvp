@@ -19,7 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * ★ 站 30：<b>MinerU Agent 轻量 API</b>（免 Token）+ <b>同 bucket 兜底下载</b>的契约用例。
  *
- * <p>★ 为什么要这条通路：MinerU 官方有两套接口 —— 精准解析 API（要 Token，ragent 用的那套）
+ * <p>★ 为什么要这条通路：MinerU 官方有两套接口 —— 精准解析 API（要 Token，参考实现用的那套）
  * 与 Agent 轻量 API（免登录、≤10MB / ≤20页 / 只出 Markdown）。
  * 没有 Token 时走轻量 API，<b>拿回来的仍是 Markdown ⇒ 照样切得出结构化的块</b>，
  * 而不是退回 Tika 那种"按视觉行碎成一片"的解析。</p>

@@ -24,7 +24,7 @@ import java.util.Map;
 /**
  * ★ 站 32 阶段二：<b>裁决器</b> —— 决定「这一批对话里有什么值得长期记住」。
  *
- * <p>形状对齐 ragent 的 {@code AgentMemoryJudge}。</p>
+ * <p>形状对齐参考实现的 {@code AgentMemoryJudge}。</p>
  *
  * <h3>★ 为什么用「模型裁决」而不是「规则抽取」</h3>
  * <p>「什么值得长期记住」是<b>语义判断</b>：
@@ -219,7 +219,7 @@ public class LongTermMemoryJudge {
         }
         sb.append("\n【本批发言】\n");
         // ★ 站 32 阶段九.6：这一段必须带 id —— 模型要自己指认「这条事实出自哪句话」，
-        //   服务端才能校验它属于本批（对齐 ragent 的 sourceMessageId + requireSource）。
+        //   服务端才能校验它属于本批（对齐参考实现的 sourceMessageId + requireSource）。
         for (ChatMessage msg : batch) {
             sb.append("- ").append(msg.messageId()).append("：").append(msg.content()).append('\n');
         }
@@ -296,10 +296,10 @@ public class LongTermMemoryJudge {
         }
         // ★ 站 32 阶段九.6：把模型原文打进日志 ——
         //   「模型到底给没给 sourceMessageId / 给的是不是本批里的 id」只能从这里看。
-        //   （对齐 ragent 的「长期记忆裁决原文」日志；解析失败时也要看得到原文。）
+        //   （对齐参考实现的「长期记忆裁决原文」日志；解析失败时也要看得到原文。）
         log.info("[memory] 长期记忆裁决原文：{}", raw);
         // ★ 站 32 阶段九.6：来源消息号由【模型选】，服务端校验它属于本批。
-        //   （对齐 ragent：模型选 sourceMessageId，服务端 requireSource 校验 ∈ 本批。）
+        //   （对齐参考实现：模型选 sourceMessageId，服务端 requireSource 校验 ∈ 本批。）
         //   ⚠️ 旧写法是「所有决策的来源统一填本批最后一条」⇒ 一批多条消息时全部错位。
         Map<String, ChatMessage> byMessageId = new LinkedHashMap<>();
         for (ChatMessage msg : batch) {

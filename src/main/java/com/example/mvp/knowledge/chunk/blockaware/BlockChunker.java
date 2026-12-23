@@ -8,7 +8,7 @@ import java.util.List;
 /**
  * ★ 站 30：<b>按块类型分块的接口</b>。
  *
- * <p>★ 参照 ragent 的 {@code core/chunk/blockaware/BlockChunker}：
+ * <p>★ 参照参考实现的 {@code core/chunk/blockaware/BlockChunker}：
  * 注册键是 Block 的<b>精确 Class</b>，分块器与块类型一一对应；
  * 找不到 chunker 就抛异常（不静默跳过）—— 否则「某类内容没被切进去」这种问题
  * 只会表现为「召不回来」，极难查。</p>

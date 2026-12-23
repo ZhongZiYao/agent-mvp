@@ -18,7 +18,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * ★ 站 32 阶段一：<b>工具结果裁剪器</b>（对齐 ragent 的 {@code AgentContextTrimmer}）。
+ * ★ 站 32 阶段一：<b>工具结果裁剪器</b>（对齐参考实现的 {@code AgentContextTrimmer}）。
  *
  * <p>本类钉住七件事：① 只裁【老】的工具结果；② 占位带「原长/原入参/可重新调用」；
  * ③ 配对 id 不丢；④ 消息条数不变；⑤ 非白名单工具不裁；⑥ 已裁过的块不重复裁；

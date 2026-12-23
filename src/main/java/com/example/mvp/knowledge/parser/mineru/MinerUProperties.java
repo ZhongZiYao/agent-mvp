@@ -5,15 +5,15 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 /**
  * ★ 站 30：<b>MinerU SaaS 配置</b>。
  *
- * <p>★ 参照 ragent 的 {@code core/parser/mineru/MinerUProperties.java}，
+ * <p>★ 参照参考实现的 {@code core/parser/mineru/MinerUProperties.java}，
  * 但<b>配置前缀改成本项目的 {@code mvp.*}</b>（与 {@code mvp.knowledge}、{@code mvp.rag} 一致）。</p>
  *
- * <h3>★ 与 ragent 的差异</h3>
+ * <h3>★ 与参考实现的差异</h3>
  * <ul>
- *   <li>前缀：ragent 是 {@code mineru.*}，本项目是 {@code mvp.mineru.*}；</li>
- *   <li>Key 的环境变量名：ragent 是 {@code MINERU_API_KEY}，本项目是 {@code MVP_MINERU_API_KEY}；</li>
+ *   <li>前缀：参考实现是 {@code mineru.*}，本项目是 {@code mvp.mineru.*}；</li>
+ *   <li>Key 的环境变量名：参考实现是 {@code MINERU_API_KEY}，本项目是 {@code MVP_MINERU_API_KEY}；</li>
  *   <li><b>去掉了分布式信号量相关配置</b>（{@code concurrencyLimit} / {@code semaphoreName} / …）——
- *       ragent 用 Redisson 的可过期信号量跨实例限流，本项目没有 Redisson，
+ *       参考实现用 Redisson 的可过期信号量跨实例限流，本项目没有 Redisson，
  *       留着一堆不生效的配置项比没有更危险（看配置以为限流生效了）。</li>
  * </ul>
  *
@@ -56,11 +56,11 @@ public class MinerUProperties {
      * <ul>
      *   <li><b>精准解析 API</b>（{@code /api/v4/…}）：<b>需要 Token</b>，
      *       ≤200MB / ≤600页 / 批量 ≤50 / 输出 zip（Markdown + JSON，可导出 docx·html·latex），
-     *       支持表格与公式识别 —— ★ <b>ragent 用的就是这一套</b>；</li>
+     *       支持表格与公式识别 —— ★ <b>参考实现用的就是这一套</b>；</li>
      *   <li><b>Agent 轻量 API</b>（{@code /api/v1/agent/…}）：<b>免登录</b>（按 IP 限频），
      *       ≤10MB / ≤20页 / 单文件 / 只输出 Markdown（CDN 链接）—— <b>没有 Key 也能用</b>。</li>
      * </ul>
-     * ⇒ 默认：有 Key 走精准模式（与 ragent 一致）；没 Key 走轻量模式
+     * ⇒ 默认：有 Key 走精准模式（与参考实现一致）；没 Key 走轻量模式
      * （★ <b>仍然不是 Tika</b>：轻量模式给的也是 Markdown ⇒ 照样切得出结构化的块）。
      * 关掉这个开关 ⇒ 没 Key 就明确失败。</p>
      */

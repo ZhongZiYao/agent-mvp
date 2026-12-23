@@ -29,7 +29,7 @@ import java.util.List;
  * 分类器补的就是这一段：<b>规则是 baseline，分类器是增强</b>。</p>
  *
  * <h3>★ 为什么单独建 Agent，绝不复用主 Agent</h3>
- * <p>这是 customer_work 踩过的坑（2026-09-24 那批），照搬结论：</p>
+ * <p>这是生产级客服系统踩过的坑（2026-09-24 那批），照搬结论：</p>
  * <ul>
  *   <li><b>不能复用主 Agent</b>：主 Agent 带着全部业务工具，分类时模型能直接调用
  *       {@code cancelOrder} / {@code submitReturn} 这类写操作 —— 分类本该是「只判断」，
@@ -41,7 +41,7 @@ import java.util.List;
  * </ul>
  *
  * <h3>★ 为什么只挂「入站注入防护」，不挂全套治理件</h3>
- * <p>这是本项目与 customer_work 的一处<b>刻意分歧</b>，理由是产物形态不同：</p>
+ * <p>这是本项目与生产级客服系统的一处<b>刻意分歧</b>，理由是产物形态不同：</p>
  * <ul>
  *   <li>分类器的产物是<b>结构化 JSON</b>，不是给用户看的文本 ⇒
  *       引用标注（{@code KnowledgeCitationMiddleware}）会把出处块塞进 JSON、
@@ -49,7 +49,7 @@ import java.util.List;
  *       —— 两者都会<b>破坏结构化输出</b>；</li>
  *   <li>分类器<b>不调业务工具</b> ⇒ 工具风险授权 / 工具入参护栏 / 工具结果整形 / 工具面按需激活
  *       在它身上全无意义；</li>
- *   <li>⚠️ <b>自我纠错那条坑必须记住</b>：customer_work 的分类器输出里，
+ *   <li>⚠️ <b>自我纠错那条坑必须记住</b>：生产级客服系统的分类器输出里，
  *       {@code summary} 转述了用户原话（"用户反映客服称已退款但未到账"），
  *       结果命中了答复安全闸门的关键词，在 {@code intent:<会话>} 上建出一张
  *       <b>没人能接到用户的工单</b>。本项目对应的那件是 {@code SelfCorrectionMiddleware}
@@ -63,7 +63,7 @@ import java.util.List;
  * 全部降级为 {@link IntentClassification#fallback}，由调用方回落到关键词规则。
  * <b>任何情况下都不能比改造前更差</b>。</p>
  *
- * <p>⚠️ 对照 customer_work：那边降级是落到 {@code other} 并转人工；
+ * <p>⚠️ 对照生产级客服系统：那边降级是落到 {@code other} 并转人工；
  * 本项目不转人工 —— 转人工在本项目是一条<b>有副作用</b>的路（建工单），
  * 分类失败就转人工会把「模型抖了一下」变成「骚扰用户」。</p>
  */
@@ -282,7 +282,7 @@ public class IntentClassifier {
      *
      * <p>⚠️ <b>空工具集</b>是刻意的：结构化输出工具由框架在
      * {@code call(msg, Class, ctx)} 时临时注入；带着业务工具则等于让模型在分类阶段
-     * 就能调用写操作（customer_work 的教训）。</p>
+     * 就能调用写操作（生产级客服系统的教训）。</p>
      *
      * <p>⚠️ <b>不挂 stateStore</b>：分类状态不落库，也不进真实会话。</p>
      */

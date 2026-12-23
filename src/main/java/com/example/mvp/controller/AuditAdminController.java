@@ -12,7 +12,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.Map;
 
 /**
- * ★ 站 97：<b>配置变更审计</b>的查询端点（对齐 ragent 的 BizChangeLog 查询）。
+ * ★ 站 97：<b>配置变更审计</b>的查询端点（对齐参考实现的 BizChangeLog 查询）。
  *
  * <p>★ 与 {@code cs_audit_log}（对话链路审计）是<b>两笔账</b>：
  * 这一笔答「<b>谁在什么时候改了什么</b>」⇒ 没有它，

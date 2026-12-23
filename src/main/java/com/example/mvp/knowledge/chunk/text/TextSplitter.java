@@ -3,7 +3,7 @@ package com.example.mvp.knowledge.chunk.text;
 /**
  * ★ 站 30：<b>边界感知的文本切分</b> —— 切点落在自然边界，而不是按下标硬切。
  *
- * <h3>★ 参照 ragent 的 {@code core/chunk/text/TextSplitter}</h3>
+ * <h3>★ 参照参考实现的 {@code core/chunk/text/TextSplitter}</h3>
  * <p>边界回溯顺序：<b>换行 → 中文句末标点 → 英文句末标点</b>；
  * 另外做两件归一化：<b>修复被换行拆开的 URL</b>、<b>合并中文词的软换行</b>
  * （"商\n保通" → "商保通"）。</p>

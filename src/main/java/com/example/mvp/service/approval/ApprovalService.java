@@ -39,7 +39,7 @@ import java.util.Optional;
  * 用户侧文案里也一直这么写（「审核已通过，等待退款执行（资金尚未到账…）」）——
  * 这一站<b>不改变</b>这条纪律，只是把「谁批的」补上，让用户问得出确切答案。</p>
  *
- * <h3>对齐 customer_work 的 {@code approval} 能力</h3>
+ * <h3>对齐生产级客服系统的 {@code approval} 能力</h3>
  * <p>那边也有 {@code ApprovalStatus} / {@code ApprovalRequest} / {@code ApprovalStore.decide}，
  * 但它把审批对象存在<b>独立的审批表</b>里；本项目直接用<b>业务表自己的</b>状态列
  * —— 少一层同步（审批表与业务表的双写风险），代价是每个业务域要实现一个 {@link ApprovalTarget}。</p>

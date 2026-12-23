@@ -16,7 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * 站 9：<b>会话串行锁</b>的测试。
  *
  * <p>核心断言两条：<b>同会话互斥</b>、<b>引用计数归零即摘除</b>
- * （后者是 customer_work 注释里写明的真实内存泄漏防线）。</p>
+ * （后者是生产级客服系统注释里写明的真实内存泄漏防线）。</p>
  */
 class SessionLockTest {
 

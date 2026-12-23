@@ -38,7 +38,7 @@ import java.util.UUID;
 /**
  * ★ 站 28：<b>知识管理面</b>的上传 / 状态 / 重切 / 删除。
  *
- * <h3>★ 两阶段（照 ragent 的形状）</h3>
+ * <h3>★ 两阶段（照参考实现的形状）</h3>
  * <pre>
  *   ① 上传（同步、快）：校验 → MIME 识别 → 存对象存储 → 文档行落库 → 投递切块任务
  *   ② 切块（异步、慢）：消费消息 → 解析 → 抽规则 → 写规则 → 增量索引 → 更新状态
@@ -48,7 +48,7 @@ import java.util.UUID;
  * <h3>★ 失败发生在【第一个副作用之前】</h3>
  * <p>「不支持的文件类型」「文件太大」这些校验<b>在存文件之前</b>做完 ⇒
  * 不会留下「存了文件但永远切不出块」的孤儿文档
- * （ragent 那边也是这个纪律：{@code canParse} 不通过 ⇒ 删掉刚落的文件 + 拒绝）。</p>
+ * （参考实现那边也是这个纪律：{@code canParse} 不通过 ⇒ 删掉刚落的文件 + 拒绝）。</p>
  */
 @Service
 @ConditionalOnProperty(name = "mvp.knowledge.enabled", havingValue = "true")

@@ -19,7 +19,7 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * 鉴权端点 —— 注册 / 登录 / 当前用户 / 登出。
  *
- * <h3>★ 端点划分（照 customer_work）</h3>
+ * <h3>★ 端点划分（照生产级客服系统）</h3>
  * <ul>
  *   <li>{@code /api/auth/register}、{@code /api/auth/login} —— <b>公开</b>（拦截器不拦）</li>
  *   <li>{@code /api/auth/me}、{@code /api/auth/logout} —— 需登录态</li>

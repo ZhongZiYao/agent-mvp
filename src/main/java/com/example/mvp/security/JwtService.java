@@ -20,7 +20,7 @@ import java.util.Optional;
 /**
  * 登录态 JWT 的签发与校验 —— HS256 自签自验。
  *
- * <h3>★ 密钥为什么要做 SHA-256 派生（照 customer_work 的做法）</h3>
+ * <h3>★ 密钥为什么要做 SHA-256 派生（照生产级客服系统的做法）</h3>
  * <p>jjwt 的 HS256 要求密钥至少 256 bit，配置里写短了会抛
  * {@code WeakKeyException} —— <b>而运维配的密钥长度是他们的自由</b>。
  * 统一做一次 SHA-256 摘要 ⇒ 任何长度的配置密钥都派生出 256 bit 定长签名密钥。

@@ -1,7 +1,7 @@
 package com.example.mvp.audit;
 
 /**
- * ★ 站 97：<b>变更对象类别</b>（对齐 ragent 的 {@code BizChangeBizType}）。
+ * ★ 站 97：<b>变更对象类别</b>（对齐参考实现的 {@code BizChangeBizType}）。
  *
  * <p>★ 为什么用枚举而不是自由文本：看板要按类别聚合（「知识改了 N 次 / 提示词改了 M 次」），
  * 自由文本会让聚合口径随写的人漂移。</p>

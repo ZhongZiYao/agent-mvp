@@ -30,7 +30,7 @@ import java.util.concurrent.atomic.AtomicLong;
  * {@code (userId, sessionId, key)} —— 参数名取自官方
  * {@code MysqlAgentStateStore} 的 LocalVariableTable（javap 实测，非猜测）。
  * <b>这三个值任一不同，就是不同的状态槽位</b>。
- * customer_work 那边把这一点写进了注释：
+ * 生产级客服系统那边把这一点写进了注释：
  * 「绝不能写成常量 —— 写成常量会让所有用户共用一份对话历史」。
  *
  * <p><b>版本化</b>：框架的 default 实现是

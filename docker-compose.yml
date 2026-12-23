@@ -8,7 +8,7 @@
 # ★ 站 10：MySQL → PostgreSQL
 #   换库原因（实测 + 选型）：
 #     ① RAG 与向量存储：pgvector 提供 vector 类型 + HNSW 索引，MySQL 8 没有原生向量类型；
-#        做法照搬 ragent（resources/docker/dev-infra.compose.yaml + resources/database/schema_pg.sql）。
+#        做法照搬参考实现（resources/docker/dev-infra.compose.yaml + resources/database/schema_pg.sql）。
 #     ② 字符集：PG 的数据库编码固定 UTF-8，不存在 MySQL 那套四层协商 ——
 #        站 9 在 MySQL 上踩过「官方镜像加载 init 脚本时客户端按 latin1 声明字节
 #        ⇒ 种子数据中文双重编码」的坑（实测复现），换到 PG 后这类 bug 从根上消失。
@@ -106,8 +106,8 @@ services:
       timeout: 5s
       retries: 20
 
-  # ── RocketMQ 5.2.0（异步切块的消息通道，照 ragent 的 dev-infra 栈）──────
-  # ⚠️ 为什么不用 Redis Streams 顶替：用户要的是 ragent 的做法（真 MQ + 消费者）⇒
+  # ── RocketMQ 5.2.0（异步切块的消息通道，照参考实现的 dev-infra 栈）──────
+  # ⚠️ 为什么不用 Redis Streams 顶替：用户要的是参考实现的做法（真 MQ + 消费者）⇒
   #    RocketMQ 自带重试 / 死信 / 事务消息，这正是「上传后异步切块」需要的语义。
   rmqnamesrv:
     image: apache/rocketmq:5.2.0

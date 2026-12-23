@@ -3,7 +3,7 @@ package com.example.mvp.knowledge.chunk.model;
 /**
  * ★ 站 30：<b>分块预算</b> —— 用户唯一可配的分块自由度。
  *
- * <p>参照 ragent 的 {@code core/chunk/model/ChunkBudget}：
+ * <p>参照参考实现的 {@code core/chunk/model/ChunkBudget}：
  * <b>切法由文档结构唯一决定</b>，用户只控制体量与冗余度；
  * per-Block 的细粒度参数（列表项上限等）不对外暴露，保持为各 chunker 的内部常量。</p>
  *

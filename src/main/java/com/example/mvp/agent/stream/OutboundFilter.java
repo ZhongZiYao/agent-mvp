@@ -15,7 +15,7 @@ import java.util.concurrent.atomic.AtomicReference;
  * <p>AgentScope core 给的是一整套 {@link AgentEvent}（文本增量、思考增量、工具调用、
  * 工具结果、最终结果、子智能体事件……）。<b>哪些该给用户看，是我们决定的</b>。
  *
- * <p><b>对照 customer_work</b>：那边是 {@code CustomerServiceService#streamFromAgent}，
+ * <p><b>对照生产级客服系统</b>：那边是 {@code CustomerServiceService#streamFromAgent}，
  * 三条规则一模一样：
  * <ol>
  *   <li><b>丢子智能体事件</b>（{@code event.getSource() != null}）—— 子智能体的正文
@@ -25,7 +25,7 @@ import java.util.concurrent.atomic.AtomicReference;
  *       此时不能因为「没有 delta」就让用户看到空白。</li>
  * </ol>
  *
- * <p><b>这条过滤链是「能力只接在一条路上」的高发区</b>：customer_work 已经踩过
+ * <p><b>这条过滤链是「能力只接在一条路上」的高发区</b>：生产级客服系统已经踩过
  * 「早期只有流式做过滤、非流式命中缓存时原文直出」的坑。
  * demo 里把规则收敛成<b>一个纯函数</b>（入 {@code Flux<AgentEvent>}，出 {@code Flux<String>}），
  * 就是为了让「所有出口都走这一条路」在结构上成立。

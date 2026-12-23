@@ -3,7 +3,7 @@ package com.example.mvp.knowledge.block;
 /**
  * ★ 站 30：解析产物的<b>来源标识</b>（文件、sheet）。
  *
- * <p>参照 ragent 的 {@code core/parser/model/Provenance}：
+ * <p>参照参考实现的 {@code core/parser/model/Provenance}：
  * 块的一切结构信息最终都要能回溯到"这份内容来自哪个文件/哪张表"，
  * 否则答复里的「来源」只能是猜的。</p>
  *

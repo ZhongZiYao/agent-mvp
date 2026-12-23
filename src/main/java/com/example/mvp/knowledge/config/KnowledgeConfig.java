@@ -40,7 +40,7 @@ import java.util.List;
  *            → 分块内核（按类型切 → 按标题分节打包 → 装配）
  * </pre>
  *
- * <p>★ <b>PDF / Word / PPT 走 MinerU</b>（照 ragent 原样）：
+ * <p>★ <b>PDF / Word / PPT 走 MinerU</b>（照参考实现原样）：
  * Tika 只抽纯文本，会把 PDF 按<b>视觉行</b>碎成一片
  * （实测 3 页政策 PDF → 18 条碎片，句子被拦腰截断）；
  * MinerU 把版面还原成 Markdown ⇒ 才有标题/段落/表格这些结构可切。

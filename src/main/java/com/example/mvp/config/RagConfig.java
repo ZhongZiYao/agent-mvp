@@ -194,7 +194,7 @@ public class RagConfig {
      * ★ 站 23：<b>精排客户端</b>（本地 LLM 精排 / 降级桩）。
      *
      * <p>【实测】本机 Ollama 只有 {@code qwen3:8b}（生成）与 {@code bge-m3:latest}（嵌入），
-     * <b>没有交叉编码器</b>；而 ragent 的精排走百炼 API（本项目没有那个 Key）⇒
+     * <b>没有交叉编码器</b>；而参考实现的精排走百炼 API（本项目没有那个 Key）⇒
      * 本站用<b>本地 LLM 读正文来判相关性</b>：
      * 正好补上向量路的短板（站 21 实测：错的那条相似度反比对的那条还高）。</p>
      *
@@ -223,7 +223,7 @@ public class RagConfig {
      * ★ 站 22/23：<b>工具层真正拿到的那条检索链路</b>。
      *
      * <p>顺序：<b>向量路 + 关键词路 → RRF 融合 → 精排 → 证据闸门 → topK</b>
-     * （漏斗形状照 ragent，换掉的是精排实现）。</p>
+     * （漏斗形状照参考实现，换掉的是精排实现）。</p>
      */
     @Bean
     @Primary
@@ -231,7 +231,7 @@ public class RagConfig {
                                     RerankClient rerankClient,
                                     RerankProperties rerankProperties,
                                     RagProperties ragProperties) {
-        // ★ 站 27：漏斗不变式的启动期校验（照 ragent）——
+        // ★ 站 27：漏斗不变式的启动期校验（照参考实现）——
         //   「召回还没最终条数多」「候选池还没最终条数多」这两种配置在运行期表现为
         //   「模型要得多反而拿得少」，很难查 ⇒ 启动即失败并说明怎么改。
         ragProperties.validateFunnel(rerankProperties.resolvedCandidateLimit());

@@ -35,7 +35,7 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 /**
  * 站 9：会话与并发的装配层 —— <b>按配置选实现</b>。
  *
- * <p>形状与站 5 的 {@code MvpStateStoreConfig} 一致（也是 customer_work 的形状）：
+ * <p>形状与站 5 的 {@code MvpStateStoreConfig} 一致（也是生产级客服系统的形状）：
  * <b>框架/starter 给能力，这里只做「选型 + 装配 + 配置」</b>。</p>
  *
  * <h3>三件事各自的可选实现</h3>

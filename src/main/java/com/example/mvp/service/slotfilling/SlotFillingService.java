@@ -14,9 +14,9 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * 槽位收集（站 50，对齐 customer_work 的 {@code capability/slotfilling}）。
+ * 槽位收集（站 50，对齐生产级客服系统的 {@code capability/slotfilling}）。
  *
- * <p><b>它解决的不是「会问」，而是三件模型做不好的事</b>（customer_work 的原话，这里沿用）：
+ * <p><b>它解决的不是「会问」，而是三件模型做不好的事</b>（生产级客服系统的原话，这里沿用）：
  * <ol>
  *   <li><b>跨轮持久化</b>：收集进度落库 —— 模型靠对话历史记住，
  *       历史一被裁剪就忘了已经问过什么；</li>

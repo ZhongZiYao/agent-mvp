@@ -24,7 +24,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * 看不到「<b>有多少个</b>建 Agent 的入口、每个入口有没有走装配」。
  * 而「能力只接在一条路上」这个缺陷，恰恰是<b>入口数量</b>的问题。
  *
- * <p><b>按文件判定还是按调用点判定</b>：customer_work 那边踩过这个坑 ——
+ * <p><b>按文件判定还是按调用点判定</b>：生产级客服系统那边踩过这个坑 ——
  * 「门禁按文件判定会漏掉同文件的第二个调用点」。
  * 所以本测试采用<b>按调用点计数</b>：同一文件里
  * {@code ReActAgent.builder()} 出现 N 次，装配标记 {@code applyTo} 就必须出现 ≥ N 次。
@@ -35,7 +35,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * 计数变成 3，断言红了。
  * <b>修法是「先剥注释再计数」</b>（见 {@link #stripComments}），
  * 而不是去改注释凑数字。
- * 这条与 customer_work「变异测试用 {@code mv} 还原源码会保留旧 mtime」的教训同类：
+ * 这条与生产级客服系统「变异测试用 {@code mv} 还原源码会保留旧 mtime」的教训同类：
  * <b>测试基础设施自己出错时，红的可能是测试而不是代码。</b>
  *
  * <p><b>防「假绿」</b>：如果源码路径写错、扫不到任何文件，

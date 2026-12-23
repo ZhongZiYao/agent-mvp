@@ -22,8 +22,8 @@ import java.util.TreeSet;
 /**
  * ★ 站 30：<b>解析器注册表</b> —— (档位 × MIME) ⇒ 解析器。
  *
- * <h3>★ 参照 ragent 的
- * {@code rag/src/main/java/com/nageoffer/ai/ragent/core/parser/registry/ParserRegistry.java}</h3>
+ * <h3>★ 参照参考实现的
+ * {@code rag/src/main/java/com/nageoffer/ai/参考实现/core/parser/registry/ParserRegistry.java}</h3>
  *
  * <h3>查找顺序（四档，全不命中就报错）</h3>
  * <pre>

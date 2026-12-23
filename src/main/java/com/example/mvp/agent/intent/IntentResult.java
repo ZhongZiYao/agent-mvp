@@ -10,8 +10,8 @@ package com.example.mvp.agent.intent;
  * 走框架的 {@code call(msg, Class, ctx)}，模型必须按 Schema 产出，
  * 解析不成就落 {@code other} 兜底 —— <b>口径由代码定，不由模型自由发挥</b>。</p>
  *
- * <h3>⚠️ 为什么只有两个字段（对照 customer_work）</h3>
- * <p>customer_work 的 {@code IntentResult} 有四个：intent / orderId / urgent / summary。
+ * <h3>⚠️ 为什么只有两个字段（对照生产级客服系统）</h3>
+ * <p>生产级客服系统的 {@code IntentResult} 有四个：intent / orderId / urgent / summary。
  * 本项目只保留两个：</p>
  * <ul>
  *   <li>{@code intent} —— 唯一有消费方的字段（决定工具组）；</li>

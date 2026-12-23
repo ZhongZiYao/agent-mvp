@@ -3,7 +3,7 @@ package com.example.mvp.knowledge.parser.registry;
 /**
  * ★ 站 30：解析档位。
  *
- * <p>参照 ragent：同一个 MIME 在不同档位下可以走不同解析器
+ * <p>参照参考实现：同一个 MIME 在不同档位下可以走不同解析器
  * （如 Excel 默认走 POI 快速抽表，用户要"保真"才付版面解析的成本）。</p>
  */
 public enum ParseProfile {

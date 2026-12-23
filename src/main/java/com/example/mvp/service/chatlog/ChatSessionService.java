@@ -31,7 +31,7 @@ import java.util.UUID;
  * <h3>★ 站 11 阶段 B：会话实体接上 {@code cs_session}</h3>
  * <ul>
  *   <li><b>不预创建空会话</b>：会话行在第一条用户消息到达时由
- *       {@link #ensureSession} 创建（参考 ragent）；</li>
+ *       {@link #ensureSession} 创建（参考参考实现）；</li>
  *   <li><b>归属的第一真相是 {@code cs_session.user_id}</b>：只要会话行存在，
  *       归属就以它为准，<b>哪怕一条消息都没有</b>；没有会话行时（存量数据）才回退消息判定；</li>
  *   <li><b>会话列表</b>按 {@code user_id} 过滤 + 最近活跃倒序。</li>
@@ -191,7 +191,7 @@ public class ChatSessionService {
      * ⇒ 挪到<b>轮次结束</b>（助手消息落库 = 本轮工具调用已经结束、写入已经落库）
      * ⇒ 后台裁决一定能看到工具写的记忆 ⇒ 确定性跳过。</p>
      *
-     * <p>★ 对齐 ragent：它也是「入口建游标（{@code ensureCursor}）+ 轮次结束后触发学习
+     * <p>★ 对齐参考实现：它也是「入口建游标（{@code ensureCursor}）+ 轮次结束后触发学习
      * （{@code scheduleMemoryExtraction}，注释写明「轮次结束后异步尝试一次」）。</p>
      */
     public ChatMessage recordAssistant(String sessionId, String userId,
@@ -203,7 +203,7 @@ public class ChatSessionService {
      * ★ 站 58：落库助手消息（带出处证据）。
      *
      * <p>出处<b>只落 {@code answer_evidence} 列</b>，<b>不进答复正文</b> ——
-     * 用户看到的是答案，不是文件路径（口径与 customer_work 一致）。</p>
+     * 用户看到的是答案，不是文件路径（口径与生产级客服系统一致）。</p>
      *
      * @param answerEvidence 本轮出处证据（JSON）；可为 null
      */

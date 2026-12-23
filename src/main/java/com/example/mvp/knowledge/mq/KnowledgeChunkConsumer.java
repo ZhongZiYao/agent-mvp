@@ -10,7 +10,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 /**
- * ★ 站 28：<b>切块任务的消费者</b>（真 MQ + 消费者，照 ragent 的做法）。
+ * ★ 站 28：<b>切块任务的消费者</b>（真 MQ + 消费者，照参考实现的做法）。
  *
  * <h3>为什么是 MQ 而不是「上传接口里同步做」</h3>
  * <p>切块要做【解析 → 嵌入】（本地 embedding 一条几百毫秒）⇒ 放在请求线程里

@@ -14,7 +14,7 @@ import java.util.List;
  * ⇒ 唯一能解决排序问题的位置是<b>召回之后、交给模型之前</b>。</p>
  *
  * <h3>为什么是端口</h3>
- * <p>ragent 那边用的是<b>百炼的 rerank API</b>（{@code BaiLianRerankClient}），
+ * <p>参考实现那边用的是<b>百炼的 rerank API</b>（{@code BaiLianRerankClient}），
  * 本项目<b>没有那个 Key</b>；而本地也没有现成的交叉编码器
  * （【实测】本机 Ollama 只有 {@code qwen3:8b} 与 {@code bge-m3:latest}）。
  * ⇒ 这里做成端口，好处是：
@@ -26,7 +26,7 @@ import java.util.List;
  * <h3>★ 契约里最重要的一条</h3>
  * <p><b>返回 {@code null} = 「精排不可用」</b>（模型挂了、超时、输出解析不了），
  * 调用方必须<b>保持原顺序</b>继续用 —— 精排是增益项，<b>它挂掉不能让检索链断掉</b>
- * （这与 ragent 的 {@code NoopRerankClient} 同一条纪律）。</p>
+ * （这与参考实现的 {@code NoopRerankClient} 同一条纪律）。</p>
  */
 public interface RerankClient {
 

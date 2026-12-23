@@ -12,7 +12,7 @@ import java.util.regex.Pattern;
 /**
  * ★ 站 30：<b>HTML 表格块分块器</b> —— 按 {@code <tr>} 切。
  *
- * <p>★ 参照 ragent 的 {@code core/chunk/blockaware/HtmlTableChunker}：
+ * <p>★ 参照参考实现的 {@code core/chunk/blockaware/HtmlTableChunker}：
  * MinerU 抽出来的表格是原始 HTML ⇒ 必须单独处理
  * （落成段落会被按字符硬切、断面停在标签中间）。</p>
  *

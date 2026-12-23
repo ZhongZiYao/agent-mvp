@@ -17,7 +17,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *   <li><b>只用名次</b> ⇒ 两路分数量纲不同也能合（向量是 cosine 0~1，
  *       关键词是 IDF 加权得分，没有上界）；</li>
  *   <li><b>两路都命中的那条会加分</b> ⇒ 这正是混合检索的核心收益
- *       （ragent 那边也是这么描述 RRF 的价值）。</li>
+ *       （参考实现那边也是这么描述 RRF 的价值）。</li>
  * </ol>
  */
 class RrfFusionTest {

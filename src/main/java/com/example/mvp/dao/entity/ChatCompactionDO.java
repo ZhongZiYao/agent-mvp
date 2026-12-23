@@ -9,7 +9,7 @@ import java.time.LocalDateTime;
 /**
  * 上下文压缩留痕 PO —— 对应 {@code cs_agent_context_compaction} 表（站 11 阶段 B6）。
  *
- * <p>结构对齐 ragent 的 {@code t_agent_context_compaction}，
+ * <p>结构对齐参考实现的 {@code t_agent_context_compaction}，
  * 额外加了 {@code user_id}（本项目的隔离维度是用户）。</p>
  */
 @TableName("cs_agent_context_compaction")

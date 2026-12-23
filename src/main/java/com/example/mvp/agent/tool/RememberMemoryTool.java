@@ -25,7 +25,7 @@ import java.util.List;
  * 直接调用本工具 ⇒ <b>当场写入、立刻可查</b>，
  * 而且它对用户说的「已记住」从此是<b>真的</b>。</p>
  *
- * <p>★ 对齐 ragent 的 {@code flush_memory} 与 customer_work 的框架
+ * <p>★ 对齐参考实现的 {@code flush_memory} 与生产级客服系统的框架
  * {@code LongTermMemoryTools.recordToMemory}：三家从此都有「模型当场写」这条路。</p>
  *
  * <h3>★ 为什么【不用】框架的 {@code LongTermMemoryMode}</h3>
@@ -95,7 +95,7 @@ public class RememberMemoryTool {
         }
 
         // ★ 站 32 阶段九：记下【本轮消息的业务消息号】⇒ 后台裁决据此跳过这条消息 ⇒ 只写一遍。
-        //   （对齐 ragent 的 REPLY_TO_MESSAGE_ID 机制；口径与 source_message_id 一致）
+        //   （对齐参考实现的 REPLY_TO_MESSAGE_ID 机制；口径与 source_message_id 一致）
         String replyToMessageId = context == null
                 ? null : context.get(LongTermMemoryContextKeys.REPLY_TO_MESSAGE_ID);
 

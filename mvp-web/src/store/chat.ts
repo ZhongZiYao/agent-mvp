@@ -508,7 +508,7 @@ export const useChatStore = defineStore('chat', () => {
    * <p>三种情形：</p>
    * <ol>
    *   <li>已经在空窗口（没有消息、也没有会话号）⇒ <b>什么都不做</b>，
-   *       不会产生第二个空窗口（ragent 的 {@code createSession} 就是这么写的）；</li>
+   *       不会产生第二个空窗口（参考实现的 {@code createSession} 就是这么写的）；</li>
    *   <li>★ <b>站 40：有在飞的流 ⇒ 拒绝并提示</b>（<b>不再 abort</b>）——
    *       旧行为是把在飞的流掐掉，界面上就留下一条<b>半截回复</b>
    *       （用户实测：连续快速新建几个对话再提问，只有最后一个完整，其余全被截断）。

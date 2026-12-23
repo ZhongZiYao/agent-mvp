@@ -8,7 +8,7 @@ import io.agentscope.core.tool.Tool;
 import io.agentscope.core.tool.ToolParam;
 
 /**
- * 订单动作工具组（站 51，对齐 customer_work 的 {@code OrderTools} 的写动作部分）。
+ * 订单动作工具组（站 51，对齐生产级客服系统的 {@code OrderTools} 的写动作部分）。
  *
  * <p><b>这三个工具与 {@code OrderTools}（只读）分开放</b>，理由和
  * {@code LogisticsTools} 一样：「查」与「办」是两个业务面，描述各自独立，

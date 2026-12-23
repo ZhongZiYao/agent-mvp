@@ -9,7 +9,7 @@ import java.util.List;
 /**
  * ★ 站 30：<b>标题块分块器</b>。
  *
- * <p>★ 参照 ragent 的 {@code core/chunk/blockaware/HeadingChunker}：
+ * <p>★ 参照参考实现的 {@code core/chunk/blockaware/HeadingChunker}：
  * 标题自身成一条草稿（内容就是标题原文），并被标记为 {@code heading=true}
  * —— 打包时用它<b>切节</b>（相邻两个标题之间是一节）。</p>
  *

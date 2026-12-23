@@ -20,8 +20,8 @@ import reactor.core.publisher.Hooks;
  * 没有这一步，DAO 层补 {@code user_id} 时会「没有身份」⇒ 按纪律抛异常 ⇒
  * <b>所有工具调用都会失败</b>。</p>
  *
- * <h3>⚠️ API 变了（照抄 customer_work 会编译不过）</h3>
- * <p>customer_work（Reactor 3.7）用的是 {@code reactor.util.context.ThreadLocalAccessor}，
+ * <h3>⚠️ API 变了（照抄生产级客服系统会编译不过）</h3>
+ * <p>生产级客服系统（Reactor 3.7）用的是 {@code reactor.util.context.ThreadLocalAccessor}，
  * 而本项目（Spring Boot 4.1 / Reactor 3.8）里它已经搬到
  * <b>{@code io.micrometer.context}</b>（Micrometer Context Propagation）。</p>
  * <p>这里用 {@code ContextRegistry#registerThreadLocalAccessor(String, ThreadLocal)} 这个便利重载 ——

@@ -15,7 +15,7 @@ import java.util.Map;
 /**
  * ★ 站 30：<b>分块调度器</b> —— Block 类型 → chunker 查表分发。
  *
- * <h3>★ 参照 ragent 的 {@code core/chunk/blockaware/BlockAwareChunkerDispatcher}</h3>
+ * <h3>★ 参照参考实现的 {@code core/chunk/blockaware/BlockAwareChunkerDispatcher}</h3>
  * <p>★ <b>标题先更新章节路径再照常分发</b>，于是它拿到的是含自己在内的路径，
  * 与其后正文同节而自然同块；流程固定为
  * <b>分发产草稿 → 按节打包 → 统一装配</b>

@@ -25,7 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
  * <p>→ <b>写一个装饰器只要实现 2 个方法</b>，成本极低；
  * → 但<b>命名、计数、归因口径要自己想</b>，框架不管。
  *
- * <p>对照 customer_work：那边自建了 5 个装饰器
+ * <p>对照生产级客服系统：那边自建了 5 个装饰器
  * （热替换 / 归因 / 多候选主备+熔断 / 重试 / 分级路由），
  * 而框架实际只提供了「单候选 fallback」与「重试+超时」两件。
  */

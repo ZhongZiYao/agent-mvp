@@ -33,7 +33,7 @@ package com.example.mvp.agent;
  *       哪怕你注册一个 order=999 的中间件也压不过它。</li>
  * </ul>
  *
- * <h3>对照 customer_work</h3>
+ * <h3>对照生产级客服系统</h3>
  * <p>那边是 {@code MiddlewareOrders}：<b>27 个常量 ↔ 27 个实现类</b>，取值 50~200，
  * 并且有 {@code MiddlewareOrderContractTest} 守着「必须显式声明 / 取值不重复 / 关键相对次序成立」三条。
  * 本 demo 只保留 3 个治理件，但<b>契约的三条纪律完全照搬</b>。</p>

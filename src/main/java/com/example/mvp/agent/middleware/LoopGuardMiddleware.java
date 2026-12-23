@@ -39,7 +39,7 @@ import java.util.function.Function;
  * </ol>
  *
  * <h3>★ 计数为什么落在 onActing，而不是事件流（站 13 最实测的一条结论）</h3>
- * <p>customer_work 的 {@code LoopGuardMiddleware} 是「全部落在 onAgent 事件流里」的：
+ * <p>生产级客服系统的 {@code LoopGuardMiddleware} 是「全部落在 onAgent 事件流里」的：
  * 用 {@code ToolCallStartEvent} 记工具名、用 {@code ToolCallDeltaEvent} 累积参数、
  * 用 {@code ToolCallEndEvent} 按「名 + 参数」计次。<b>本项目照抄会踩坑</b>，实测（探针 + 字节码）：</p>
  * <ul>
@@ -71,12 +71,12 @@ import java.util.function.Function;
  *
  * <h3>顺序：必须比脱敏更内</h3>
  * <p>{@link MvpMiddlewareOrders#LOOP_GUARD}（115）<b>比</b> {@link MvpMiddlewareOrders#REDACTION}（125）<b>更内</b>，
- * 理由与 customer_work 一致：脱敏件按块缓冲正文、<b>块结束时才整段放出</b>。
+ * 理由与生产级客服系统一致：脱敏件按块缓冲正文、<b>块结束时才整段放出</b>。
  * 如果循环守卫比脱敏更外，它补的说明增量会在「块已经结束之后」才插进来 ——
  * 脱敏件等不到下一次放行，说明会被拖到流末才出现。
  * <b>排反了不会报任何错</b>，只是说明出现在错误的位置。</p>
  *
- * <p><b>对照 customer_work</b>：那边的 {@code LoopGuardMiddleware} 还要在轮次用尽时
+ * <p><b>对照生产级客服系统</b>：那边的 {@code LoopGuardMiddleware} 还要在轮次用尽时
  * <b>建一张转人工工单</b>；本项目还没有工单能力（站 14 的候选之一），
  * 所以这里<b>只做观测 + 去向说明</b>，不假装自己能转人工。</p>
  */

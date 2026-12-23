@@ -10,7 +10,7 @@ import java.util.Set;
 /**
  * ★ 站 32 阶段二：<b>编辑计划</b> —— 把「裁决结果」变成「对记忆表的具体改动」。
  *
- * <p>形状对齐 ragent 的 {@code AgentMemoryEdit}（{@code plan} 方法逐条对应）。</p>
+ * <p>形状对齐参考实现的 {@code AgentMemoryEdit}（{@code plan} 方法逐条对应）。</p>
  *
  * <h3>★ 为什么要有「计划」这一步</h3>
  * <p>裁决器输出的是<b>意图</b>（「要新增/改写/删除哪条」），

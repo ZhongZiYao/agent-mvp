@@ -5,7 +5,7 @@ import java.util.List;
 /**
  * ★ 站 30：<b>切分产出的草稿</b>（还没装配成块）。
  *
- * <p>★ 参照 ragent 的 {@code core/chunk/model/ChunkDraft}：
+ * <p>★ 参照参考实现的 {@code core/chunk/model/ChunkDraft}：
  * 草稿与成品块分开，是为了「打包（合并）」与「装配（拼章节前缀、分配 id）」能分两层做 ——
  * 打包只能在拼前缀之前发生。</p>
  *

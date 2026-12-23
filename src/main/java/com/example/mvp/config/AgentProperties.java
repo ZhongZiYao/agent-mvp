@@ -7,11 +7,11 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import java.util.List;
 
 /**
- * 站 2：装配层参数（对应 customer_work 的 {@code AgentProperties}，刻意做小）。
+ * 站 2：装配层参数（对应生产级客服系统的 {@code AgentProperties}，刻意做小）。
  *
  * <p><b>这一组参数本身就是「装配层」概念的证据</b>：它们全部只影响
  * {@code ReActAgent.Builder} 上有哪些格子可填，而<b>每一个格子框架都给了</b>。
- * customer_work 那边对应的是 {@code customer-work.agent.*} 一整段配置
+ * 生产级客服系统那边对应的是 {@code 生产级客服系统.agent.*} 一整段配置
  * （max-iters / state-conflict-policy / meta-tool-enabled / final-answer-filter-enabled …）。
  *
  * @param maxIters               ReAct 迭代上限（工具调用轮数的硬顶）

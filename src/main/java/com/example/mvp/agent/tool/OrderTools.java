@@ -37,7 +37,7 @@ import java.util.List;
  *   <li>格式与取值校验在 {@link ToolParamValidator}（第二层），业务规则在 service（第三层）；
  *       框架自动生成的 schema 只管 type + required（第一层）。</li>
  *   <li><b>描述里写清「什么时候调用」</b> —— 这是模型选不选对工具的主要依据
- *       （对照 customer_work：它每条描述都带「当用户询问…时调用」）。</li>
+ *       （对照生产级客服系统：它每条描述都带「当用户询问…时调用」）。</li>
  *   <li><b>可选参数必须显式 {@code required = false}</b>：
  *       {@code @ToolParam.required()} 的默认值是 {@code true}（实测），
  *       漏写的话模型省略该参数就会被框架驳回。</li>

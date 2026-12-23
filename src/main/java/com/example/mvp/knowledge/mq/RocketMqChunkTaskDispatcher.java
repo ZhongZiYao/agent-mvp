@@ -6,7 +6,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * ★ 站 28：<b>RocketMQ 派发</b>（照 ragent 的做法：真 MQ + 消费者）。
+ * ★ 站 28：<b>RocketMQ 派发</b>（照参考实现的做法：真 MQ + 消费者）。
  *
  * <h3>为什么异步是默认</h3>
  * <p>切块要做【解析 → 嵌入】（本地 embedding 一条要几百毫秒）⇒ 放在请求线程里

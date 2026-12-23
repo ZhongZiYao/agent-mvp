@@ -93,7 +93,7 @@ async function loadAssembly(): Promise<void> {
 }
 
 /**
- * ★ 阶段 B：会话按最近程度分桶（参考 ragent 的 AgentSidebar）。
+ * ★ 阶段 B：会话按最近程度分桶（参考参考实现的 AgentSidebar）。
  *
  * <p>分桶在前端做：后端只管「按最近活跃倒序返回」，
  * 「今天/昨天/7 天内」是纯展示语义，不该污染接口。</p>

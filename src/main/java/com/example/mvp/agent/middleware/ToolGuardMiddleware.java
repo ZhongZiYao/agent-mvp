@@ -48,7 +48,7 @@ import java.util.regex.Pattern;
  * <p>护栏自己出错时<b>不打断主链路</b>：护栏是「多一层保险」，
  * 保险坏了就把原样放过去，而不是让用户的对话直接挂掉。</p>
  *
- * <p><b>对照 customer_work</b>：那边是 {@code ToolGuardMiddleware} +
+ * <p><b>对照生产级客服系统</b>：那边是 {@code ToolGuardMiddleware} +
  * {@code ToolCallRewriteCore}（公共内核），本项目把内核内联进一个类 ——
  * 少一层间接，但规则与顺序语义完全一致。</p>
  */

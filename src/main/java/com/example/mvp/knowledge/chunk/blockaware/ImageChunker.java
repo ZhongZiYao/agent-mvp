@@ -9,7 +9,7 @@ import java.util.List;
 /**
  * ★ 站 30：<b>图片块分块器</b>。
  *
- * <p>★ 参照 ragent 的 {@code core/chunk/blockaware/ImageChunker}：
+ * <p>★ 参照参考实现的 {@code core/chunk/blockaware/ImageChunker}：
  * 图与它的前导语 / 解释文字同块，检索命中即带图。</p>
  *
  * <p>★ 本站<b>不做图生文</b>（划线了）⇒ 图片块的检索正文只能回落成

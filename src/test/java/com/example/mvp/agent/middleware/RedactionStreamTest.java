@@ -45,10 +45,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *
  * <p><b>为什么站 3 的测试没抓到</b>：站 3 的全部治理用例都走 {@code agent.call()}（同步出口），
  * <b>一条流式用例都没有</b>。这不是「测试写得不够细」，是
- * <b>「治理能力只接在了被测试的那条路上」</b> —— 和 customer_work 反复踩的同一个形状。</p>
+ * <b>「治理能力只接在了被测试的那条路上」</b> —— 和生产级客服系统反复踩的同一个形状。</p>
  *
  * <p><b>修法</b>：按 text block 缓冲，{@link TextBlockEndEvent} 时整段脱敏后放唯一安全 delta，
- * 流末兜底 flush（fail-closed，绝不吐原文）。语义与 customer_work 的 {@code MaskingMiddleware} 一致。</p>
+ * 流末兜底 flush（fail-closed，绝不吐原文）。语义与生产级客服系统的 {@code MaskingMiddleware} 一致。</p>
  */
 class RedactionStreamTest {
 

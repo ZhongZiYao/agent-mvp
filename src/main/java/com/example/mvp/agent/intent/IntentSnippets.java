@@ -19,8 +19,8 @@ import java.util.Map;
  * <p>⇒ 这一站改成：<b>按当轮意图取片段</b>，片段只点【该意图组内】的工具名
  * ⇒ 与工具面<b>同源</b>（意图 → 组 → 工具），一致性由构造保证，而不是靠人肉维护。</p>
  *
- * <h3>★ 对照 ragent</h3>
- * <p>ragent 的意图树节点带 {@code promptSnippet}（该意图的答题规则片段），
+ * <h3>★ 对照参考实现</h3>
+ * <p>参考实现的意图树节点带 {@code promptSnippet}（该意图的答题规则片段），
  * 与 {@code mcpToolId}（挂工具）、{@code requireConfirm}（人工确认）一起，
  * 构成「<b>一棵树四处生效</b>」。本类就是那个 {@code promptSnippet} 的最小实现。</p>
  *

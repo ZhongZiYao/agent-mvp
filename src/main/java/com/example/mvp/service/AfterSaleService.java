@@ -18,7 +18,7 @@ import java.util.Optional;
 import java.util.Set;
 
 /**
- * 售后申请登记（退货 / 换货），对齐 customer_work 的 {@code AfterSalesTools#submitReturn/submitExchange}。
+ * 售后申请登记（退货 / 换货），对齐生产级客服系统的 {@code AfterSalesTools#submitReturn/submitExchange}。
  *
  * <p><b>只登记，不执行</b>：写一行 {@code cs_after_sale_request}
  * （status=PENDING_REVIEW、approver 为空）就结束 ——

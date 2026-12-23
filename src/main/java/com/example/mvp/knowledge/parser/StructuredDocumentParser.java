@@ -9,7 +9,7 @@ import java.util.Set;
  * ★ 站 30：<b>结构化解析器</b>端口 —— 「字节 + MIME ⇒ 块列表」。
  *
  * <h3>★ 为什么是端口（而不是一个具体的解析器）</h3>
- * <p>ragent 的解析层是<b>按 MIME 路由</b>的：每个格式有专属解析器，
+ * <p>参考实现的解析层是<b>按 MIME 路由</b>的：每个格式有专属解析器，
  * 路由表由 {@code ParserRegistry} 在启动期建好。
  * 本项目照抄这个形状 ⇒ 解析器之间可以互相替换，
  * 「PDF 走 MinerU」「Markdown 走 commonmark」「长尾走 Tika」各自独立。</p>

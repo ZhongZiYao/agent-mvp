@@ -7,7 +7,7 @@ import io.agentscope.core.tool.Tool;
 import io.agentscope.core.tool.ToolParam;
 
 /**
- * 转人工（站 50，对齐 customer_work 的 {@code HumanHandoffTools}）。
+ * 转人工（站 50，对齐生产级客服系统的 {@code HumanHandoffTools}）。
  *
  * <p>它是「安全网」：任何一轮判断该交给人，就登记一张转人工工单并如实告知用户。</p>
  */

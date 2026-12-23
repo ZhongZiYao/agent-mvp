@@ -30,7 +30,7 @@ import java.util.function.Function;
  *
  * <p><b>为什么落 onReasoning 而不是 onActing</b>：{@code onActing} 改事件流只改前端看到的，
  * <b>改不了写回 AgentState、并在下一轮喂给模型的 ToolResultBlock</b> ——
- * 防护会完全落空（customer_work 在同一个坑上踩过）。
+ * 防护会完全落空（生产级客服系统在同一个坑上踩过）。
  * {@code onReasoning} 拿到的正是本次模型调用的完整消息列表，在这里改写才真正改变模型看到的内容。</p>
  *
  * <p><b>不另写一套规则</b>：直接复用 {@code RedactionMiddleware.mask(...)}（同一套手机号掩码），

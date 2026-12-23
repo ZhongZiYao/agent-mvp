@@ -15,8 +15,8 @@ import java.util.UUID;
 /**
  * ★ 站 30：<b>MinerU 文档解析器</b>（PDF / Word / PPT ⇒ 版面解析 ⇒ 块）。
  *
- * <p>★ 参照 ragent 的
- * {@code rag/src/main/java/com/nageoffer/ai/ragent/core/parser/mineru/MinerUDocumentParser.java}。</p>
+ * <p>★ 参照参考实现的
+ * {@code rag/src/main/java/com/nageoffer/ai/参考实现/core/parser/mineru/MinerUDocumentParser.java}。</p>
  *
  * <h3>★ 为什么 PDF / Word / PPT 只有这一条路</h3>
  * <p>站 29 实测：Tika 把 3 页政策 PDF 抽成 18 条碎片（按视觉行切，句子被拦腰截断）。
@@ -28,7 +28,7 @@ import java.util.UUID;
  * （「请设置环境变量 MVP_MINERU_API_KEY」），让人一眼知道该做什么。</p>
  *
  * <h3>档位</h3>
- * <p>★ 只在 FAST 档认领（与 ragent 一致）：PDF 只有版面解析一条路，
+ * <p>★ 只在 FAST 档认领（与参考实现一致）：PDF 只有版面解析一条路，
  * 请求 FIDELITY 档时会按注册表的四段查找顺序回落到 FAST ⇒ 仍然是 MinerU。
  * 「档位」在这里不是开关，是「同一个 MIME 在不同档位下可以走不同解析器」的通用机制。</p>
  *

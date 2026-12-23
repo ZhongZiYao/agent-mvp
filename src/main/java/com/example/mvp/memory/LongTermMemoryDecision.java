@@ -6,9 +6,9 @@ import java.util.List;
 /**
  * ★ 站 32 阶段二：<b>裁决结果</b> —— 裁决器（{@code LongTermMemoryJudge}）判出来的动作。
  *
- * <p>形状对齐 ragent 的 {@code AgentMemoryDecision} + {@code AgentMemoryJudgement}。</p>
+ * <p>形状对齐参考实现的 {@code AgentMemoryDecision} + {@code AgentMemoryJudgement}。</p>
  *
- * <p><b>★ 与 ragent 的一处刻意简化</b>：ragent 让模型同时输出
+ * <p><b>★ 与参考实现的一处刻意简化</b>：参考实现让模型同时输出
  * {@code content} / {@code sourceMessageId} / {@code expressedAt} 三个字段，
  * 而 {@code sourceMessageId} 与 {@code expressedAt} <b>本来就该由服务端填</b>
  * （它们是「这条事实从哪条消息学的」，不是模型能判断的东西）。

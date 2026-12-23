@@ -7,7 +7,7 @@ import io.agentscope.core.tool.Tool;
 import io.agentscope.core.tool.ToolParam;
 
 /**
- * 售前商品域的四个工具（商品详情 / 推荐 / 库存 / 优惠），对齐 customer_work 的 {@code ProductTools}。
+ * 售前商品域的四个工具（商品详情 / 推荐 / 库存 / 优惠），对齐生产级客服系统的 {@code ProductTools}。
  *
  * <h3>★ 本组全是只读</h3>
  * <p>售前导购<b>不该产生副作用</b>：查商品不建单、不占库存、不发券。

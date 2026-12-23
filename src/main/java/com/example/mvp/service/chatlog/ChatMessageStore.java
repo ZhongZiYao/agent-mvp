@@ -6,7 +6,7 @@ import java.util.Optional;
 /**
  * 聊天消息存储 SPI —— <b>持久化扩展点</b>。
  *
- * <p>形状照 customer_work 的 {@code ChatMessageStore}：
+ * <p>形状照生产级客服系统的 {@code ChatMessageStore}：
  * 默认 {@link InMemoryChatMessageStore}（进程内），
  * 生产按配置切到 {@link MybatisChatMessageStore}。</p>
  *

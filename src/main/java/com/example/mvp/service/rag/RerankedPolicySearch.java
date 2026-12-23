@@ -11,12 +11,12 @@ import java.util.List;
 /**
  * ★ 站 23：<b>精排 + 证据闸门</b> —— 检索链路的最后一段。
  *
- * <h3>整条漏斗（照 ragent 的形状，但不用它的百炼 Key）</h3>
+ * <h3>整条漏斗（照参考实现的形状，但不用它的百炼 Key）</h3>
  * <pre>
  *   各通道召回（向量路 + 关键词路）
  *        → RRF 融合（站 22）
- *        → 候选池上限 candidateLimit（ragent: rerank-candidate-limit，默认 40）
- *        → 精排重排（ragent: 百炼 rerank；本站: 本地 LLM 精排）
+ *        → 候选池上限 candidateLimit（参考实现: rerank-candidate-limit，默认 40）
+ *        → 精排重排（参考实现: 百炼 rerank；本站: 本地 LLM 精排）
  *        → 证据闸门（min-score，按整批最高分判定；不合格整批丢弃）
  *        → 最终 topK
  * </pre>
@@ -28,7 +28,7 @@ import java.util.List;
  *   <li><b>闸门按【整批最高分】判定</b>，不合格<b>整批丢弃</b>（不是逐条过滤）：
  *       逐条过滤会把「差一点的真答案」也滤掉，而整批判定只问一句
  *       「这批里有没有真答案」。</li>
- *   <li><b>没有分可读 ⇒ 放行</b>：与 ragent 同一条纪律 ——
+ *   <li><b>没有分可读 ⇒ 放行</b>：与参考实现同一条纪律 ——
  *       照拦等于在精排最不稳时关掉整条知识库侧，
  *       而且表现与「库里没资料」一模一样。</li>
  * </ol>
@@ -57,7 +57,7 @@ public class RerankedPolicySearch implements PolicySearch {
 
     @Override
     public List<RagChunk> search(String query, int topK) {
-        // ★ 漏斗不变式（ragent 有同样的校验）：送进精排的候选池不得小于最终条数
+        // ★ 漏斗不变式（参考实现有同样的校验）：送进精排的候选池不得小于最终条数
         int poolSize = Math.max(topK, candidateLimit);
         List<RagChunk> fused = base.search(query, poolSize);
         if (fused.isEmpty()) {

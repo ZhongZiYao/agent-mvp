@@ -10,8 +10,8 @@ import java.time.LocalDateTime;
  * ★ 站 14 起：知识库片段 PO —— 对应 {@code cs_knowledge} 表。
  *
  * <h3>★ 站 30：这张表的语义从「规则行」变成了「块行」</h3>
- * <p>站 28/29 时它存的是「按空行分段猜出来的规则」；站 30 照 ragent 改成
- * <b>文档切出来的块</b>（对齐 ragent 的 {@code t_knowledge_chunk}）：
+ * <p>站 28/29 时它存的是「按空行分段猜出来的规则」；站 30 照参考实现改成
+ * <b>文档切出来的块</b>（对齐参考实现的 {@code t_knowledge_chunk}）：
  * 一个上传文档 ⇒ 若干块，每块一行，{@code doc_id + chunk_index} 唯一。</p>
  *
  * <p>站 14 的「政策直查」工具（{@code search_policy}）与站 22 的 2-gram 关键词路

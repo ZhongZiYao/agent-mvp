@@ -14,7 +14,7 @@ import java.util.concurrent.atomic.AtomicLong;
  * <p><b>⚠️ 重启不保留</b>。生产要按
  * {@code mvp.chat-log.store=jdbc} 切到 {@link MybatisChatMessageStore}。</p>
  *
- * <p>本实现存在的意义与 customer_work 一致：
+ * <p>本实现存在的意义与生产级客服系统一致：
  * <b>让「没有数据库也能跑」这条便利成立</b>，而单测与本地默认都走它。</p>
  */
 public class InMemoryChatMessageStore implements ChatMessageStore {

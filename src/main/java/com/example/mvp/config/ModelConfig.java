@@ -7,7 +7,7 @@ import io.agentscope.extensions.model.openai.compat.minimax.MiniMaxFormatter;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
- * 模型配置（对应 customer_work 的 {@code ModelProperties}，但刻意做小）。
+ * 模型配置（对应生产级客服系统的 {@code ModelProperties}，但刻意做小）。
  *
  * <p><b>站 0 的边界判定</b>：框架直接给了
  * {@link OpenAIChatModel.Builder#formatter} 这个扩展点，
@@ -15,7 +15,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  *
  * <p><b>为什么不直接用框架的 {@code MiniMaxModelProvider}</b>：那是给
  * {@code model.stream(...)} 这种「按 providerId 取模型」的注册表路径用的；
- * 而我们这个 MVP 要复刻 customer_work 的做法 —— <b>显式构造一个 Model 实例</b>并注入，
+ * 而我们这个 MVP 要复刻生产级客服系统的做法 —— <b>显式构造一个 Model 实例</b>并注入，
  * 这样才能在「框架给什么」这个问题上有对照物。
  *
  * @param provider    厂商标识（本 MVP 只支持 openai 兼容路径的 minimax）
@@ -39,7 +39,7 @@ public record ModelConfig(
     /** MiniMax 国内开放平台的 OpenAI 兼容端点。 */
     public static final String MINIMAX_BASE_URL = "https://api.minimaxi.com/v1";
 
-    /** provider 为空时按 minimax 处理 —— 与 customer_work 的 {@code ModelProviders.normalize()} 同口径。 */
+    /** provider 为空时按 minimax 处理 —— 与生产级客服系统的 {@code ModelProviders.normalize()} 同口径。 */
     public String normalizedProvider() {
         return provider == null || provider.isBlank() ? "minimax" : provider.trim().toLowerCase();
     }
@@ -55,9 +55,9 @@ public record ModelConfig(
     /**
      * 按配置构建模型实例。
      *
-     * <p>刻意做成「一个方法、一个模型」，而不是 customer_work 的五路 provider switch：
+     * <p>刻意做成「一个方法、一个模型」，而不是生产级客服系统的五路 provider switch：
      * <b>本 MVP 只验证「框架的 Builder 能不能支撑我们」，不验证多厂商路由</b>。
-     * 多厂商那一层留到站 2（装配层）再做，届时对照 customer_work 的
+     * 多厂商那一层留到站 2（装配层）再做，届时对照生产级客服系统的
      * {@code ChatModelFactory} 就能看出「哪些是框架的、哪些是我们必须自己写的」。
      */
     public Model build() {

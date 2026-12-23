@@ -42,7 +42,7 @@ import java.util.regex.Pattern;
  *       <b>用户 A 的答复里会带上用户 B 这一轮召回的来源</b>；</li>
  *   <li><b>用户不需要看到文件路径</b>：「退款/kb-refund-arrival.md」对客服用户没有意义。</li>
  * </ol>
- * <p>⇒ 现在的口径（对齐 customer_work）：<b>出处不进答复正文</b>，
+ * <p>⇒ 现在的口径（对齐生产级客服系统）：<b>出处不进答复正文</b>，
  * 进 {@code cs_message.answer_evidence}（这一列早就存在，只是没人写）；
  * 模型自己写在正文里的「（来源：X）」也<b>剥掉</b>（元信息不该出现在给用户看的答复里）。</p>
  *

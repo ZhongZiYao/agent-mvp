@@ -16,7 +16,7 @@ import org.springframework.stereotype.Component;
  * 才知道后面哪些代码是「框架替我做了」、哪些是「我必须自己写」。
  * 这正是本 MVP 的核心产出 —— 一份可核对的<b>能力边界清单</b>。
  *
- * <p>对照 customer_work：那边是 {@code CustomerServiceAgentFactory.createAgent} 里
+ * <p>对照生产级客服系统：那边是 {@code CustomerServiceAgentFactory.createAgent} 里
  * 手工拼装 14 个零件 + {@code AgentGovernanceAssembler.applyTo} 织入 27 个中间件。
  * 那些东西<b>不是框架强制的</b>，是那个项目的业务需要。站 2 我们会逐件对照，
  * 判定每一件到底是「框架没给、我们必须自建」还是「框架其实给了、我们多写了」。

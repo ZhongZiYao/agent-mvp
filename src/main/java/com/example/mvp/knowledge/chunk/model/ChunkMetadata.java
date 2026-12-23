@@ -10,7 +10,7 @@ import java.util.Map;
 /**
  * ★ 站 30：<b>块的结构化元数据</b>。
  *
- * <p>★ 参照 ragent 的 {@code core/chunk/model/ChunkMetadata}：
+ * <p>★ 参照参考实现的 {@code core/chunk/model/ChunkMetadata}：
  * {@link #toMap()} 是元数据的唯一序列化点（向量表的 payload、块表的列都由它出），
  * 新增字段只改这一处。</p>
  *

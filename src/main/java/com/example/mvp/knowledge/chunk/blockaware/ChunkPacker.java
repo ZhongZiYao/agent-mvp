@@ -11,7 +11,7 @@ import java.util.Objects;
 /**
  * ★ 站 30：<b>块打包器</b> —— 以「相邻两个标题之间」为一节，按体量把节装配成块。
  *
- * <h3>★ 参照 ragent 的 {@code core/chunk/blockaware/ChunkPacker}</h3>
+ * <h3>★ 参照参考实现的 {@code core/chunk/blockaware/ChunkPacker}</h3>
  * <p>★ <b>切口只落在节边界上，故不做块级重叠</b>：
  * 重叠是为了防答案被切断，而节边界处没有被切断的句子。
  * 唯一的例外是整节超出容忍上限时的节内切分，那一层的重叠由 {@code TextSplitter} 负责。</p>

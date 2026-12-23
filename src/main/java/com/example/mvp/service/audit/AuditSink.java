@@ -4,7 +4,7 @@ package com.example.mvp.service.audit;
  * ★ 站 14：<b>审计写入 SPI</b>。
  *
  * <p><b>为什么是 SPI</b>：有数据库时落 {@code cs_audit_log}（可查询、可合规导出），
- * 没有数据库时退化成日志（开发态也能留痕）。形状照 customer_work 的 {@code AuditSink}。</p>
+ * 没有数据库时退化成日志（开发态也能留痕）。形状照生产级客服系统的 {@code AuditSink}。</p>
  */
 public interface AuditSink {
 

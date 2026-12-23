@@ -88,7 +88,7 @@ export default defineConfig(({ mode }) => {
       environment: 'happy-dom',
     },
     server: {
-      // 5174 = customer-admin-web，5175 = customer-work-app，这里用 5176 避免打架
+      // 5174 / 5175 被本机另外两个前端应用占用 ⇒ 这里用 5176 避免打架
       port: 5176,
       host: '0.0.0.0',
       proxy: {

@@ -8,7 +8,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  *
  * <h3>★ 为什么单独一个 properties（而不是塞进 {@code RagProperties}）</h3>
  * <p>检索侧配置（阈值、权重、topK）与<b>切块</b>是两件事：切块是<b>写侧</b>的决定，
- * 检索是<b>读侧</b>的决定。ragent 也是分开的（{@code ChunkerSettings} vs 检索配置）。
+ * 检索是<b>读侧</b>的决定。参考实现也是分开的（{@code ChunkerSettings} vs 检索配置）。
  * 而且切块参数要能整体交给 {@link ChunkBudget}（构造期做区间校验），
  * 单独一个类最省事。</p>
  *
@@ -33,7 +33,7 @@ public record ChunkerProperties(
     /**
      * 解析成预算。
      *
-     * <p>★ 重叠按块大小<b>等比</b>给（maxChars/8，ragent 的口径）而不是照搬一个固定值：
+     * <p>★ 重叠按块大小<b>等比</b>给（maxChars/8，参考实现的口径）而不是照搬一个固定值：
      * 重叠同时是切分器回退寻找句末标点的最大距离，取小了切口会落在句子中间。</p>
      */
     public ChunkBudget resolvedBudget() {

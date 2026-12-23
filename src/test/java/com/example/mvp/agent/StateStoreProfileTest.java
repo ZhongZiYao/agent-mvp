@@ -38,7 +38,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * 那个测试用 Testcontainers 起容器，<b>没有 Docker 时整体跳过</b>。
  *
  * <p>这个切分是刻意的：<b>CI 门禁不允许依赖外部容器</b>
- * （customer_work 项目踩过「CI 的 MinIO 镜像失效 → 一条测试都没跑」的坑）。
+ * （生产级客服系统项目踩过「CI 的 MinIO 镜像失效 → 一条测试都没跑」的坑）。
  */
 class StateStoreProfileTest {
 

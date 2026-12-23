@@ -27,15 +27,15 @@ import java.util.function.Function;
 /**
  * ★ 站 32 阶段三：<b>长期记忆注入</b>（读侧）—— 把这个用户「记得的事」放进上下文。
  *
- * <p>形状对齐 ragent 的 {@code AgentUserMemoryMiddleware}。</p>
+ * <p>形状对齐参考实现的 {@code AgentUserMemoryMiddleware}。</p>
  *
  * <h3>★ 插在哪：人设之后、第一条用户消息之前</h3>
- * <p>ragent 用 {@code personaBoundary(messages)} 算出「第一条非 SYSTEM 消息的下标」，
+ * <p>参考实现用 {@code personaBoundary(messages)} 算出「第一条非 SYSTEM 消息的下标」，
  * 记忆块就插在那儿。<b>这不是随便选的</b>：</p>
  * <ul>
  *   <li><b>插在人设之后</b> —— 记忆块以 {@code USER} 角色回填，
  *       排在系统提示词前面会被当成「用户的第一句话」，模型可能先答它；</li>
- *   <li><b>不能尾插</b> —— ragent 实测过：尾插会让上下文压缩永久失效
+ *   <li><b>不能尾插</b> —— 参考实现实测过：尾插会让上下文压缩永久失效
  *       （压缩的切点只落「用户轮起点」，尾插的记忆块永远在切点之后 ⇒ 每轮都被保留 ⇒ 压不动）。</li>
  *   <li>★ 本项目<b>只改上行列表、不改状态上下文</b> ⇒ 记忆块不进 state
  *       ⇒ 压缩根本看不到它 ⇒ 「尾插失效」这个问题<b>结构上不存在</b>。</li>
@@ -126,7 +126,7 @@ public class UserMemoryMiddleware implements MiddlewareBase {
         }
         try {
             LongTermMemoryItem.Snapshot snapshot = CurrentUserContext.callWith(userId, () -> {
-                // ★ 站 32 阶段八：全量注入（对齐 ragent）——
+                // ★ 站 32 阶段八：全量注入（对齐参考实现）——
                 //   长期记忆的量本来就不大，全量带进去【不会漏】；
                 //   相关召回是规模问题的解（Mem0 在 500 条量级上才划算）。
                 List<LongTermMemoryItem> active = repository.listActiveItems(userId);

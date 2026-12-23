@@ -24,7 +24,7 @@ import java.util.concurrent.atomic.AtomicReference;
  * → 但框架<b>不提供</b>任何现成的装饰器：没有 RetryModel、没有 FallbackModel、
  * 没有 DelegatingModel、没有 AttributedModel。
  *
- * <p><b>对照 customer_work</b>：那边自建了 5 个装饰器 ——
+ * <p><b>对照生产级客服系统</b>：那边自建了 5 个装饰器 ——
  * {@code MutableDelegatingModel}（热替换）、{@code AttributedModel}（归因）、
  * {@code FailoverModel}（主备有序候选 + 熔断记忆）、
  * {@code ResilientChatModel}（重试 + 退避）、{@code TieredRoutingModel}（分级路由）。
@@ -34,12 +34,12 @@ import java.util.concurrent.atomic.AtomicReference;
  *       但只有<b>单个</b>兜底候选，没有候选表、没有熔断器、没有「按部署健康度剔除候选」；</li>
  *   <li><b>重试 + 超时</b>：{@code Builder.maxRetries(int)} 与
  *       {@code Builder.modelExecutionConfig(ExecutionConfig)} ——
- *       比 customer_work 自建的 {@code ResilientChatModel} <b>还全</b>
+ *       比生产级客服系统自建的 {@code ResilientChatModel} <b>还全</b>
  *       （多了 timeout / maxBackoff / backoffMultiplier / retryOn 谓词）。</li>
  * </ul>
  * → <b>热替换、归因、多候选主备 + 熔断、分级路由，这四件框架完全没给，必须自建。</b>
  *
- * <p>本类实现 customer_work 的「热替换 + 归因」两件，用来说明：
+ * <p>本类实现生产级客服系统的「热替换 + 归因」两件，用来说明：
  * <b>装饰器自建成本 = 2 个方法</b>，但<b>命名、计数、归因口径要自己想</b>。
  */
 public class SwappableModel implements Model {
@@ -63,7 +63,7 @@ public class SwappableModel implements Model {
     /**
      * 热替换：换掉底层模型，<b>不需要重建 Agent</b>。
      *
-     * <p>这正是框架没给、而 customer_work 自建 {@code MutableDelegatingModel#swap} 的原因。
+     * <p>这正是框架没给、而生产级客服系统自建 {@code MutableDelegatingModel#swap} 的原因。
      */
     public void swap(Model next) {
         if (next == null) {

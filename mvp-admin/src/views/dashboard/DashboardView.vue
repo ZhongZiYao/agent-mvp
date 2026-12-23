@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * ★ 站 97：管理看板（对齐 ragent 的 Dashboard）。
+ * ★ 站 97：管理看板（对齐参考实现的 Dashboard）。
  *
  * <p>★ 数据源只有已有的调用轨迹（cs_turn_trace / cs_tool_call_trace）
  * ⇒ <b>不新增任何埋点</b>，只是把留痕聚合成「现在怎么样」。</p>

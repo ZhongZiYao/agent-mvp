@@ -10,7 +10,7 @@ import java.util.List;
 /**
  * ★ 站 30：<b>列表块分块器</b> —— 按渲染后的字符体量把列表项贪心分组，绝不从项中间切断。
  *
- * <h3>★ 参照 ragent 的 {@code core/chunk/blockaware/ListChunker}</h3>
+ * <h3>★ 参照参考实现的 {@code core/chunk/blockaware/ListChunker}</h3>
  * <p>★ <b>度量取字符而非项数</b>：项数是体量的坏代理 ——
  * 十几条词条的清单合起来两百来字，按项数切开后打包器又原样并回来，
  * 只在正文里留下一串多余空行。</p>

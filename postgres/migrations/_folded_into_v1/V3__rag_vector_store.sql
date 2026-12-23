@@ -13,7 +13,7 @@
 --   ① 列名改名，对齐框架的列集合；
 --   ② 维度 1536 → 1024：维度必须与实际使用的 embedding 模型一致，
 --      本项目用本地 Ollama 的 bge-m3（【实测】1024 维），否则 pgvector 直接拒写；
---      ⚠️ 「与 ragent 同构的 1536」是 ragent 用百炼 text-embedding-v4 的选择，
+--      ⚠️ 「与参考实现同构的 1536」是参考实现用百炼 text-embedding-v4 的选择，
 --         本站用本地模型 ⇒ 维度跟着自己的 embedding 走；
 --   ③ 索引名对齐框架的推导规则（框架自己会 CREATE INDEX IF NOT EXISTS
 --      idx_<表名>_doc_id 与 idx_<表名>_vector）—— 先建好，框架那步就是 no-op，

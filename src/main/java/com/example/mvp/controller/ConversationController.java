@@ -19,7 +19,7 @@ import java.util.List;
  * 会话端点 —— <b>站 11 阶段 B</b>。
  *
  * <h3>★ 没有「创建会话」接口（这是刻意的）</h3>
- * <p>参考 ragent：会话在<b>第一条消息到达时</b>由 {@code ChatSessionService#ensureSession}
+ * <p>参考参考实现：会话在<b>第一条消息到达时</b>由 {@code ChatSessionService#ensureSession}
  * 创建，前端把「新的空对话窗口」表示成 {@code currentSessionId = null}。
  * 这样侧栏永远不会出现一堆空会话，前端重复点「新建对话」也不会产生垃圾数据。</p>
  *
@@ -85,7 +85,7 @@ public class ConversationController {
      *
      * <p>⚠️ 本项目没有单建「会话摘要表」：压缩留痕表
      * {@code cs_agent_context_compaction} 的<b>最新一条 summary 就是会话摘要</b>
-     * （ragent 分两张表是因为它的摘要另有用途）。没压缩过的会话返回空摘要。</p>
+     * （参考实现分两张表是因为它的摘要另有用途）。没压缩过的会话返回空摘要。</p>
      */
     @GetMapping("/api/conversations/{sessionId}/summary")
     public Result<SummaryVO> summary(@PathVariable String sessionId, HttpServletRequest httpRequest) {

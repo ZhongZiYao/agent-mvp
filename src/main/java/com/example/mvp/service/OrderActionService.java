@@ -19,7 +19,7 @@ import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
 
 /**
- * 订单动作服务（站 51，对齐 customer_work 的 {@code OrderBackend} 的
+ * 订单动作服务（站 51，对齐生产级客服系统的 {@code OrderBackend} 的
  * {@code modifyAddress} / {@code cancelOrder} / {@code urgeShipment}）。
  *
  * <h3>⚠️ 一条纪律贯穿本类：<b>只在本平台改状态 / 登记记录，不触发任何外部渠道</b></h3>

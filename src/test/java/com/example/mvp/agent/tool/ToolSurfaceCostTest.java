@@ -25,7 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class ToolSurfaceCostTest {
 
-    /** 与 customer_work 的 {@code CONTEXT_MAX_TOKEN} 同口径。 */
+    /** 与生产级客服系统的 {@code CONTEXT_MAX_TOKEN} 同口径。 */
     private static final int CONTEXT_MAX_TOKEN = 8000;
     private static final double CHARS_PER_TOKEN = 1.5;
 
@@ -40,7 +40,7 @@ class ToolSurfaceCostTest {
      * 真正每轮都发出去的是「单轮有效」那一组，它才是上下文预算的实际消耗，
      * 必须有硬上限，否则规则路由一失效就爆预算。</p>
      *
-     * <p>口径：catalog 97%、单轮有效 46%（customer_work 全量 24 工具是 54%）。</p>
+     * <p>口径：catalog 97%、单轮有效 46%（生产级客服系统全量 24 工具是 54%）。</p>
      */
     private static final double MAX_PER_TURN_SHARE = 0.55;
 

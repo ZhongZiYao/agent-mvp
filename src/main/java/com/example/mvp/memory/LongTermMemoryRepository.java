@@ -5,7 +5,7 @@ import java.util.List;
 /**
  * ★ 站 32 阶段二：<b>长期记忆存储 SPI</b>。
  *
- * <p>形状对齐 ragent 的 {@code AgentMemoryRepository}，
+ * <p>形状对齐参考实现的 {@code AgentMemoryRepository}，
  * 但<b>职责收窄了</b>：只管「记忆表 + 游标」，
  * <b>不负责读消息素材</b>（素材走 {@code ChatMessageStore}）
  * ⇒ 两个存储各管各的，不混。</p>

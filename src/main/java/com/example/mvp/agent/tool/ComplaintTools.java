@@ -10,7 +10,7 @@ import io.agentscope.core.tool.Tool;
 import io.agentscope.core.tool.ToolParam;
 
 /**
- * 投诉域工具（建单 / 查单），对齐 customer_work 的 {@code ComplaintTools}。
+ * 投诉域工具（建单 / 查单），对齐生产级客服系统的 {@code ComplaintTools}。
  *
  * <p><b>只建单，不解决</b>：{@code file_complaint} 写一张工单就结束，
  * 不承诺处理时限、不承诺「马上解决」；{@code query_complaint} 只读当前状态。</p>

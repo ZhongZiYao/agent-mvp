@@ -12,7 +12,7 @@ import java.util.List;
 /**
  * ★ 站 32 阶段二：<b>学习器</b> —— 把「用户的发言」变成「长期记忆」。
  *
- * <p>形状对齐 ragent 的 {@code AgentMemoryLearner}。</p>
+ * <p>形状对齐参考实现的 {@code AgentMemoryLearner}。</p>
  *
  * <h3>★ 五道写入门禁（每一道都有明确的拒绝理由）</h3>
  * <ol>
@@ -140,7 +140,7 @@ public class LongTermMemoryLearner {
             // ★ 站 32 阶段九.5：【不再跳过】工具已经处理过的消息。
             //   原因：整条跳过 ⇒ 「工具只记了消息里的一件事」时，另一件【永久丢失】
             //   ⇒ 真实业务是「宁可多记也不能漏记」⇒ 改成【重新裁决这条消息】，
-            //   由「同一件事不写两遍」的判重来挡重复（内容判重，与 ragent 同口径）。
+            //   由「同一件事不写两遍」的判重来挡重复（内容判重，与参考实现同口径）。
             //   ⇒ 工具那条记忆仍在【已有记忆】里 ⇒ 裁决器看得见、不会换个说法再记一遍。
             rawLastId = batch.get(batch.size() - 1).id();
             int alreadyHandled = countHandled(batch, active);
@@ -214,7 +214,7 @@ public class LongTermMemoryLearner {
      * <p>★ 站 32 阶段九.5：这里<b>只数、不剔</b>。
      * 阶段九第一版是「剔除」⇒ 「工具只记了消息里的一件事」时，另一件<b>永久丢失</b>
      * ⇒ 真实业务是「宁可多记也不能漏记」⇒ 改成<b>重新裁决</b>，
-     * 由「同一件事不写两遍」的内容判重来挡重复（与 ragent 同口径）。</p>
+     * 由「同一件事不写两遍」的内容判重来挡重复（与参考实现同口径）。</p>
      *
      * <p>⚠️ <b>id 口径必须一致</b>：{@code source_message_id} 这一列里，
      * 后台裁决写的是 {@link ChatMessage#messageId()}（业务消息号），

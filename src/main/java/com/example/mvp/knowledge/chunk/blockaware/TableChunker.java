@@ -10,7 +10,7 @@ import java.util.List;
 /**
  * ★ 站 30：<b>表格块分块器</b> —— 按 key-value 渲染长度累加到预算，每块都带完整表头。
  *
- * <h3>★ 参照 ragent 的 {@code core/chunk/blockaware/TableChunker}</h3>
+ * <h3>★ 参照参考实现的 {@code core/chunk/blockaware/TableChunker}</h3>
  * <p>★ {@code rowsPerChunk} 只作<b>硬上限</b>，兼顾宽表不超嵌入上限、窄表不过度碎片化；
  * 展示文本是完整 markdown 表格，向量文本改用「列名: 值」——
  * 因为 markdown 表格靠位置对齐列名与值，<b>嵌入模型读不懂位置</b>。</p>

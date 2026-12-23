@@ -7,7 +7,7 @@ package com.example.mvp.service.chatlog;
  * <ul>
  *   <li>{@code truncate}（默认）：取首条用户消息、压掉空白、截断到 N 字。<b>零成本、零延迟</b>，
  *       不产生额外的模型调用；</li>
- *   <li>{@code model}：用模型把首条消息概括成标题（ragent 的 {@code ConversationTitleGenerator}
+ *   <li>{@code model}：用模型把首条消息概括成标题（参考实现的 {@code ConversationTitleGenerator}
  *       就是这么做的）。<b>多一次模型调用</b>，质量更好但有成本与延迟。</li>
  * </ul>
  *

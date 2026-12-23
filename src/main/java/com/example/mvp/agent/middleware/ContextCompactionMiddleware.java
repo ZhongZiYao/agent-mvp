@@ -35,7 +35,7 @@ import java.util.function.Function;
 /**
  * ★ 站 11 阶段 B6 起：<b>上下文治理中间件</b>；★ 站 32 阶段一：<b>整轮上下文总预算</b>。
  *
- * <h3>★ 站 32 阶段一做了什么（对齐 ragent 的 {@code AgentContextCompactionMiddleware}）</h3>
+ * <h3>★ 站 32 阶段一做了什么（对齐参考实现的 {@code AgentContextCompactionMiddleware}）</h3>
  * <p>改造前，这个中间件只做一件事：上下文超过阈值就<b>调模型做摘要</b>。
  * 它有三个缺口，都是实测挖出来的：</p>
  * <ol>
@@ -49,7 +49,7 @@ import java.util.function.Function;
  *       上行列表 = 前缀 + 状态上下文，而压缩只重建了后者）。</li>
  * </ol>
  *
- * <h3>★ 现在的两道门（顺序与 ragent 一致：贵的后做，便宜的先做）</h3>
+ * <h3>★ 现在的两道门（顺序与参考实现一致：贵的后做，便宜的先做）</h3>
  * <pre>
  *   一轮上下文总字符数（AgentContextChars 口径）
  *        │
@@ -71,7 +71,7 @@ import java.util.function.Function;
  *       裁剪是纯本地的。</li>
  * </ul>
  *
- * <p><b>对照 ragent</b>：{@code AgentContextCompactionMiddleware} +
+ * <p><b>对照参考实现</b>：{@code AgentContextCompactionMiddleware} +
  * {@code AgentContextTrimmer} + {@code AgentContextCompactor} +
  * {@code AgentContextChars} + {@code AgentConversationSummarizer}。
  * 本类把其中<b>与预算治理相关</b>的部分收在一个中间件里（裁剪器与口径抽成独立类）。</p>
@@ -197,7 +197,7 @@ public class ContextCompactionMiddleware implements MiddlewareBase {
                 //       摘要任务用掉 218 token、其中 155 是思考。
                 //       余量不够 ⇒ 正文一个字写不出来 ⇒ 空摘要 ⇒ 本次压缩作废。
                 //     · 目标字数本身当 token 用是【偏大】的（留了余量），
-                //       真正的字数约束靠提示词（ragent 同一口径：「超出目标不单独拒收」）。
+                //       真正的字数约束靠提示词（参考实现同一口径：「超出目标不单独拒收」）。
                 .maxTokens(properties.resolvedCompactionSummaryMaxChars() + SUMMARY_THINKING_HEADROOM)
                 .build();
 
@@ -221,7 +221,7 @@ public class ContextCompactionMiddleware implements MiddlewareBase {
                     //   而「摘要不比原文短」那条守卫对空串是**放行**的（0 < 素材字数）
                     //   ⇒ 没有这条，一次空摘要就把整段历史换成了空白
                     //   ⇒ 模型后面拿着「空白历史」推理，错的还不知道错在哪。
-                    //   ragent 的同一处防护：{@code AgentContextCompactor:82}
+                    //   参考实现的同一处防护：{@code AgentContextCompactor:82}
                     //   —— {@code if (StrUtil.isBlank(summaryText)) { return false; }}。
                     if (rawSummary.isBlank()) {
                         log.info("[compaction] 摘要为空，放弃本次压缩：sessionId={}", context.getSessionId());
@@ -421,16 +421,16 @@ public class ContextCompactionMiddleware implements MiddlewareBase {
     }
 
     /**
-     * 模型响应 → 文本，<b>并检查这一轮是否正常结束</b>（★ 站 32，照 ragent 的做法）。
+     * 模型响应 → 文本，<b>并检查这一轮是否正常结束</b>（★ 站 32，照参考实现的做法）。
      *
      * <p>★ 为什么必须检查：摘要是<b>用模型生成的一段文字</b>，
      * 它自己也会撞输出上限 ⇒ <b>半截摘要会被当成完整摘要用</b> ⇒
      * 上下文被替换成一段残缺的历史 ⇒ 模型之后拿着「残缺的历史」推理，错的还不知道错在哪。</p>
      *
-     * <p>★ ragent 的同一处防护：{@code AgentConversationSummarizer:181}
+     * <p>★ 参考实现的同一处防护：{@code AgentConversationSummarizer:181}
      * —— {@code if (!FINISH_REASON_STOP.equals(finishReason)) { 放弃本次压缩 }}。</p>
      *
-     * <p>⚠️ <b>与 ragent 的一处刻意差异</b>：ragent 把
+     * <p>⚠️ <b>与参考实现的一处刻意差异</b>：参考实现把
      * {@code finishReason == null} 也判为失败（只有 {@code stop} 算写完）。
      * 本项目判为<b>成功但告警</b> —— 因为不同供应商对 {@code finish_reason} 的填充并不一致，
      * 一旦某家不填就<b>静默关掉压缩</b>，而这是更难发现的问题。</p>

@@ -17,7 +17,7 @@ import java.util.Optional;
 import java.util.Set;
 
 /**
- * 会员与账号服务（站 51，对齐 customer_work 的 {@code MemberTools} / {@code MemberBackend}）。
+ * 会员与账号服务（站 51，对齐生产级客服系统的 {@code MemberTools} / {@code MemberBackend}）。
  *
  * <h3>三条纪律</h3>
  * <ol>

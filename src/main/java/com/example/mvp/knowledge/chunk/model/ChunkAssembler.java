@@ -6,7 +6,7 @@ import java.util.List;
 /**
  * ★ 站 30：<b>块装配器</b> —— 草稿 → 成品块的唯一通道。
  *
- * <h3>★ 参照 ragent 的 {@code core/chunk/model/ChunkAssembler}</h3>
+ * <h3>★ 参照参考实现的 {@code core/chunk/model/ChunkAssembler}</h3>
  * <p><b>展示文本原样落地，章节上下文只补进向量文本</b>：
  * {@code content} 是文档原貌（标题按原文位置已在正文里，再拼一份合成前缀等于篡改原文），
  * 而 {@code embeddingText} 才是检索时用的那一串 —— 章节路径正是靠它补齐的。</p>

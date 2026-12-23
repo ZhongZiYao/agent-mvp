@@ -34,8 +34,8 @@ import java.util.Set;
  * 空行是它们唯一可用的分段线索；结构化的格式（md / pdf / docx）一律走各自的解析器。
  * 这是「按 MIME 路由到专门的解析器」的意义：<b>能用结构的绝不用猜的</b>。</p>
  *
- * <p>★ 参照 ragent 的 {@code core/parser/TikaDocumentParser.java}：同样是
- * 「Tika 抽纯文本 ⇒ 分段」，但 ragent 那份是<b>兜底解析器</b>（什么 MIME 都收），
+ * <p>★ 参照参考实现的 {@code core/parser/TikaDocumentParser.java}：同样是
+ * 「Tika 抽纯文本 ⇒ 分段」，但参考实现那份是<b>兜底解析器</b>（什么 MIME 都收），
  * 本项目把它的角色收窄成<b>文本长尾专用</b>，兜底交给注册表的通配键。</p>
  */
 public class TikaTextDocumentParser implements StructuredDocumentParser {

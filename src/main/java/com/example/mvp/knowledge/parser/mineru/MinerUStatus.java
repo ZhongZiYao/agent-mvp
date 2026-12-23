@@ -3,7 +3,7 @@ package com.example.mvp.knowledge.parser.mineru;
 /**
  * ★ 站 30：<b>MinerU 任务状态快照</b>。
  *
- * <p>★ 参照 ragent 的 {@code core/parser/mineru/MinerUStatus.java}。</p>
+ * <p>★ 参照参考实现的 {@code core/parser/mineru/MinerUStatus.java}。</p>
  *
  * @param state        当前状态
  * @param zipUrl       结果 zip 的下载 URL（仅 {@link MinerUTaskState#DONE} 时非空）

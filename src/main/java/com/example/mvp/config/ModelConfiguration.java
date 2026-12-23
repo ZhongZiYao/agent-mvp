@@ -18,7 +18,7 @@ import org.springframework.context.annotation.Configuration;
  *
  * <p><b>这个 Bean 返回的是 {@link SwappableModel}（自建装饰器）</b>，而不是裸的 {@code OpenAIChatModel}。
  * <b>外部注入点签名不变</b>（仍然是 {@code Model}），
- * 但底层模型可以在运行期热替换 —— 这正是 customer_work
+ * 但底层模型可以在运行期热替换 —— 这正是生产级客服系统
  * {@code MutableDelegatingModel#swap} 的形状。
  *
  * <p><b>框架为什么不给这个</b>：core 里<b>一个 Model 装饰器基类都没有</b>
@@ -71,7 +71,7 @@ public class ModelConfiguration {
      *   <li>同时需要 {@code swap} 的调用方可以直接注入 {@code SwappableModel}，
      *       不用 instanceof 向下转型。</li>
      * </ul>
-     * 对照 customer_work：那边就是靠「唯一 Model Bean + 装饰器包在中间」这件事，
+     * 对照生产级客服系统：那边就是靠「唯一 Model Bean + 装饰器包在中间」这件事，
      * 让「热替换模型」不需要改任何调用方。
      */
     @Bean

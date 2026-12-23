@@ -25,7 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * 用假 Model 反而能<b>确定性地</b>钉住框架行为：模型一定会返回 tool_call，
  * 于是「工具被调用了吗」「结果回灌了吗」「最终答复是什么」全都可断言。
  *
- * <p>对照 customer_work：那边有 5000+ 条测试，其中相当一部分就是这种
+ * <p>对照生产级客服系统：那边有 5000+ 条测试，其中相当一部分就是这种
  * 「用假模型钉住框架契约」的用法。
  */
 class SimpleAgentFactoryTest {

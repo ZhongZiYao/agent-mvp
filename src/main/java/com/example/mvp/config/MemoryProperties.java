@@ -10,7 +10,7 @@ import java.util.List;
  * <h3>★ 站 32 阶段一的核心变化：从「几个各管各的阈值」到「一个总预算派生两道门」</h3>
  * <p>改造前，本项目有 4 个互不相干的阈值（触发字符数 / 保留条数 / 摘要字数 / 回退单条字数），
  * <b>它们之间没有推导关系</b> ⇒ 调一个不会带动其它三个 ⇒ 「上下文预算」实际上不存在。</p>
- * <p>改造后（对齐 ragent 的 {@code AgentMemoryProperties}）：</p>
+ * <p>改造后（对齐参考实现的 {@code AgentMemoryProperties}）：</p>
  * <pre>
  *   contextWindowChars（一轮上下文的总预算，字符）
  *        ├─ 裁剪门 = 0.5 × 预算   ── 过门就把【老工具结果】换成占位（不调模型）
@@ -77,7 +77,7 @@ public record MemoryProperties(
      * 依据：主对话模型是 MiniMax-M3.1（上下文 1M）⇒ 10 万字符（约 3~6 万 token）
      * 只占窗口的一小部分 ⇒ <b>让对话历史自然增长，不要过早动手裁剪/压缩</b>。
      * <br>⚠️ 但它仍然是<b>工程预算</b>，不是模型窗口：人设、工具 schema、输出预留
-     * 不走这份账（与 ragent 同一口径）⇒ 填值时心里要有这个余量。</p>
+     * 不走这份账（与参考实现同一口径）⇒ 填值时心里要有这个余量。</p>
      */
     private static final int DEFAULT_CONTEXT_WINDOW_CHARS = 100_000;
 

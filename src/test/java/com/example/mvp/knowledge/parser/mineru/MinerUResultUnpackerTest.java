@@ -26,7 +26,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * ★ 站 30：<b>MinerU 结果解包</b>的语义用例（自造 zip，不联网）。
  *
- * <h3>★ 两条与 ragent 不同的期望</h3>
+ * <h3>★ 两条与参考实现不同的期望</h3>
  * <ul>
  *   <li>图片块的 url 是 <b>zip 内路径</b>（不是资产桶公开 URL）—— 本项目没有资产桶改写；</li>
  *   <li>图片块的 description 为空 —— 本项目没有图生文。</li>

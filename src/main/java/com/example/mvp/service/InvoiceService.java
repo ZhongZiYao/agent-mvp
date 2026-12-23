@@ -17,7 +17,7 @@ import java.util.Optional;
 import java.util.concurrent.ThreadLocalRandom;
 
 /**
- * 发票申请登记（对齐 customer_work 的 {@code AfterSalesTools#requestInvoice}）。
+ * 发票申请登记（对齐生产级客服系统的 {@code AfterSalesTools#requestInvoice}）。
  *
  * <p><b>只登记，不开票</b>：写一行 {@code cs_invoice_request}
  * （status=PENDING_REVIEW、approver 为空）就结束 ——

@@ -41,7 +41,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * ⇒ 「绝不重复写」是确定的，但「工具只记了一件」时<b>另一件永久丢失</b>。</p>
  *
  * <p>★ 阶段九.5 改成：<b>后台重新裁决这条消息</b>，靠「同一件事不写两遍」的判重来挡重复
- * ⇒ <b>宁可多记，也不能漏记</b>（口径与 ragent 一致：
+ * ⇒ <b>宁可多记，也不能漏记</b>（口径与参考实现一致：
  * 它的后台学习同样不跳过被工具处理过的发言，靠 Judge 对照已有记忆去重）。</p>
  *
  * <p>★ <b>裁决器按「它真的看到的那批发言」来判</b>（不是写死结论）：
@@ -76,7 +76,7 @@ class LongTermMemoryToolBackgroundTest {
                 null, LocalDateTime.now());
     }
 
-    /** 带来源消息号的决策（对齐 ragent：模型自己指认事实出自哪条发言）。 */
+    /** 带来源消息号的决策（对齐参考实现：模型自己指认事实出自哪条发言）。 */
     private static LongTermMemoryDecision addFrom(String content, String sourceMessageId) {
         return new LongTermMemoryDecision(LongTermMemoryDecision.Action.ADD, null, content,
                 sourceMessageId, LocalDateTime.now());

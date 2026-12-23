@@ -43,7 +43,7 @@ import static org.junit.jupiter.api.Assertions.fail;
  * 也就是「稳定落在最内层」那个位置。于是顺序就悄悄变了，
  * 而且<b>不会报任何错</b>。</p>
  *
- * <p><b>三条纪律</b>（照搬 customer_work 的 {@code MiddlewareOrderContractTest}）：</p>
+ * <p><b>三条纪律</b>（照搬生产级客服系统的 {@code MiddlewareOrderContractTest}）：</p>
  * <ol>
  *   <li>每个中间件都必须<b>显式</b>声明 order，不许留默认值；</li>
  *   <li>取值不得重复（重复 = 退回按注册顺序 = 回到这套契约要解决的问题本身）；</li>

@@ -12,8 +12,8 @@ import java.util.Map;
  * 阈值定太低会把「用户连查 5 个订单」误报成循环；破坏性规则定太宽会把正常订单号改写掉。
  * 凡是「有误报可能」的规则，就必须让它可配、可调、可关。</p>
  *
- * <p><b>对照 customer_work</b>：那边对应 {@code HooksProperties.LoopGuard} 与
- * {@code HooksProperties.ToolGuard}（{@code mvp.guard} 这一段对应那边的 {@code customer-work.hooks.*}）。
+ * <p><b>对照生产级客服系统</b>：那边对应 {@code HooksProperties.LoopGuard} 与
+ * {@code HooksProperties.ToolGuard}（{@code mvp.guard} 这一段对应那边的 {@code 生产级客服系统.hooks.*}）。
  * 本项目刻意做小：只保留「循环守卫 + 工具护栏」真正用到的几个旋钮。</p>
  *
  * @param loop 循环守卫参数

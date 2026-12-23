@@ -14,14 +14,14 @@ import java.util.concurrent.TimeoutException;
 /**
  * ★ 站 30：<b>MinerU 轮询执行器</b>（轮询到 done / 失败 / 超时）。
  *
- * <p>★ 参照 ragent 的 {@code core/parser/mineru/MinerUPollingExecutor.java}：
+ * <p>★ 参照参考实现的 {@code core/parser/mineru/MinerUPollingExecutor.java}：
  * 同样是「共享调度线程跑轮询、调用线程阻塞等结果」的形状。</p>
  *
- * <h3>★ 与 ragent 的差异</h3>
+ * <h3>★ 与参考实现的差异</h3>
  * <ul>
- *   <li>ragent 用 4 线程调度池 + 分布式信号量跨实例限流；本项目只有单实例、
+ *   <li>参考实现用 4 线程调度池 + 分布式信号量跨实例限流；本项目只有单实例、
  *       没有 Redisson ⇒ <b>一个守护单线程调度器</b>即可（轮询本身是 IO 等待，不吃 CPU）；</li>
- *   <li>ragent 的 {@code submitAndAwait} 返回 {@code CompletableFuture} 让调用方自己 get；
+ *   <li>参考实现的 {@code submitAndAwait} 返回 {@code CompletableFuture} 让调用方自己 get；
  *       本项目收成一个 {@link #awaitCompletion(String)} —— 调用方只有一个（解析器），
  *       多暴露一层 Future 只是把「超时怎么处理」的决策推给每个调用点。</li>
  * </ul>

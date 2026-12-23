@@ -7,7 +7,7 @@ import io.agentscope.core.tool.Tool;
 import io.agentscope.core.tool.ToolParam;
 
 /**
- * 退款信息收集（站 50，对齐 customer_work 的 {@code RefundIntakeTools}）。
+ * 退款信息收集（站 50，对齐生产级客服系统的 {@code RefundIntakeTools}）。
  *
  * <p>它是「多轮任务态」的入口：进度落库，模型不靠对话历史记。</p>
  */

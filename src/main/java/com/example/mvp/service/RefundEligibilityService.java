@@ -13,7 +13,7 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * 退款资格校验（站 50，对齐 customer_work 的 {@code checkRefundEligibility}）。
+ * 退款资格校验（站 50，对齐生产级客服系统的 {@code checkRefundEligibility}）。
  *
  * <p><b>这是「确定性」的第一道闸</b>：五条规则全部是机械判定，
  * 不需要模型参与 —— 模型只负责把用户的话翻译成参数，

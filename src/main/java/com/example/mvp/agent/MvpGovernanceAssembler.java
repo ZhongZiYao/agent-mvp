@@ -53,7 +53,7 @@ import java.util.List;
  * <p>证据见 {@link MvpMiddlewareOrders} 的 javadoc，运行时验证见
  * {@code MiddlewareChainOrderTest}。</p>
  *
- * <p><b>对照 customer_work</b>：那边是 {@code AgentGovernanceAssembler}，
+ * <p><b>对照生产级客服系统</b>：那边是 {@code AgentGovernanceAssembler}，
  * 结构逐段对应 —— 冲突策略、生命周期中间件、可观测中间件、人工确认中间件、
  * 可插拔中间件、框架自带的 {@code FinalAnswerFilterMiddleware}，
  * 再加一个 {@code contextFor(sessionId)} 统一 {@code (userId, sessionId)} 口径。
@@ -199,7 +199,7 @@ public class MvpGovernanceAssembler {
      * <p>为什么引入分档：治理件不是越多越好，<b>要看产物形态</b>。
      * 意图分类器的产物是<b>结构化 JSON</b>，不是给用户看的文本 ⇒
      * 引用标注会把出处块塞进 JSON、内容风控会按用户可见文本的口径拦下摘要 ——
-     * 两者都会破坏结构化输出（customer_work 在那边踩的是同一类坑：
+     * 两者都会破坏结构化输出（生产级客服系统在那边踩的是同一类坑：
      * 分类轮转述用户原话，命中答复安全闸门，在 {@code intent:<会话>} 上建出
      * 一张没人能接到用户的工单）。</p>
      *
@@ -271,7 +271,7 @@ public class MvpGovernanceAssembler {
      * 落在哪个槽位上，因此绝不能写成常量</b> ——
      * 写成常量会让所有用户共用一份对话历史。
      *
-     * <p>对照 customer_work：那边还往 {@code RuntimeContext} 里 {@code put} 了不少东西
+     * <p>对照生产级客服系统：那边还往 {@code RuntimeContext} 里 {@code put} 了不少东西
      * （本轮会话标记、租户身份、org 维度命名空间），本 demo 只保留最基础的两个。</p>
      */
     public RuntimeContext contextFor(String userId, String sessionId) {
