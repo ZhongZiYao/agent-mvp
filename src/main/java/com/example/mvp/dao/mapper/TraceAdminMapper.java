@@ -18,7 +18,8 @@ import java.util.Map;
 public interface TraceAdminMapper {
 
     /** 按会话聚合的运行列表（★ 最近优先）。 */
-    @Select("select session_id, "
+    @Select("<script>"
+            + "select session_id, "
             + "max(user_id) as user_id, "
             + "count(*) as turns, "
             + "sum(model_calls) as model_calls, "
@@ -26,14 +27,15 @@ public interface TraceAdminMapper {
             + "sum(tool_failures) as tool_failures, "
             + "sum(prompt_tokens) as prompt_tokens, "
             + "sum(completion_tokens) as completion_tokens, "
-            + "round(avg(cost_ms)) as avg_cost_ms, "
+            + "avg(cost_ms)::numeric(10,1) as avg_cost_ms, "
             + "max(create_time) as last_time "
             + "from cs_turn_trace "
             + "where 1 = 1 "
             + "<if test='userId != null and userId.length() > 0'>and user_id ilike '%' || #{userId} || '%'</if>"
             + "group by session_id "
             + "order by max(create_time) desc "
-            + "limit #{limit} offset #{offset}")
+            + "limit #{limit} offset #{offset}"
+            + "</script>")
     @InterceptorIgnore(tenantLine = "true")
     List<Map<String, Object>> pageSessions(@Param("limit") int limit,
                                             @Param("offset") int offset,
