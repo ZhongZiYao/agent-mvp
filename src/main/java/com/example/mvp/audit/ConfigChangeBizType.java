@@ -21,7 +21,9 @@ public enum ConfigChangeBizType {
     /** ★ 站 98：账号与角色（★ 提权必须有账可查）。 */
     ACCOUNT("账号与角色"),
     /** ★ 站 100：知识块（人工纠错）。 */
-    KNOWLEDGE_CHUNK("知识块");
+    KNOWLEDGE_CHUNK("知识块"),
+    /** ★ 站 106：意图规则。 */
+    INTENT_RULE("意图规则");
 
     private final String label;
 

@@ -13,6 +13,7 @@ import DialogAuditView from '@/views/ops/DialogAuditView.vue'
 import KnowledgeOpsView from '@/views/ops/KnowledgeOpsView.vue'
 import PromptSlotsView from '@/views/ops/PromptSlotsView.vue'
 import SystemOverviewView from '@/views/ops/SystemOverviewView.vue'
+import IntentRulesView from '@/views/ops/IntentRulesView.vue'
 
 /**
  * 路由表 —— <b>只有三处</b>：登录、布局壳、知识库。
@@ -101,6 +102,13 @@ const routes: RouteRecordRaw[] = [
         name: 'System',
         component: SystemOverviewView,
         meta: { title: '系统总览' },
+      },
+      // ★ 站 106：意图规则（★ 尚未接进判定链路）
+      {
+        path: 'intent-rules',
+        name: 'IntentRules',
+        component: IntentRulesView,
+        meta: { title: '意图规则' },
       },
     ],
   },

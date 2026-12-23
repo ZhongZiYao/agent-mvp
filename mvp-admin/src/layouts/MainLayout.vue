@@ -2,6 +2,7 @@
 import { computed, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import {
+  Aim,
   ChatDotRound,
   Clock,
   Collection,
@@ -115,6 +116,11 @@ const forbidden = computed(() => isAdminOnlyPath(route.path) && !auth.isAdmin)
           <el-menu-item index="/system">
             <el-icon><Setting /></el-icon>
             <span>系统总览</span>
+          </el-menu-item>
+          <!-- ★ 站 106：意图规则 -->
+          <el-menu-item index="/intent-rules">
+            <el-icon><Aim /></el-icon>
+            <span>意图规则</span>
           </el-menu-item>
         </el-menu-item-group>
 
