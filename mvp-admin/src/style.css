@@ -14,7 +14,7 @@
   --mvp-aside-w: var(--ops-aside-w);
   --mvp-header-h: var(--ops-header-h);
 
-  color-scheme: dark;
+  color-scheme: light;
 }
 
 * {
@@ -37,19 +37,19 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-/* 滚动条（深色，克制） */
+/* 滚动条（浅色，克制） */
 ::-webkit-scrollbar {
   width: 8px;
   height: 8px;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #2b3143;
+  background: #d3d7e0;
   border-radius: 4px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #3a4157;
+  background: #b7bdc9;
 }
 
 ::-webkit-scrollbar-track {
@@ -63,9 +63,9 @@ body {
 
 /* ══════════════════════════════════════════════════════════════════════
    通用排版件
-   ★ 这一组是「站 110 的视觉语言（深色 + 紫）」：页面头、指标条、信号条、内容面板。
+   ★ 这一组是「站 111 的视觉语言（浅色内容区 + 紫色点缀）」：页面头、指标条、信号条、内容面板。
    ★ 刻意【不用卡片套卡片】：分层靠留白与 1px 细线，颜色只表达状态。
-   ★ 深色下阴影几乎不可见 ⇒ 层次靠【底色差 + 1px 细线】表达。
+   ★ 紫色只出现在「当前选中 / 主操作 / 可点」三处 ⇒ 一眼看出哪里能动。
    ══════════════════════════════════════════════════════════════════════ */
 
 /* ── 页面头：标题 + 一句话说明 + 右侧操作 ─────────────────────────── */

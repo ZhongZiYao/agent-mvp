@@ -98,7 +98,49 @@ const forbidden = computed(() => isAdminOnlyPath(route.path) && !auth.isAdmin)
   height: 100%;
 }
 
+/**
+ * ★ 站 111：<b>侧栏深色、内容区浅色</b>。
+ *
+ * <p>★ 实现方式：<b>局部令牌覆盖</b> —— 在侧栏这一层把「表面/文字/细线」换���深色版，
+ * 侧栏里的所有组件（菜单、品牌、分组标题、角标）自动跟着变，
+ * 而<b>内容区的页面一行样式都不用改</b>。</p>
+ *
+ * <p>★ 为什么要这样：全深色时紫色无处安放（品牌色、选中态、按钮色抢同一个紫）
+ * ⇒ 整个界面被紫统治、久了刺眼；切成「深侧栏 + 浅内容」后，
+ * 紫色只出现在「当前选中 / 主操作 / 可点链接」⇒ 一眼看出哪里能动。</p>
+ */
 .layout-aside {
+  /* 深色侧栏的令牌（只在这一层生效） */
+  --ops-surface: #14172a;
+  --ops-elevated: #1a1e33;
+  --ops-ink: #e8eaf4;
+  --ops-slate: #a8aec4;
+  --ops-faint: #7a8298;
+  --ops-line: #262b45;
+  --ops-line-soft: #1e2338;
+  --ops-brand: #8b6bff;
+  --ops-brand-ink: #bcaaff;
+  --ops-brand-soft: rgba(139, 107, 255, 0.2);
+  --mvp-surface: #14172a;
+  --mvp-border: #262b45;
+  --mvp-text: #e8eaf4;
+  --mvp-text-dim: #a8aec4;
+  --mvp-text-faint: #7a8298;
+  /* Element Plus 组件在深色底上的取值（菜单文字 / 悬停 / 选中） */
+  --el-text-color-regular: #d5d9e8;
+  --el-text-color-secondary: #a8aec4;
+  --el-menu-text-color: #d5d9e8;
+  --el-menu-hover-bg-color: rgba(255, 255, 255, 0.06);
+  --el-menu-active-color: #bcaaff;
+  --el-fill-color-light: rgba(255, 255, 255, 0.06);
+  --el-border-color: #262b45;
+
+  /* ★ 关键：必须在这里【重新声明 color】——
+     body 上写的是 `color: var(--ops-ink)`，那是在 body 层就把颜色【算完】了
+     ⇒ 子元素继承的是【计算值】，不是 var() ⇒ 侧栏的令牌覆盖对它无效
+     （实测：侧栏文字仍是浅色主题的深色字，在深底上几乎看不见）。 */
+  color: var(--ops-ink);
+
   display: flex;
   flex-direction: column;
   background: var(--mvp-surface);
@@ -174,11 +216,16 @@ const forbidden = computed(() => isAdminOnlyPath(route.path) && !auth.isAdmin)
   width: calc(100% - 16px);
 }
 
-/* ★ 选中态：紫色高亮（深色底上用「紫底 + 紫字」，不用亮色实心块） */
+/* ★ 选中态：深侧栏上用「紫底 + 浅紫字」，不用亮色实心块（亮块在深底上很刺眼） */
 .aside-menu :deep(.el-menu-item.is-active) {
   background: var(--ops-brand-soft);
   color: var(--ops-brand-ink);
   font-weight: 600;
+}
+
+/* ★ 悬停：轻微提亮，不要抢选中态 */
+.aside-menu :deep(.el-menu-item:hover) {
+  background: rgba(255, 255, 255, 0.05);
 }
 
 /* ★ 「待交付」角标：让占位项一眼可辨（功能在后续批次） */
