@@ -3,7 +3,7 @@ package com.example.mvp.knowledge.retrieval;
 import com.example.mvp.core.config.RagProperties;
 import com.example.mvp.core.config.RerankProperties;
 import com.example.mvp.knowledge.config.RagConfig;
-import com.example.mvp.knowledge.service.KnowledgeService;
+import com.example.mvp.knowledge.management.KnowledgeService;
 import com.example.mvp.knowledge.retrieval.HybridPolicySearch;
 import com.example.mvp.knowledge.retrieval.PgVectorPolicySearch;
 import com.example.mvp.knowledge.retrieval.PolicySearch;

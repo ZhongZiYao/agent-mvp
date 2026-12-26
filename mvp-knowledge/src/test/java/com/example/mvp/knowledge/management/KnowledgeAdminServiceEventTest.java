@@ -1,4 +1,4 @@
-package com.example.mvp.knowledge.service;
+package com.example.mvp.knowledge.management;
 
 import com.example.mvp.knowledge.entity.KnowledgeDocumentDO;
 import com.example.mvp.knowledge.mapper.KnowledgeDocumentMapper;

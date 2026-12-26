@@ -1,4 +1,4 @@
-package com.example.mvp.knowledge.service;
+package com.example.mvp.knowledge.management;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.example.mvp.core.common.ErrorCode;

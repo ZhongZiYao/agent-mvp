@@ -2,6 +2,7 @@ package com.example.mvp.core.persistence;
 
 import com.baomidou.mybatisplus.extension.plugins.handler.TenantLineHandler;
 import com.example.mvp.core.context.CurrentUserContext;
+import com.example.mvp.core.context.UserScope;
 import net.sf.jsqlparser.expression.Expression;
 import net.sf.jsqlparser.expression.StringValue;
 
@@ -103,6 +104,11 @@ public class UserScopeLineHandler implements TenantLineHandler {
 
     @Override
     public boolean ignoreTable(String tableName) {
+        // ★ 显式跨范围作用域（管理视图 / 系统身份）⇒ 本次查询不做用户范围过滤。
+        //   这是【作用域级】的表达，取代逐方法的 @InterceptorIgnore（漏一处不报错的问题）。
+        if (UserScope.isCrossScope()) {
+            return true;
+        }
         return tableName != null && IGNORED_TABLES.contains(tableName.toLowerCase(Locale.ROOT));
     }
 }

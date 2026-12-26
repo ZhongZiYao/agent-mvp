@@ -3,7 +3,7 @@ package com.example.mvp.admin.ops;
 import com.example.mvp.core.common.Result;
 import com.example.mvp.identity.security.AuthInterceptor;
 import com.example.mvp.identity.security.RequireAdmin;
-import com.example.mvp.admin.service.AdminConfigService;
+import com.example.mvp.admin.ops.AdminConfigService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.web.bind.annotation.DeleteMapping;

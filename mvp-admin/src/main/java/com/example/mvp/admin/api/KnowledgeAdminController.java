@@ -2,8 +2,8 @@ package com.example.mvp.admin.api;
 
 import com.example.mvp.core.common.Result;
 import com.example.mvp.knowledge.mq.ChunkTaskDispatcher;
-import com.example.mvp.knowledge.service.KnowledgeAdminService;
-import com.example.mvp.knowledge.service.KnowledgeChunkAdminService;
+import com.example.mvp.knowledge.management.KnowledgeAdminService;
+import com.example.mvp.knowledge.management.KnowledgeChunkAdminService;
 import com.example.mvp.knowledge.vo.KnowledgeDeleteOutcome;
 import com.example.mvp.knowledge.vo.KnowledgeDocumentVO;
 import com.example.mvp.identity.security.RequireAdmin;

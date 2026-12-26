@@ -1,7 +1,7 @@
 package com.example.mvp.knowledge.api;
 
 import com.example.mvp.knowledge.mq.KnowledgeDocumentEventBus;
-import com.example.mvp.knowledge.service.KnowledgeAdminService;
+import com.example.mvp.knowledge.management.KnowledgeAdminService;
 import com.example.mvp.knowledge.vo.KnowledgeDocumentVO;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;

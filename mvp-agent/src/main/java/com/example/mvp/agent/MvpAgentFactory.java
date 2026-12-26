@@ -28,7 +28,7 @@ import com.example.mvp.agent.tool.RefundRequestTools;
 import com.example.mvp.agent.tool.RefundTools;
 import com.example.mvp.agent.tool.ToolCatalog;
 import com.example.mvp.agent.tool.ToolGroups;
-import com.example.mvp.knowledge.service.KnowledgeService;
+import com.example.mvp.knowledge.management.KnowledgeService;
 import com.example.mvp.business.logistics.LogisticsTraceService;
 import com.example.mvp.business.aftersale.AfterSaleService;
 import com.example.mvp.business.complaint.ComplaintService;

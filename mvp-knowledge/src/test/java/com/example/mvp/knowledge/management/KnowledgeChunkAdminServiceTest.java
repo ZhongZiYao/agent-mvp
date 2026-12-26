@@ -1,4 +1,4 @@
-package com.example.mvp.knowledge.service;
+package com.example.mvp.knowledge.management;
 
 import com.example.mvp.identity.audit.ConfigChangeBizType;
 import com.example.mvp.identity.audit.ConfigChangeLogService;
@@ -9,7 +9,7 @@ import com.example.mvp.knowledge.entity.KnowledgePO;
 import com.example.mvp.knowledge.mapper.ChunkLogMapper;
 import com.example.mvp.knowledge.mapper.KnowledgeDocumentMapper;
 import com.example.mvp.knowledge.mapper.KnowledgeMapper;
-import com.example.mvp.knowledge.service.KnowledgeChunkAdminService;
+import com.example.mvp.knowledge.management.KnowledgeChunkAdminService;
 import com.example.mvp.knowledge.retrieval.KnowledgeIngestService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;

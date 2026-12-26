@@ -1,7 +1,7 @@
 package com.example.mvp.knowledge.retrieval;
 
 import com.example.mvp.knowledge.entity.KnowledgePO;
-import com.example.mvp.knowledge.service.KnowledgeService;
+import com.example.mvp.knowledge.management.KnowledgeService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.ApplicationArguments;

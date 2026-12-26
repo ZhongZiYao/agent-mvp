@@ -2,7 +2,7 @@ package com.example.mvp.knowledge.retrieval;
 
 import com.example.mvp.knowledge.entity.KnowledgePO;
 import com.example.mvp.knowledge.retrieval.BigramMatcher;
-import com.example.mvp.knowledge.service.KnowledgeService;
+import com.example.mvp.knowledge.management.KnowledgeService;
 
 import java.util.ArrayList;
 import java.util.List;

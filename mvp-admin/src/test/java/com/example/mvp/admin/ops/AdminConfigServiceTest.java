@@ -1,4 +1,4 @@
-package com.example.mvp.admin.service;
+package com.example.mvp.admin.ops;
 
 import com.example.mvp.admin.mapper.AdminConfigMapper;
 import org.junit.jupiter.api.BeforeEach;

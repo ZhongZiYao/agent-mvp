@@ -1,4 +1,4 @@
-package com.example.mvp.knowledge.service;
+package com.example.mvp.knowledge.management;
 
 import com.example.mvp.knowledge.entity.KnowledgePO;
 import org.junit.jupiter.api.DisplayName;

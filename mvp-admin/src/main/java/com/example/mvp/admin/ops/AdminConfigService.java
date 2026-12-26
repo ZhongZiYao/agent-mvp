@@ -1,4 +1,4 @@
-package com.example.mvp.admin.service;
+package com.example.mvp.admin.ops;
 
 import com.example.mvp.identity.audit.ConfigChangeBizType;
 import com.example.mvp.identity.audit.ConfigChangeLogService;

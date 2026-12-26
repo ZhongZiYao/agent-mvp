@@ -7,7 +7,7 @@ import com.example.mvp.knowledge.entity.KnowledgePO;
 import com.example.mvp.knowledge.mapper.KnowledgeCandidateMapper;
 import com.example.mvp.knowledge.mapper.KnowledgeGapMapper;
 import com.example.mvp.core.exception.ServiceException;
-import com.example.mvp.knowledge.service.KnowledgeChunkWriter;
+import com.example.mvp.knowledge.management.KnowledgeChunkWriter;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
