@@ -1,22 +1,33 @@
 <script setup lang="ts">
 /**
- * ★ 站 104：<b>提示词槽位</b>管理页。
+ * ★ 站 104 → ★ 站 112（批次 B）：<b>智能体人设</b>页（提示词槽位并入智能体）。
  *
  * <h3>★ 这一页解决的是「改一句话要发版」</h3>
  * <p>提示词本体与运营追加约束都能在这里改 ⇒ 改完<b>新建会话立即生效</b>，
  * 不用改代码、不用发版、不用重启。</p>
  *
+ * <p>★ 站 112 的变化：槽位不再是「全局两个」而是<b>每个智能体各有两个</b>
+ * （槽位键 = 前缀 + 基础键）⇒ 这一页按路由里的 {@code :id} 取对应智能体的槽位。</p>
+ *
  * <p>★ 页面同时给出<b>内置值</b>（代码里的那份）⇒ 能并排看「改了什么」，
  * 也能一键恢复默认 ⇒ 运营改错了不会把系统改坏。</p>
  */
-import { onMounted, ref } from 'vue'
+import { onMounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
-  fetchPromptSlots,
-  resetPromptSlot,
-  savePromptSlot,
-  type PromptSlotRow,
-} from '@/api/promptSlots'
+  fetchAgentPrompts,
+  resetAgentPrompt,
+  saveAgentPrompt,
+} from '@/api/agents'
+import type { PromptSlotRow } from '@/api/promptSlots'
+
+const route = useRoute()
+
+/** 当前智能体 id（★ 来自路由 /agents/:id/prompts）。 */
+const agentId = ref(String(route.params.id ?? ''))
+/** 当前智能体名（★ 用于页面标题）。 */
+const agentName = ref('')
 
 const rows = ref<PromptSlotRow[]>([])
 const currentKey = ref('')
@@ -29,11 +40,16 @@ const caliber = ref('')
 const current = ref<PromptSlotRow | null>(null)
 
 async function load(): Promise<void> {
+  if (!agentId.value) {
+    failed.value = '缺少智能体 id'
+    return
+  }
   loading.value = true
   failed.value = ''
   try {
-    const result = await fetchPromptSlots()
+    const result = await fetchAgentPrompts(agentId.value)
     rows.value = result.rows ?? []
+    agentName.value = result.agentName ?? ''
     caliber.value = result.口径 ?? ''
     if (!currentKey.value && rows.value.length) {
       select(rows.value[0])
@@ -57,7 +73,7 @@ async function save(): Promise<void> {
   }
   saving.value = true
   try {
-    await savePromptSlot(current.value.slotKey, draft.value)
+    await saveAgentPrompt(agentId.value, current.value.slotKey, draft.value)
     ElMessage.success('已保存（★ 对新建会话立即生效）')
     await load()
   } catch (e) {
@@ -73,7 +89,7 @@ async function reset(): Promise<void> {
   }
   try {
     await ElMessageBox.confirm('恢复成代码里的内置值？', '恢复默认', { type: 'warning' })
-    await resetPromptSlot(current.value.slotKey)
+    await resetAgentPrompt(agentId.value, current.value.slotKey)
     ElMessage.success('已恢复默认')
     await load()
   } catch (e) {
@@ -84,16 +100,27 @@ async function reset(): Promise<void> {
 }
 
 onMounted(load)
+
+// ★ 路由换了智能体（同一页内切换）⇒ 重新取该智能体的槽位
+watch(
+  () => route.params.id,
+  (id) => {
+    agentId.value = String(id ?? '')
+    currentKey.value = ''
+    current.value = null
+    void load()
+  },
+)
 </script>
 
 <template>
   <section class="ops">
     <header class="page-head">
       <div>
-        <h2 class="page-title">智能体人设</h2>
+        <h2 class="page-title">智能体人设{{ agentName ? ` · ${agentName}` : '' }}</h2>
         <p class="page-sub">
           ★ 提示词不再只活在代码里：改完<b>新建会话立即生效</b>，不用发版。
-          改动会记在变更审计里。
+          改动会记在变更审计里。★ 每个智能体有<b>自己的一套槽位</b>（键 = 前缀 + 基础键）。
         </p>
       </div>
       <el-button :loading="loading" @click="load">刷新</el-button>
@@ -189,8 +216,11 @@ onMounted(load)
 
 .ops-slot {
   display: flex;
+  /* ★ 允许换行：加了前缀后槽位键变长（refund.system.policy.override），
+     不换行会把中文标签挤成竖排 */
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 4px 8px;
   padding: 10px 14px;
   border-bottom: 1px solid var(--ops-line-soft);
   cursor: pointer;
@@ -206,9 +236,11 @@ onMounted(load)
 }
 
 .ops-slot-label {
-  flex: 1;
+  flex: 1 1 auto;
+  min-width: 96px;
   color: var(--ops-ink);
   font-weight: 600;
+  white-space: nowrap;
 }
 
 .ops-badge {

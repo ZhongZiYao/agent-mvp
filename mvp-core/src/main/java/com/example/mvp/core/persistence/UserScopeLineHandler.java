@@ -89,7 +89,10 @@ public class UserScopeLineHandler implements TenantLineHandler {
             //   而 DeadLetterMapper#findPending 【漏了】@InterceptorIgnore
             //   ⇒ 那条 SQL 一样会报「column "user_id" does not exist」。
             //   （另两个方法标了 ⇒ 掩盖了同一个坑，直到本站在真机上撞见商品域才顺手查出来。）
-            "cs_dead_letter");
+            "cs_dead_letter",
+            // ★ 站 112：智能体是【全局配置表】（没有 user_id 语义）
+            //   ⇒ 不进名单，租户拦截器会给它补 user_id 条件 ⇒ SQL 直接报错。
+            "cs_agent");
 
     @Override
     public Expression getTenantId() {

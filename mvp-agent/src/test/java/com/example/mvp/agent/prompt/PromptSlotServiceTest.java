@@ -83,4 +83,36 @@ class PromptSlotServiceTest {
         Mockito.verify(mapper).deleteById(PromptSlotService.SLOT_SYSTEM_CORE);
         Mockito.verify(mapper, Mockito.never()).upsert(Mockito.any(PromptSlotDO.class));
     }
+
+    @Test
+    @DisplayName("★ 站112-12：★ 激活智能体有前缀 ⇒ 读【前缀 + 基础键】那一份")
+    void prefixScopesTheSlotKey() {
+        com.example.mvp.agent.entity.AgentDO active = new com.example.mvp.agent.entity.AgentDO();
+        active.setId("ag-1");
+        active.setPromptPrefix("refund.");
+        com.example.mvp.agent.mapper.AgentMapper agents =
+                Mockito.mock(com.example.mvp.agent.mapper.AgentMapper.class);
+        Mockito.when(agents.findActive()).thenReturn(active);
+        service.setAgentService(new com.example.mvp.agent.agent.AgentService(agents));
+
+        com.example.mvp.agent.entity.PromptSlotDO row = new com.example.mvp.agent.entity.PromptSlotDO();
+        row.setSlotKey("refund.system.core");
+        row.setContent("退款口径的人设");
+        Mockito.when(mapper.findByKey("refund.system.core")).thenReturn(row);
+        Mockito.when(mapper.findByKey("system.core")).thenReturn(null);
+
+        assertEquals("退款口径的人设",
+                service.slot(PromptSlotService.SLOT_SYSTEM_CORE, "内置"));
+    }
+
+    @Test
+    @DisplayName("★ 站112-13：★ 没有激活智能体 ⇒ 读默认那一份（★ 迁移后行为不变）")
+    void defaultPrefixUsedWhenNoActiveAgent() {
+        assertEquals("", service.activePrefix());
+        com.example.mvp.agent.entity.PromptSlotDO row = new com.example.mvp.agent.entity.PromptSlotDO();
+        row.setSlotKey(PromptSlotService.SLOT_SYSTEM_CORE);
+        row.setContent("默认人设");
+        Mockito.when(mapper.findByKey(PromptSlotService.SLOT_SYSTEM_CORE)).thenReturn(row);
+        assertEquals("默认人设", service.slot(PromptSlotService.SLOT_SYSTEM_CORE, "内置"));
+    }
 }

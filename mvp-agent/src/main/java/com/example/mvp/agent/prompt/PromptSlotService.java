@@ -41,8 +41,44 @@ public class PromptSlotService {
 
     private final PromptSlotMapper mapper;
 
+    /**
+     * ★ 站 112：<b>当前激活智能体的槽位前缀</b>（可选依赖）。
+     *
+     * <p>★ 用 setter 而不是构造参数：它是<b>增益型</b>的 ——
+     * 没有它（新表还没迁移 / 数据库不可用）时前缀为空 ⇒
+     * 行为与「加智能体之前」完全一致。</p>
+     */
+    private com.example.mvp.agent.agent.AgentService agentService;
+
     public PromptSlotService(PromptSlotMapper mapper) {
         this.mapper = mapper;
+    }
+
+    /** 注入智能体服务（★ 缺失时前缀为空，不影响原有行为）。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setAgentService(com.example.mvp.agent.agent.AgentService agentService) {
+        this.agentService = agentService;
+    }
+
+    /**
+     * 当前生效的槽位前缀。
+     *
+     * <p>★ 读不到 ⇒ 空串 ⇒ 沿用默认那两个全局槽位。</p>
+     */
+    public String activePrefix() {
+        if (agentService == null) {
+            return "";
+        }
+        try {
+            return agentService.activePrefix();
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    /** 某个智能体的槽位键 = 前缀 + 基础键。 */
+    public static String effectiveKey(String prefix, String baseKey) {
+        return (prefix == null ? "" : prefix) + baseKey;
     }
 
     /**
@@ -52,8 +88,19 @@ public class PromptSlotService {
      * @param builtin 内置值（★ 数据库不可用或没有覆盖时用它）
      */
     public String slot(String key, String builtin) {
+        return slot(activePrefix(), key, builtin);
+    }
+
+    /**
+     * 取某个智能体的槽位最终值。
+     *
+     * @param prefix  槽位前缀（空 = 默认智能体）
+     * @param key     基础槽位键（system.core / system.policy.override）
+     * @param builtin 内置值（★ 数据库不可用或没有覆盖时用它）
+     */
+    public String slot(String prefix, String key, String builtin) {
         try {
-            PromptSlotDO row = mapper.findByKey(key);
+            PromptSlotDO row = mapper.findByKey(effectiveKey(prefix, key));
             if (row == null || row.getContent() == null) {
                 return builtin;
             }
@@ -71,6 +118,11 @@ public class PromptSlotService {
      * 并能一键恢复默认。</p>
      */
     public List<Map<String, Object>> list() {
+        return list(activePrefix());
+    }
+
+    /** 列出某个智能体的槽位（★ 内置值 + 当前值 + 是否被改过）。 */
+    public List<Map<String, Object>> list(String prefix) {
         Map<String, PromptSlotDO> overridden = new LinkedHashMap<>();
         try {
             for (PromptSlotDO row : mapper.listAll()) {
@@ -81,9 +133,11 @@ public class PromptSlotService {
         }
         List<Map<String, Object>> out = new ArrayList<>();
         for (String key : List.of(SLOT_SYSTEM_CORE, SLOT_POLICY_OVERRIDE)) {
-            PromptSlotDO row = overridden.get(key);
+            String effective = effectiveKey(prefix, key);
+            PromptSlotDO row = overridden.get(effective);
             Map<String, Object> item = new LinkedHashMap<>();
-            item.put("slotKey", key);
+            item.put("slotKey", effective);
+            item.put("baseKey", key);
             item.put("label", SLOT_SYSTEM_CORE.equals(key) ? "系统提示词本体" : "运营追加约束");
             item.put("builtin", builtinOf(key));
             item.put("content", row == null ? builtinOf(key) : row.getContent());
@@ -97,12 +151,17 @@ public class PromptSlotService {
 
     /** 保存覆盖（★ 空内容 = 删掉覆盖，回到内置值）。 */
     public void save(String key, String content, String operator) {
+        save("", key, content, operator);
+    }
+
+    /** 保存某个智能体的槽位覆盖（★ 空内容 = 删掉覆盖，回到内置值）。 */
+    public void save(String prefix, String key, String content, String operator) {
         if (content == null || content.isBlank()) {
-            reset(key);
+            reset(prefix, key);
             return;
         }
         PromptSlotDO row = new PromptSlotDO();
-        row.setSlotKey(key);
+        row.setSlotKey(effectiveKey(prefix, key));
         row.setContent(content);
         row.setUpdatedBy(operator);
         mapper.upsert(row);
@@ -110,7 +169,12 @@ public class PromptSlotService {
 
     /** 恢复默认（★ 删掉覆盖行即可）。 */
     public void reset(String key) {
-        mapper.deleteById(key);
+        reset("", key);
+    }
+
+    /** 恢复某个智能体的槽位默认值（★ 删掉覆盖行即可）。 */
+    public void reset(String prefix, String key) {
+        mapper.deleteById(effectiveKey(prefix, key));
     }
 
     /** 槽位的内置值（★ 代码里的那份）。 */

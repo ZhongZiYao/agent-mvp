@@ -117,4 +117,12 @@ public interface ErrorCode {
 
     /** 入站被治理拦截。 */
     int INPUT_REJECTED = 50003;
+
+    // ── 520xx：智能体（站 112）───────────────────────────────────────
+
+    /** 智能体不存在。 */
+    int AGENT_NOT_FOUND = 52001;
+
+    /** 智能体操作非法（激活中的不能删 / 槽位前缀被占用 / 名称为空）。 */
+    int AGENT_OPERATION_INVALID = 52002;
 }
