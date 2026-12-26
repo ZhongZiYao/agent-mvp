@@ -33,13 +33,13 @@ JAVA_BIN = pathlib.Path(JAVA) / "bin" / "java.exe"
 
 def build_argfile() -> pathlib.Path:
     if not CP_FILE.exists():
-        sys.exit("找不到 target/cp-run.txt —— 先跑 mvn dependency:build-classpath")
+        sys.exit("找不到 target/cp-run.txt —— 先跑 mvn -pl mvp-app -am dependency:build-classpath -Dmdep.outputFile=target/cp-run.txt")
     cp = CP_FILE.read_text(encoding="utf-8").strip().replace("\\", "/")
-    value = ("target/classes;" + cp) if CLASSES.is_dir() else cp
+    value = ("mvp-app/target/classes;" + cp) if CLASSES.is_dir() else cp
     out = PROJECT / "target" / "eval-args.txt"
     out.write_text(
         "-cp\n\"%s\"\n-Dstdout.encoding=UTF-8\n-Dstderr.encoding=UTF-8\n"
-        "com.example.mvp.verify.RagEvalRealCheck\n" % value,
+        "com.example.mvp.app.diagnostics.RagEvalRealCheck\n" % value,
         encoding="utf-8", newline="\n")
     return out
 

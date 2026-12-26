@@ -38,10 +38,10 @@ ROW = re.compile(r"^(向量路（裁剪后）|关键词路（IDF 2-gram）|混�
 
 def build_argfile() -> pathlib.Path:
     cp = (PROJECT / "target" / "cp-run.txt").read_text(encoding="utf-8").strip().replace("\\", "/")
-    classes = "target/classes;" if (PROJECT / "target" / "classes").is_dir() else ""
+    classes = "mvp-app/target/classes;" if (PROJECT / "mvp-app" / "target" / "classes").is_dir() else ""
     out = PROJECT / "target" / "eval-args.txt"
     out.write_text('-cp\n"%s%s"\n-Dstdout.encoding=UTF-8\n-Dstderr.encoding=UTF-8\n'
-                   "com.example.mvp.verify.RagEvalRealCheck\n" % (classes, cp),
+                   "com.example.mvp.app.diagnostics.RagEvalRealCheck\n" % (classes, cp),
                    encoding="utf-8", newline="\n")
     return out
 

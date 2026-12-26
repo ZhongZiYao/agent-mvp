@@ -45,10 +45,10 @@ def yml_max_chars() -> int:
 
 def seed_argfile(profile: str, budget: str, dry_run: bool, max_chars: int) -> pathlib.Path:
     cp = (PROJECT / "target" / "cp-run.txt").read_text(encoding="utf-8").strip().replace("\\", "/")
-    classes = "target/classes;" if (PROJECT / "target" / "classes").is_dir() else ""
+    classes = "mvp-app/target/classes;" if (PROJECT / "mvp-app" / "target" / "classes").is_dir() else ""
     # ★ 语料目录用【相对路径 + 正斜杠】：argfile 里反斜杠是转义符，
     #   而带空格的绝对路径（E:\Program Files\...）会被拆成两个参数。
-    corpus_arg = "src/main/resources/corpus/policies"
+    corpus_arg = "mvp-app/src/main/resources/corpus/policies"
     lines = ["-cp", '"%s%s"' % (classes, cp),
              "-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8",
              "scripts/SeedCorpus.java", corpus_arg, "--profile", profile, "--budget", budget,

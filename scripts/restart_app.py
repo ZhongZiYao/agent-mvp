@@ -153,7 +153,7 @@ def main() -> int:
         flags = subprocess.CREATE_NO_WINDOW
 
     print("启动应用（端口 %d），日志：logs/app-%d.out.log" % (PORT, PORT))
-    subprocess.Popen([str(JAVA), "@target/java-args.txt", "com.example.mvp.MvpApplication",
+    subprocess.Popen([str(JAVA), "@target/java-args.txt", "com.example.mvp.app.MvpApplication",
                       f"--server.port={PORT}"],
                      cwd=str(PROJECT), env=env, stdout=out, stderr=err,
                      creationflags=flags)

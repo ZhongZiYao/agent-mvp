@@ -12,10 +12,13 @@
      （本机的 Maven 仓库在 "D:\\Program Files\\..." 下，正好两个坑叠在一起）；
   ② argfile 每行是一个参数 ⇒ `-cp` 与它的值要分两行。
 
+★ 拆成多模块后：classpath 由【mvp-app 的依赖】给出（-am 会把兄弟模块的产物一起算进来）
+  ⇒ 命令必须带 -pl mvp-app -am。
+
 用法：
-    mvn -B -o dependency:build-classpath -Dmdep.outputFile=target/cp-run.txt -Dmdep.includeScope=runtime
+    mvn -B -o -pl mvp-app -am dependency:build-classpath -Dmdep.outputFile=target/cp-run.txt -Dmdep.includeScope=runtime
     python scripts/make-java-args.py
-    java @target/java-args.txt com.example.mvp.MvpApplication --server.port=8093
+    java @target/java-args.txt com.example.mvp.app.MvpApplication --server.port=8093
 """
 import io
 import os
@@ -34,7 +37,7 @@ def main():
         cp = handle.read().strip()
     # ★ 反斜杠在 argfile 里是转义符 ⇒ 换正斜杠
     cp = cp.replace('\\', '/')
-    classes = 'target/classes' if os.path.isdir(os.path.join(PROJECT, 'target', 'classes')) else ''
+    classes = 'mvp-app/target/classes' if os.path.isdir(os.path.join(PROJECT, 'mvp-app', 'target', 'classes')) else ''
     value = classes + ';' + cp if classes else cp
     with io.open(OUT_FILE, 'w', encoding='utf-8', newline='\n') as handle:
         handle.write('-cp\n"%s"\n' % value)

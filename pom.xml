@@ -12,52 +12,49 @@
   </parent>
 
   <groupId>com.example</groupId>
-  <artifactId>agent-mvp</artifactId>
+  <artifactId>mvp-parent</artifactId>
   <version>0.1.0-SNAPSHOT</version>
-  <packaging>jar</packaging>
-  <name>agent-mvp</name>
-  <description>AgentScope Java 落地心智模型 —— 单模块最小可运行 Agent（模型 / 装配 / 工具 / 治理 / 状态 / 出站）</description>
+  <packaging>pom</packaging>
+  <name>mvp-parent</name>
+  <description>模块化单体父 POM —— 7 个模块，依赖单向全序（core &lt; identity &lt; knowledge &lt; business &lt; agent &lt; admin &lt; app）</description>
+
+  <!--
+    ★ 模块边界就是编译器边界：跨模块 import 直接编译不过。
+    ★ 依赖是【全序】而不是 DAG ⇒ 环在编译期就被消灭，不需要额外的环检测逻辑。
+    ★ 保留同一根包名 com.example.mvp.* ⇒ 迁移只搬文件、不改 import 语义。
+  -->
+  <modules>
+    <module>mvp-core</module>
+    <module>mvp-identity</module>
+    <module>mvp-knowledge</module>
+    <module>mvp-business</module>
+    <module>mvp-agent</module>
+    <module>mvp-admin</module>
+    <module>mvp-app</module>
+  </modules>
 
   <properties>
-    <!--
-      Java 基线：21。
-      Spring Boot 4.1.3 的「最低要求」是 Java 17，但对虚拟线程支持最好。
-      本 demo 是独立工程、不与主仓库共享代码，故取 21。
-      ⚠️ 主仓库仍锁 JDK 17，两边不要混用编译产物。
-    -->
+    <!-- Java 基线 21（Spring Boot 4 对虚拟线程支持最好） -->
     <java.version>21</java.version>
-    <!-- ★ 站 28：知识管理面的依赖（多格式解析 / 对象存储 / 异步消息） -->
-    <tika.version>3.2.3</tika.version>
-    <minio.version>8.5.17</minio.version>
-    <rocketmq-spring-boot-starter.version>2.3.6</rocketmq-spring-boot-starter.version>
-    <!-- ★ 站 30：commonmark 版本与参考实现一致（0.22.0），本地 m2 已有、离线可取 -->
-    <commonmark.version>0.22.0</commonmark.version>
     <maven.compiler.source>21</maven.compiler.source>
     <maven.compiler.target>21</maven.compiler.target>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
 
-    <!--
-      AgentScope 版本：以 Maven Central 的 release 为准，不用 -BETA / -RC 预发布。
-      注意：官方 spring-boot-starter 面向 Spring Boot 4，本项目只用 BOM + harness + extensions，
-      装配层全部手写 —— 这正是本 MVP 要验证的「框架给什么、我们建什么」。
-    -->
+    <!-- AgentScope：以 Maven Central 的 release 为准，不用 -BETA / -RC 预发布 -->
     <agentscope.version>2.0.5</agentscope.version>
-
-    <!--
-      MyBatis-Plus 版本：与参考实现保持一致（3.5.17），避免两套项目的用法差异。
-    -->
+    <!-- MyBatis-Plus -->
     <mybatis-plus.version>3.5.17</mybatis-plus.version>
-
-    <!--
-      Micrometer Context Propagation 版本（Reactor 3.8 的 ThreadLocalAccessor 所在包）。
-      ⚠️ Spring Boot 的 BOM 不管理它 ⇒ 必须自己钉版本。
-    -->
+    <!-- Micrometer Context Propagation（Reactor 3.8 的 ThreadLocalAccessor 所在包，Boot BOM 不管） -->
     <micrometer-context.version>1.1.1</micrometer-context.version>
-
-    <!--
-      JWT 库：0.13.x 是当前 0.x 线的新版（与生产级客服系统用的 jjwt 同族）。
-      ⚠️ 三个坐标（api / impl / jackson）必须同版本，版本不一致会在运行期炸。
-    -->
+    <!-- 多格式解析 -->
+    <tika.version>3.2.3</tika.version>
+    <!-- 对象存储 -->
+    <minio.version>8.5.17</minio.version>
+    <!-- 异步切块的消息通道 -->
+    <rocketmq-spring-boot-starter.version>2.3.6</rocketmq-spring-boot-starter.version>
+    <!-- Markdown 结构化解析 -->
+    <commonmark.version>0.22.0</commonmark.version>
+    <!-- JWT：api / impl / jackson 三个坐标必须同版本 -->
     <jjwt.version>0.13.0</jjwt.version>
   </properties>
 
@@ -71,359 +68,87 @@
         <type>pom</type>
         <scope>import</scope>
       </dependency>
+
+      <!--
+        ★ Micrometer Context Propagation 必须在这里钉版本：
+        父 POM（spring-boot-starter-parent）的 BOM 把它管到 1.2.1，
+        而【传递依赖场景下 dependencyManagement 优先于子模块自己声明的版本】——
+        不在这里钉，mvp-identity 等模块就会拉到本机没有的 1.2.1 ⇒ 离线构建直接失败。
+      -->
+      <dependency>
+        <groupId>io.micrometer</groupId>
+        <artifactId>context-propagation</artifactId>
+        <version>${micrometer-context.version}</version>
+      </dependency>
+
+      <!--
+        ★ okio-jvm 必须钉在 3.16.4：
+        拆模块后【依赖仲裁的深度变了】—— okhttp:4.12.0 离模块更近了，
+        于是 okio-jvm 被仲裁到 3.6.0 ⇒ 拖进 kotlin-stdlib-common:1.9.10（本机没这个构件）⇒ 离线构建失败。
+        单模块工程里仲裁出来的是 3.16.4 ⇒ 这里钉回同一个版本，保证【运行时依赖树不变】。
+      -->
+      <dependency>
+        <groupId>com.squareup.okio</groupId>
+        <artifactId>okio-jvm</artifactId>
+        <version>3.16.4</version>
+      </dependency>
+
+      <!--
+        ★ 两条传递依赖钉回【单模块工程解析出的版本】：
+        拆模块后依赖仲裁深度变了 ⇒ commons-collections4 / fontbox 各漂了一个版本。
+        重构的第一原则是【运行时不变】⇒ 这里钉死，连传递依赖都不许漂。
+      -->
+      <dependency>
+        <groupId>org.apache.commons</groupId>
+        <artifactId>commons-collections4</artifactId>
+        <version>4.3</version>
+      </dependency>
+      <dependency>
+        <groupId>org.apache.pdfbox</groupId>
+        <artifactId>fontbox</artifactId>
+        <version>3.0.7</version>
+      </dependency>
+
+      <!-- ★ 内部模块：版本统一在这里管，子模块只写 groupId + artifactId -->
+      <dependency>
+        <groupId>com.example</groupId>
+        <artifactId>mvp-core</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.example</groupId>
+        <artifactId>mvp-identity</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.example</groupId>
+        <artifactId>mvp-knowledge</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.example</groupId>
+        <artifactId>mvp-business</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.example</groupId>
+        <artifactId>mvp-agent</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.example</groupId>
+        <artifactId>mvp-admin</artifactId>
+        <version>${project.version}</version>
+      </dependency>
     </dependencies>
   </dependencyManagement>
 
   <dependencies>
-    <dependency>
-      <groupId>org.springframework.boot</groupId>
-      <artifactId>spring-boot-starter</artifactId>
-    </dependency>
-
-    <!--
-      AgentScope Harness：包含 core（Agent / Model / Tool / Middleware / State / Skill / RAG /
-      Memory / Permission / Sandbox / Subagent / PlanMode / Compaction）。
-    -->
-    <dependency>
-      <groupId>io.agentscope</groupId>
-      <artifactId>agentscope-harness</artifactId>
-    </dependency>
-
-    <!--
-      模型实现：2.0.0 GA 起内置模型实现从 agentscope-core 拆到独立扩展模块。
-      MiniMax 走 OpenAI 兼容协议 + 专用 MiniMaxFormatter，所以只需要 openai 扩展。
-    -->
-    <dependency>
-      <groupId>io.agentscope</groupId>
-      <artifactId>agentscope-extensions-model-openai</artifactId>
-    </dependency>
-
-    <!--
-      站 5：Redis 会话状态持久化。
-
-      ⚠️ 【实测事实，javap 核实，非记忆】
-      框架扩展件已经把「Redis 版 AgentStateStore」写好了：
-        RedisAgentStateStore（implements core 的 AgentStateStore）
-          · supportsVersioning() → true
-          · saveIfVersion(...) / getVersioned(...) → 真正的版本 CAS
-          · 底层 RedisStateVersionSupport.SAVE_SCRIPT → Lua 原子比较-写入
-        三种客户端适配：jedis / lettuce / redisson
-      ⇒ 所以本项目【不自造 Redis 持久化】，只做「选型 + 装配 + 配置」。
-      这正是边界清单「复盘 A」里标记为「大概率重复」的那一项，现在结清为「确认重复」。
-
-      ⚠️ 版本由 agentscope-bom 统一管理，此处【不写 version】。
-      ⚠️ jedis / lettuce / redisson 三个客户端是扩展件的 compile scope 传递依赖，
-      不在 BOM 管理范围内 —— 它们的版本由扩展件自己的 pom 固定（jedis 7.4.1 等）。
-    -->
-    <dependency>
-      <groupId>io.agentscope</groupId>
-      <artifactId>agentscope-extensions-redis</artifactId>
-    </dependency>
-
-    <!--
-      ★ 站 19：RAG（向量检索）—— 用的全是框架扩展件，本项目【不自己写向量库】。
-
-      【实测，javap 核实】这个扩展件里已经有的东西：
-        embedding/EmbeddingModel            —— 嵌入模型接口（3 个方法）
-        embedding/ollama/OllamaTextEmbedding —— 本地嵌入模型实现（零额度、可离线）
-        rag/store/PgVectorStore            —— pgvector 向量库（HNSW + 距离排序 + upsert）
-        rag/store/InMemoryStore 等 5 种向量库
-        rag/knowledge/SimpleKnowledge       —— Knowledge 默认实现（store + embedding 组合）
-        rag/reader/TextChunker              —— 切块器
-      ⇒ 本站要写的只有：装配、入库、切块策略、工具契约、检索增强与测试。
-
-      ⚠️ 版本由 agentscope-bom 统一管理，此处【不写 version】。
-      ⚠️ 【实测】该扩展件会自己 CREATE EXTENSION vector 并按 dimensions 建表 ——
-        所以向量表的维度必须与实际使用的 embedding 模型一致（本站 = 本地 bge-m3 的 1024 维）。
-    -->
-    <dependency>
-      <groupId>io.agentscope</groupId>
-      <artifactId>agentscope-extensions-rag-simple</artifactId>
-      <!--
-        ⚠️ 排除 Tika / POI：它们是这个扩展件里【文档解析器】
-        （TikaReader / WordReader / PDFReader / ImageReader）的传递依赖。
-        【实测】带进来 30 个 jar、28.5 MB（classpath 总共 296 个 jar / 248.6 MB），
-        而本站的知识片段本来就在 cs_knowledge 里（自己入库、自己切块），
-        一个文档解析器都用不到 ⇒ 不进镜像。
-
-        ⚠️ 排除是有风险的（真用到 Reader 会 NoClassDefFoundError）——
-        站 19 时本站只涉及 PgVectorStore / SimpleKnowledge / TextChunker 三件，
-        站 19 的真机冒烟测（insert + retrieve）就是这条边界的证据。
-
-        ★ 站 28 反转了这个决定：知识管理面要支持【上传文档 → 多格式解析】，
-        所以 Tika 要进来 —— 但【显式引入、版本自己定】（见下面的 tika-core /
-        tika-parsers-standard-package 依赖），而不是靠扩展件的传递依赖
-        （那个版本不可控）。
-        ⇒ 这条排除仍然有价值：它保证【框架扩展件不会偷偷拖进一整套解析器】。
-      -->
-      <exclusions>
-        <exclusion>
-          <groupId>org.apache.tika</groupId>
-          <artifactId>*</artifactId>
-        </exclusion>
-        <exclusion>
-          <groupId>org.apache.poi</groupId>
-          <artifactId>*</artifactId>
-        </exclusion>
-      </exclusions>
-    </dependency>
-
-    <!--
-      ★ 站 28：多格式文档解析（Tika）。
-      【实测】parsers-standard-package 带进来 30 个 jar、28.5 MB —— 这是本站为
-      「上传 PDF/Word/Markdown 就能进 RAG」付出的代价（用户拍板：全套）。
-      ⚠️ Tika 的 parseToString 只抽纯文本；表格/图片的【版面结构】不做
-        （本站的知识是「一条规则一行」的文本形态，不需要版面还原）。
-    -->
-    <dependency>
-      <groupId>org.apache.tika</groupId>
-      <artifactId>tika-core</artifactId>
-      <version>${tika.version}</version>
-    </dependency>
-    <dependency>
-      <groupId>org.apache.tika</groupId>
-      <artifactId>tika-parsers-standard-package</artifactId>
-      <version>${tika.version}</version>
-    </dependency>
-
-    <!--
-      ★ 站 30：Markdown 结构化解析（commonmark）—— 与参考实现同款、同版本。
-      【读码参考实现】它的 MarkdownDocumentParser 用 commonmark-java 解析 AST，
-      按标题/段落/代码块/列表/GFM 表格产出对应的结构化 Block ⇒
-      「一块是什么」由文档结构决定，而不是由空行猜。
-
-      ★ 为什么 Tika 不够：Tika 只抽纯文本（PDF 会被按【视觉行】碎成一片，
-      实测 3 页政策 PDF → 18 条碎片，句子被拦腰截断）；
-      commonmark 给的是带结构的 AST，才是分块的输入。
-    -->
-    <dependency>
-      <groupId>org.commonmark</groupId>
-      <artifactId>commonmark</artifactId>
-      <version>${commonmark.version}</version>
-    </dependency>
-    <dependency>
-      <groupId>org.commonmark</groupId>
-      <artifactId>commonmark-ext-gfm-tables</artifactId>
-      <version>${commonmark.version}</version>
-    </dependency>
-
-    <!--
-      ★ 站 28：对象存储（上传的原始文件）—— 与客户项目同款 MinIO 客户端。
-      端点/凭据由环境变量给；bucket 不存在时自动建。
-    -->
-    <dependency>
-      <groupId>io.minio</groupId>
-      <artifactId>minio</artifactId>
-      <version>${minio.version}</version>
-    </dependency>
-
-    <!--
-      ★ 站 28：异步切块的消息通道（照参考实现的做法：真 MQ + 消费者）。
-      RocketMQ 5.2.0 自带重试 / 死信 / 事务消息 —— 这正是「上传后异步切块」需要的语义。
-    -->
-    <dependency>
-      <groupId>org.apache.rocketmq</groupId>
-      <artifactId>rocketmq-spring-boot-starter</artifactId>
-      <version>${rocketmq-spring-boot-starter.version}</version>
-    </dependency>
-
-    <!--
-      ★ Web MVC（不是 WebFlux）—— 站 7 的技术栈调整。
-
-      <p><b>为什么从 WebFlux 换成 Spring MVC</b>：WebFlux 的响应式心智模型（Mono/Flux、
-      背压、事件循环）对本项目【不划算】—— 本项目只有一条问答链路 + 一条 SSE 流，
-      而 AgentScope 的 API 本身就是 Reactor 的（{@code call()} 返回 Mono、{@code streamEvents()}
-      返回 Flux），<b>换 MVC 并不能甩掉 Reactor</b>，只是把 Reactor 挪到了「框架调用」这一层。</p>
-
-      <p><b>换 MVC 后真正的好处</b>：</p>
-      <ol>
-        <li>Servlet 栈的拦截器（HandlerInterceptor）、AOP、参数校验、异常处理都是
-            <b>大家熟悉的那一套</b>，代码评审与协作成本低；</li>
-        <li>Tomcat 的线程模型比 Netty event-loop 直观得多 ——
-            「模型调用不能占住工作线程」这条纪律在 MVC 下用
-            {@code subscribeOn(boundedElastic())} 一样成立，但<b>心智负担小得多</b>；</li>
-        <li>SSE 用 {@link org.springframework.web.servlet.mvc.method.annotation.SseEmitter}
-            表达，比 WebFlux 的「返回 Flux&lt;ServerSentEvent&gt;」更直白。</li>
-      </ol>
-
-      <p><b>⚠️ 关键约束（换 MVC 后依然成立，且更需要强调）</b>：
-      Agent 调用可能耗时数十秒（MVC 下会占住 Tomcat 工作线程）。
-      <b>所以 Agent 调用必须离开 MVC 线程</b> ——
-      同步出口用 {@code subscribeOn(boundedElastic())} + 阻塞等待，
-      流式出口用 {@code subscribe()} 手动推给 {@code SseEmitter}。
-      详见 {@code ChatStreamController} 的注释。</p>
-
-      <p><b>注意</b>：{@code reactor-core} 仍由 {@code agentscope-harness} 传递引入 ——
-      <b>换 MVC 不会让 Reactor 消失</b>，它只是不再是 Web 的那一层。</p>
-    -->
-    <dependency>
-      <groupId>org.springframework.boot</groupId>
-      <artifactId>spring-boot-starter-web</artifactId>
-    </dependency>
-
-    <!--
-      AOP：站 7 新增的操作耗时切面。
-
-      ⚠️ 【Spring Boot 4 的变化 —— 实测踩到的坑】
-      Boot 4 【不再发布 spring-boot-starter-aop】（Maven Central 上该坐标止于 3.5.16，
-      4.x 全部缺失）。AOP 自动配置（AopAutoConfiguration）被并进了 spring-boot 主模块，
-      所以这里直接引 aspectjweaver 即可 —— 不要再写 spring-boot-starter-aop，
-      写了会直接报 "'dependencies.dependency.version' ... is missing"。
-    -->
-    <dependency>
-      <groupId>org.aspectj</groupId>
-      <artifactId>aspectjweaver</artifactId>
-    </dependency>
-
-    <!--
-      MySQL 驱动 + MyBatis-Plus：站 7 把「业务数据」从假数据换成真表。
-      MyBatis-Plus 是参考实现用的同一套（3.5.17），本项目沿用以保持口径一致。
-    -->
-    <dependency>
-      <groupId>com.baomidou</groupId>
-      <artifactId>mybatis-plus-spring-boot4-starter</artifactId>
-      <version>${mybatis-plus.version}</version>
-    </dependency>
-
-    <!--
-      ★ 站 11 阶段 C：DAO 层用户范围过滤要用 MyBatis-Plus 的 TenantLineInnerInterceptor，
-      而它依赖 JSqlParser —— MyBatis-Plus 3.5.9 起把 JSqlParser 支持拆成了独立模块，
-      不再由 extension 传递进来。版本必须与 mybatis-plus 对齐（${mybatis-plus.version}）。
-    -->
-    <dependency>
-      <groupId>com.baomidou</groupId>
-      <artifactId>mybatis-plus-jsqlparser</artifactId>
-      <version>${mybatis-plus.version}</version>
-    </dependency>
-
-    <!--
-      ★ 站 11 阶段 C5：Reactor 3.8（Spring Boot 4.1）把 ThreadLocalAccessor
-      从 reactor.util.context 搬到了 io.micrometer.context（Micrometer Context Propagation），
-      跨线程还原 ThreadLocal 依赖它。⚠️ Spring Boot 的 BOM 不管理这个 artifact ⇒ 版本要自己钉。
-    -->
-    <dependency>
-      <groupId>io.micrometer</groupId>
-      <artifactId>context-propagation</artifactId>
-      <version>${micrometer-context.version}</version>
-    </dependency>
-
-    <!--
-      ★ JDBC starter —— 【Spring Boot 4 的模块化拆分，实测踩到的坑】
-
-      Boot 4 把 JDBC 自动配置从 spring-boot-autoconfigure 拆到了独立的
-      spring-boot-jdbc 模块，【主 starter 不再传递它】。
-      少了这一条的症状很隐蔽：
-        Property 'sqlSessionFactory' or 'sqlSessionTemplate' are required
-      —— 报错在 Mapper 上，根因却是「整个 DataSource 都没被创建」。
-      看着像 MyBatis-Plus 的问题，实际是缺 JDBC starter。
-
-      ⚠️ 与「Boot 4 不再有 spring-boot-starter-aop」是同一类变化：
-      **Boot 4 把自动配置按技术栈拆成了独立模块，坐标不再由主 starter 传递。**
-    -->
-    <dependency>
-      <groupId>org.springframework.boot</groupId>
-      <artifactId>spring-boot-starter-jdbc</artifactId>
-    </dependency>
-
-    <!--
-      ★ 站 63：<b>Flyway</b> —— 让【迁移】成为 schema 的唯一真相。
-
-      为什么上它：本项目此前【没有 Flyway】（init 脚本给新库建表 + 迁移文件给老库补表）
-      ⇒ 两份 schema 真相 ⇒ 必然漂移（实测：新环境起容器会缺 V13~V20 的表）。
-
-      ⚠️ 两个要点（Boot 4 / Flyway 10+ 的变化，别踩）：
-      ① <b>spring-boot-starter-flyway 只带 flyway-core</b>；
-         PostgreSQL 的支持从 Flyway 10 起拆成独立模块
-         ⇒ 必须同时引 flyway-database-postgresql，否则运行期报
-           「Unsupported Database: PostgreSQL 17.x」。
-      ② 版本由 Spring Boot 的 BOM 管理（4.1.3 ⇒ Flyway 12.4.0）⇒ <b>不要自己钉版本</b>，
-         钉了会和 Boot 的自动配置脱节。
-    -->
-    <dependency>
-      <groupId>org.springframework.boot</groupId>
-      <artifactId>spring-boot-starter-flyway</artifactId>
-    </dependency>
-    <dependency>
-      <groupId>org.flywaydb</groupId>
-      <artifactId>flyway-database-postgresql</artifactId>
-    </dependency>
-
-    <!--
-      ★ 站 9：鉴权依赖。
-
-      jjwt 0.13.x 的三个坐标必须同时给（api 是编译期接口，impl/ jackson 是运行期实现），
-      只引 api 会在运行时报 NoClassDefFoundError。
-    -->
-    <dependency>
-      <groupId>io.jsonwebtoken</groupId>
-      <artifactId>jjwt-api</artifactId>
-      <version>${jjwt.version}</version>
-    </dependency>
-    <dependency>
-      <groupId>io.jsonwebtoken</groupId>
-      <artifactId>jjwt-impl</artifactId>
-      <version>${jjwt.version}</version>
-      <scope>runtime</scope>
-    </dependency>
-    <dependency>
-      <groupId>io.jsonwebtoken</groupId>
-      <artifactId>jjwt-jackson</artifactId>
-      <version>${jjwt.version}</version>
-      <scope>runtime</scope>
-    </dependency>
-
-    <!--
-      BCrypt 密码哈希 —— 只引 crypto，【不引 spring-security 全家桶】
-      （我们只要一个 PasswordEncoder，不需要过滤器链/认证管理器那一整套）。
-      生产级客服系统用的也是这个。
-    -->
-    <dependency>
-      <groupId>org.springframework.security</groupId>
-      <artifactId>spring-security-crypto</artifactId>
-    </dependency>
-
-    <!-- 参数校验：@NotBlank / @Size 等（鉴权端点要用） -->
-    <dependency>
-      <groupId>org.springframework.boot</groupId>
-      <artifactId>spring-boot-starter-validation</artifactId>
-    </dependency>
-
-    <!--
-      ★ 站 10：MySQL → PostgreSQL。
-      版本由 Spring Boot 的 BOM 管理（4.1.3 → postgresql 42.7.14），这里不写死版本。
-      ⚠️ 换驱动的连带影响：JDBC URL、driver-class-name、数据类型映射都要跟着改
-      （MySQL 的 json 列 → PG 要么 TEXT 要么 TypeHandler，见 postgres/init/01-schema.sql 注释）。
-    -->
-    <dependency>
-      <groupId>org.postgresql</groupId>
-      <artifactId>postgresql</artifactId>
-      <scope>runtime</scope>
-    </dependency>
-
-    <dependency>
-      <groupId>org.springframework.boot</groupId>
-      <artifactId>spring-boot-configuration-processor</artifactId>
-      <optional>true</optional>
-    </dependency>
-
+    <!-- ★ 每个模块的测试都要 JUnit/AssertJ ⇒ 放在父 POM 的公共依赖里 -->
     <dependency>
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-test</artifactId>
       <scope>test</scope>
     </dependency>
   </dependencies>
-
-  <build>
-    <plugins>
-      <!--
-        只做引用，不要再声明 <executions>。
-        spring-boot-starter-parent 的 pluginManagement 里已经有一个 id=repackage 的 execution，
-        再声明一遍会出现两次 repackage（日志里能看到 (repackage) 和 (default) 各跑一次）。
-      -->
-      <plugin>
-        <groupId>org.springframework.boot</groupId>
-        <artifactId>spring-boot-maven-plugin</artifactId>
-      </plugin>
-    </plugins>
-  </build>
 </project>

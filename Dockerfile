@@ -8,13 +8,27 @@ WORKDIR /build
 
 # ⚠️ 先只拷 pom.xml，让依赖层能被 Docker 缓存 ——
 #    改代码不会触发重新下载依赖。
-COPY pom.xml .
+# ★ 拆成多模块后，【每个模块的 pom】都要在，缺一个就解析不了父 POM 的 modules。
+COPY pom.xml ./
+COPY mvp-core/pom.xml mvp-core/
+COPY mvp-identity/pom.xml mvp-identity/
+COPY mvp-knowledge/pom.xml mvp-knowledge/
+COPY mvp-business/pom.xml mvp-business/
+COPY mvp-agent/pom.xml mvp-agent/
+COPY mvp-admin/pom.xml mvp-admin/
+COPY mvp-app/pom.xml mvp-app/
 RUN mvn -B dependency:go-offline
 
 # 再拷源码与前端。
 # ⚠️ mvp-web 的 node_modules 由 .dockerignore 挡掉（见下），
 #    前端产物不进后端镜像 —— 后端只提供 API。
-COPY src ./src
+COPY mvp-core/src mvp-core/src
+COPY mvp-identity/src mvp-identity/src
+COPY mvp-knowledge/src mvp-knowledge/src
+COPY mvp-business/src mvp-business/src
+COPY mvp-agent/src mvp-agent/src
+COPY mvp-admin/src mvp-admin/src
+COPY mvp-app/src mvp-app/src
 COPY scripts ./scripts
 
 RUN mvn -B clean package -DskipTests=false -Djacoco.skip=true
@@ -29,7 +43,8 @@ RUN groupadd --system mvp && useradd --system --gid mvp --home /app mvp
 WORKDIR /app
 
 # 只拷构建产物，不拷源码。
-COPY --from=build /build/target/agent-mvp-*.jar app.jar
+# ★ 可执行 jar 只由 mvp-app 产出（父 POM 不声明 repackage）。
+COPY --from=build /build/mvp-app/target/mvp-app-*.jar app.jar
 
 # ⚠️ 密钥【不】进镜像：只在这里声明环境变量名，
 #    运行时由 compose / k8s 注入。镜像里没有 .env。
