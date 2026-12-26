@@ -20,6 +20,11 @@
       <groupId>com.example</groupId>
       <artifactId>mvp-core</artifactId>
     </dependency>
+    <!-- ★ 知识域要用身份域的「管理员校验」与「坏case 实体」⇒ 依赖 identity（顺序在它之下） -->
+    <dependency>
+      <groupId>com.example</groupId>
+      <artifactId>mvp-identity</artifactId>
+    </dependency>
     <dependency>
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-web</artifactId>

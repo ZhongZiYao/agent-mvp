@@ -2,7 +2,7 @@ package com.example.mvp.admin.ops;
 
 import com.example.mvp.core.common.Result;
 import com.example.mvp.core.mapper.TraceAdminMapper;
-import com.example.mvp.admin.ops.RowViews;
+import com.example.mvp.core.support.RowViews;
 import com.example.mvp.identity.security.RequireAdmin;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.web.bind.annotation.GetMapping;

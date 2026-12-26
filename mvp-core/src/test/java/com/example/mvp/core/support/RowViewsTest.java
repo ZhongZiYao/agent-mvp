@@ -1,4 +1,4 @@
-package com.example.mvp.admin.ops;
+package com.example.mvp.core.support;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;

@@ -6,7 +6,7 @@ import com.example.mvp.identity.audit.ConfigChangeOperation;
 import com.example.mvp.core.common.ErrorCode;
 import com.example.mvp.admin.mapper.AdminConfigMapper;
 import com.example.mvp.core.exception.ClientException;
-import com.example.mvp.admin.ops.RowViews;
+import com.example.mvp.core.support.RowViews;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;

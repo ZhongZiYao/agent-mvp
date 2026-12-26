@@ -377,7 +377,7 @@ public class KnowledgeChunkAdminService {
         List<Map<String, Object>> rows = documentMapper.adminSearch(key, size);
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("rows", rows.stream()
-                .map(com.example.mvp.admin.ops.RowViews::camelize)
+                .map(com.example.mvp.core.support.RowViews::camelize)
                 .toList());
         out.put("limit", size);
         out.put("口径", "只搜【启用中】的文档；按文档名 / 文档 id 模糊匹配");
