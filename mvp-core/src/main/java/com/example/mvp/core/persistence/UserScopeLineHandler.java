@@ -92,7 +92,9 @@ public class UserScopeLineHandler implements TenantLineHandler {
             "cs_dead_letter",
             // ★ 站 112：智能体是【全局配置表】（没有 user_id 语义）
             //   ⇒ 不进名单，租户拦截器会给它补 user_id 条件 ⇒ SQL 直接报错。
-            "cs_agent");
+            "cs_agent",
+            // ★ 站 113：技能（工具组）配置是【全局配置表】（没有 user_id 语义）
+            "cs_tool_group_config");
 
     @Override
     public Expression getTenantId() {

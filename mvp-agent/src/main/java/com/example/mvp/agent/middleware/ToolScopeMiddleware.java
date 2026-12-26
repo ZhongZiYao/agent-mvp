@@ -73,6 +73,60 @@ public class ToolScopeMiddleware implements MiddlewareBase {
     public static final String CTX_SCOPE = "mvp.tool.scope";
 
     /**
+     * ★ 站 113：<b>技能（工具组）配置</b>（可选依赖）。
+     *
+     * <p>★ 作用：<b>停用的组不进本轮的工具面</b> ⇒ 模型既看不到它的 schema、也调不到它。
+     * 没有它（没装数据库 / 表还没迁移）⇒ 行为与加这张表之前完全一致。</p>
+     */
+    private com.example.mvp.agent.skill.ToolGroupConfigService toolGroupConfig;
+
+    /** 注入技能配置（★ 缺失 ⇒ 不做任何过滤）。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setToolGroupConfig(com.example.mvp.agent.skill.ToolGroupConfigService toolGroupConfig) {
+        this.toolGroupConfig = toolGroupConfig;
+    }
+
+    /**
+     * 当前生效的默认激活组（★ 没有配置 ⇒ 代码里的常量）。
+     */
+    private List<String> defaultActiveGroups() {
+        if (toolGroupConfig == null) {
+            return ToolGroups.DEFAULT_ACTIVE;
+        }
+        try {
+            return toolGroupConfig.defaultActiveGroups();
+        } catch (Exception e) {
+            return ToolGroups.DEFAULT_ACTIVE;
+        }
+    }
+
+    /**
+     * ★ 站 113：<b>剔除已停用的组</b>。
+     *
+     * <p>★ 为什么在【路由之后】剔除而不是在规则里过滤：路由判的是「这一轮该给哪些组」，
+     * 启停判的是「哪些组现在还开着」⇒ 两件事分开判，最后合并
+     * ⇒ 运营停一个技能，不会被任何一条路由规则绕过去。</p>
+     */
+    private Routing applyEnabled(Routing routing) {
+        if (toolGroupConfig == null) {
+            return routing;
+        }
+        List<String> kept = new ArrayList<>();
+        for (String group : routing.groups) {
+            boolean enabled;
+            try {
+                enabled = toolGroupConfig.isEnabled(group);
+            } catch (Exception e) {
+                enabled = true;
+            }
+            if (enabled) {
+                kept.add(group);
+            }
+        }
+        return kept.equals(routing.groups) ? routing : new Routing(kept, routing.source);
+    }
+
+    /**
      * ★ 站 75：<b>本轮路由的来源标签</b>（classifier / rule / rule-fallback）。
      *
      * <p>⚠️ <b>为什么要有这个 key</b>：路由判定（分组 + 来源）本来在 {@code onAgent} 里算，
@@ -243,7 +297,9 @@ public class ToolScopeMiddleware implements MiddlewareBase {
                     // ★ 站 83：收窄开关关 ⇒ 用【默认激活组】（不做按需收窄）
                     Routing routing = scopeNarrowEnabled
                             ? routeOf(result, ruleGroups)
-                            : new Routing(ToolGroups.DEFAULT_ACTIVE, "rule-narrow-off");
+                            : new Routing(defaultActiveGroups(), "rule-narrow-off");
+                    // ★ 站 113：★ 停用的技能一律剔除（模型看不到、也调不到）
+                    routing = applyEnabled(routing);
                     if (ctx != null) {
                         ctx.put(CTX_SCOPE, routing.groups);
                         // ★ 站 72：规则组单独留一份 ⇒ 站 72 的调用链能对比两套路由

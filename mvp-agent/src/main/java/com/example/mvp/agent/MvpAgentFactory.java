@@ -180,6 +180,33 @@ public class MvpAgentFactory {
         this.promptSlots = promptSlots;
     }
 
+    /**
+     * ★ 站 113：<b>技能（工具组）配置</b>（★ 可选依赖 ⇒ 没有它就用代码里的默认激活组）。
+     */
+    private com.example.mvp.agent.skill.ToolGroupConfigService toolGroupConfig;
+
+    /** ★ 站 113：注入技能配置（可选）。 */
+    @Autowired(required = false)
+    public void setToolGroupConfig(com.example.mvp.agent.skill.ToolGroupConfigService toolGroupConfig) {
+        this.toolGroupConfig = toolGroupConfig;
+    }
+
+    /**
+     * 当前生效的默认激活组。
+     *
+     * <p>★ 读不到配置 ⇒ 用代码里的常量 ⇒ 行为与「加这张表之前」完全一致。</p>
+     */
+    private List<String> defaultActiveGroups() {
+        if (toolGroupConfig == null) {
+            return com.example.mvp.agent.tool.ToolGroups.DEFAULT_ACTIVE;
+        }
+        try {
+            return toolGroupConfig.defaultActiveGroups();
+        } catch (Exception e) {
+            return com.example.mvp.agent.tool.ToolGroups.DEFAULT_ACTIVE;
+        }
+    }
+
     private final Model model;
     private final AgentProperties properties;
     private final MvpGovernanceAssembler governance;
@@ -510,6 +537,9 @@ public class MvpAgentFactory {
                 refundRequestTools, refundIntakeTools, knowledgeTools,
                 rememberMemoryTool, handoffTools, afterSaleTools, complaintTools,
                 memberTools, orderActionTools, productTools);
+        // ★ 站 113：默认激活组来自【配置】—— 停用的技能不进默认激活面
+        //   （ToolCatalog 里写死的那份只是兜底）。
+        toolkit.setActiveGroups(defaultActiveGroups());
         // ★ 站 77：把【派单工具】挂进退款组 ——
         //   ⚠️ 挂【退款组】而不是基础组：只有退款意图下它才在工具面里
         //   ⇒ 「不要每轮都派」由工具面保证，而不是靠提示词叮嘱。
@@ -707,6 +737,10 @@ public class MvpAgentFactory {
         // 上面的 middlewares 是同一份信息的扁平版本（站 2 的形状），这里补上站 3 才有的维度。
         out.put("chain", chainView(agent.getMiddlewares()));
         out.put("toolNames", agent.getToolkit() == null ? List.of() : List.copyOf(agent.getToolkit().getToolNames()));
+        // ★ 站 113：★ 当前【激活的工具组】—— 技能被停用后这里会少掉它
+        //   （运维与真机验收都看这个字段：★「配置存了但不生效」在这里一眼能看出来）。
+        out.put("activeToolGroups", agent.getToolkit() == null ? List.of()
+                : List.copyOf(agent.getToolkit().getActiveGroups()));
         ExecutionConfig exec = agent.getModelExecutionConfig();
         Map<String, Object> execView = new LinkedHashMap<>();
         execView.put("timeoutSeconds", exec == null || exec.getTimeout() == null ? null : exec.getTimeout().toSeconds());

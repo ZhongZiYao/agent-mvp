@@ -314,6 +314,17 @@ public class MvpGovernanceAssembler {
      * 构造期不解析 ⇒ 装配器 → 分类器 → 装配器 这条链在<b>构造期</b>是断的。
      * （Spring Boot 2.6 起默认禁止循环引用，直接注入会启动失败。）</p>
      */
+    /**
+     * ★ 站 113：<b>技能（工具组）配置</b> ⇒ 停用的技能不进工具面。
+     *
+     * <p>走 setter 而不是构造参数：它是<b>可选</b>的（没装数据库就没有），
+     * 而本类的构造器被测试里几处直接调用。</p>
+     */
+    @Autowired(required = false)
+    public void setToolGroupConfig(com.example.mvp.agent.skill.ToolGroupConfigService toolGroupConfig) {
+        this.toolScope.setToolGroupConfig(toolGroupConfig);
+    }
+
     @Autowired(required = false)
     public void setIntentClassifier(IntentClassifier intentClassifier) {
         this.intentClassifier = intentClassifier;

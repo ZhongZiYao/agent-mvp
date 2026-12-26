@@ -69,6 +69,7 @@ class AdminScopeGuardTest {
         REGISTRY.put("com.example.mvp.agent.mapper.IntentRuleMapper", "意图规则是全局配置");
         REGISTRY.put("com.example.mvp.agent.mapper.PromptSlotMapper", "提示词槽位是全局配置");
         REGISTRY.put("com.example.mvp.agent.mapper.AgentMapper", "智能体是全局配置（不属于任何用户）");
+        REGISTRY.put("com.example.mvp.agent.mapper.ToolGroupConfigMapper", "技能（工具组）配置是全局配置");
     }
 
     @Test

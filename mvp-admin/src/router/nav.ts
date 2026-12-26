@@ -59,7 +59,7 @@ export const NAV_GROUPS: NavGroup[] = [
     title: '智能体',
     items: [
       { path: '/agents', title: '智能体管理', icon: Cpu, status: 'ready' },
-      { path: '/skills', title: '技能管理', icon: Tools, status: 'planned', batch: '批次 C' },
+      { path: '/skills', title: '技能管理', icon: Tools, status: 'ready' },
     ],
   },
   {
