@@ -24,8 +24,18 @@ import java.util.List;
  *
  * <p>★ 种子语料（51 条手工政策）用的是另一套 doc_id（{@code kb-*}）⇒ 两者互不干扰。</p>
  */
+/**
+ * ★ 站 109 真机验证发现并修复的【重构前就存在】的配置地雷：
+ * 它的条件原先是 {@code mvp.knowledge.enabled}，而依赖它的
+ * {@code KnowledgeGapService} 的条件是 {@code mvp.datasource.enabled}
+ * ⇒ 「开了数据库、没开知识管理面」时后者在、前者不在 ⇒ <b>启动直接炸</b>：
+ * “required a bean of type 'KnowledgeChunkWriter' that could not be found”。
+ * <p>⇒ 改成跟着数据库走：它本身只是 {@code cs_knowledge} 的写入器，
+ * 而这张表由 Flyway 建、与「知识管理面开关」无关。
+ * ⇒ 这个改动只<b>多出一个 bean</b>，不改变任何已经在工作的配置的行为。</p>
+ */
 @Service
-@ConditionalOnProperty(name = "mvp.knowledge.enabled", havingValue = "true")
+@ConditionalOnProperty(name = "mvp.datasource.enabled", havingValue = "true")
 public class KnowledgeChunkWriter {
 
     private final KnowledgeMapper knowledgeMapper;

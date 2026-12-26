@@ -7,6 +7,7 @@ package com.example.mvp.identity.config;
  * ⇒ 直接引用会形成 {@code identity → agent} 的反向依赖（agent 已经依赖 identity）。
  * ⇒ 参数归【使用方】identity，agent 侧的 ChatConfig 反过来 import 它。</p>
  */
+@org.springframework.boot.context.properties.ConfigurationProperties(prefix = "mvp.chat-log")
 public record ChatProperties(
         String store,
         Integer maxConcurrentSessions,
