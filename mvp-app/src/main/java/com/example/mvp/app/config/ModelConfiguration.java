@@ -9,9 +9,11 @@ import com.example.mvp.agent.config.SensitiveWordProperties;
 import com.example.mvp.agent.config.ChatConfig;
 import com.example.mvp.agent.config.MvpStateStoreConfig;
 import com.example.mvp.core.config.ModelConfig;
+import com.example.mvp.identity.config.ChatProperties;
 import com.example.mvp.agent.config.ChatConfig;
 import com.example.mvp.agent.config.MvpStateStoreConfig;
 import com.example.mvp.core.config.ModelConfig;
+import com.example.mvp.identity.config.ChatProperties;
 import com.example.mvp.core.config.RagProperties;
 import com.example.mvp.core.config.RerankProperties;
 import com.example.mvp.core.model.SwappableModel;
@@ -47,7 +49,7 @@ import com.example.mvp.identity.config.AdminBootstrapProperties;
         // 站 5：状态存储选型参数（memory / redis）
         MvpStateStoreConfig.MvpStateProperties.class,
         // 站 9：会话落库与并发控制参数
-        ChatConfig.ChatProperties.class,
+        ChatProperties.class,
         // 站 11 阶段 B6：上下文压缩参数（默认关闭）
         MemoryProperties.class,
         // ★ 站 32 阶段二：长期记忆参数（默认关闭）

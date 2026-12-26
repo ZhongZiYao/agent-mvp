@@ -1,7 +1,7 @@
 package com.example.mvp.identity.session;
 
 import com.example.mvp.core.common.ErrorCode;
-import com.example.mvp.agent.config.ChatConfig.ChatProperties;
+import com.example.mvp.identity.config.ChatProperties;
 import com.example.mvp.core.concurrency.SessionLock;
 import com.example.mvp.core.concurrency.UserConcurrencyGate;
 import com.example.mvp.core.exception.ClientException;

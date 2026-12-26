@@ -142,7 +142,7 @@ class AuditConsistencyTest {
                 new com.example.mvp.identity.session.InMemoryChatSessionStore(),
                 new com.example.mvp.core.concurrency.SessionLock(5),
                 new com.example.mvp.core.concurrency.UserConcurrencyGate(5),
-                new com.example.mvp.agent.config.ChatConfig.ChatProperties("memory", 5, 5, 20, "truncate", 30));
+                new com.example.mvp.identity.config.ChatProperties("memory", 5, 5, 20, "truncate", 30));
     }
 
     /** 模拟一个已通过鉴权的请求。 */

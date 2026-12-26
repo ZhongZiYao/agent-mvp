@@ -1,7 +1,6 @@
 package com.example.mvp.identity.session;
 
 import com.example.mvp.core.common.ErrorCode;
-import com.example.mvp.agent.config.ChatConfig;
 import com.example.mvp.core.concurrency.SessionLock;
 import com.example.mvp.core.concurrency.UserConcurrencyGate;
 import com.example.mvp.core.exception.ClientException;
@@ -12,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import com.example.mvp.identity.config.ChatProperties;
 
 /**
  * ★ 站 11：会话归属 —— <b>写路径也要校验</b>。
@@ -33,7 +33,7 @@ class ChatSessionServiceTest {
     private static ChatSessionService service(ChatMessageStore store, ChatSessionStore sessionStore) {
         return new ChatSessionService(store, sessionStore,
                 new SessionLock(1), new UserConcurrencyGate(5),
-                new ChatConfig.ChatProperties("memory", 5, 1, 20, "truncate", 30));
+                new ChatProperties("memory", 5, 1, 20, "truncate", 30));
     }
 
     @Test

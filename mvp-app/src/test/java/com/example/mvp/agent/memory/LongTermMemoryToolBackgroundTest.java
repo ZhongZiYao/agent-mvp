@@ -5,6 +5,7 @@ import com.example.mvp.core.concurrency.SessionLock;
 import com.example.mvp.core.concurrency.UserConcurrencyGate;
 import com.example.mvp.agent.config.ChatConfig;
 import com.example.mvp.agent.config.LongTermMemoryProperties;
+import com.example.mvp.identity.config.ChatProperties;
 import com.example.mvp.identity.session.ChatMessage;
 import com.example.mvp.identity.session.ChatMessageStore;
 import com.example.mvp.identity.session.ChatSessionService;
@@ -307,7 +308,7 @@ class LongTermMemoryToolBackgroundTest {
     void learnTriggersAfterTheTurnNotOnUserMessage() throws Exception {
         ChatSessionService svc = new ChatSessionService(new InMemoryChatMessageStore(),
                 new InMemoryChatSessionStore(), new SessionLock(1), new UserConcurrencyGate(5),
-                new ChatConfig.ChatProperties("memory", 5, 1, 20, "truncate", 30));
+                new ChatProperties("memory", 5, 1, 20, "truncate", 30));
         CountingLearner learner = new CountingLearner();
         svc.setMemoryLearner(learner);
 
