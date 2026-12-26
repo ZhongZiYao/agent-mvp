@@ -36,13 +36,9 @@ jobs:
       - name: 装包（验证能出 jar）
         run: mvn -B package -DskipTests -Djacoco.skip=true
 
-      - name: 校验结论台账的数字
-        # ★ 站 92：台账（docs/notes/eval-ledger.md）是【人写的汇总文档】，
-        #   而它的证据是评测跑出来的 JSON ⇒ 两者会悄悄漂移。
-        #   这一步从证据文件里【逐条重算】台账上的每个数字 ⇒ 对不上就红。
-        #   （ubuntu-latest 自带 python3；本机的等价命令：
-        #    python scripts/eval_ledger_check.py）
-        run: python3 scripts/eval_ledger_check.py
+      # ★ 2026-12-26：原来这里还有一步「校验结论台账的数字」（python3 scripts/eval_ledger_check.py）。
+      #   台账与它的证据 JSON 都在 docs/ 下，而 docs 已私有化、不入库
+      #   ⇒ CI 拿不到这些文件 ⇒ 这一步已移除；该脚本仍可在本机跑（docs 在磁盘上）。
 
   frontend:
     name: 前端门禁（vitest + build）
@@ -90,8 +86,8 @@ jobs:
   #     · 派单的能力增量审计                    ExpertCapabilityAuditTest
   #     · 全局表的结构性守卫                    GlobalTableScopeTest
   #     · 分类器的成本可见（站 90）             ClassifierCallCounterTest / IntentClassifierCostTest
-  #     · 结论台账的防腐化（站 91/92）          EvalLedgerTest
-  #   台账：python3 scripts/eval_ledger_check.py（台账的每个数字能被重算）
+  #     · （站 91/92 的台账防腐化已随之退役：台账在私有 docs 里，CI 拿不到）
+  #   台账：python3 scripts/eval_ledger_check.py —— 已不进 CI，只能本机跑
   #   前端：npm run test（vitest）+ npm run build（类型检查）
   #
   # ⚠️ 还没进 CI 的守卫（本机才跑得了）：

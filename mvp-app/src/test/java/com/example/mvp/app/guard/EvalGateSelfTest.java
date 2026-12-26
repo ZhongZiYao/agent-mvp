@@ -4,9 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
+import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -14,7 +12,6 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.example.mvp.agent.intent.EvalBaselineComparator;
-import com.example.mvp.core.support.RepoPaths;
 
 /**
  * ★ 站 93：<b>评测门禁的自检（纯逻辑版 ⇒ 进 CI）</b>。
@@ -35,15 +32,25 @@ import com.example.mvp.core.support.RepoPaths;
  */
 class EvalGateSelfTest {
 
-    /** 场景数据（与 Python 脚本共用同一份）。 */
-    private static final Path SCENARIOS = RepoPaths.at("docs", "notes", "station84-evals", "gate-scenarios.json");
+    /**
+     * 场景数据（与 Python 脚本共用同一份）。
+     *
+     * <p>★ 走 classpath，不读仓库里的 docs —— 研究文档是私有的、不随仓库分发，
+     * 但这份场景是<b>门禁的输入</b>，必须跟着测试走，否则新克隆/CI 上这道门禁就空了。</p>
+     */
+    private static final String SCENARIOS = "evals/gate-scenarios.json";
 
     @SuppressWarnings("unchecked")
     private static List<Map<String, Object>> scenarios() throws Exception {
         ObjectMapper mapper = new ObjectMapper();
-        Map<String, Object> root = mapper.readValue(
-                Files.readString(SCENARIOS, StandardCharsets.UTF_8), Map.class);
-        return (List<Map<String, Object>>) root.get("scenarios");
+        try (InputStream in = EvalGateSelfTest.class.getClassLoader().getResourceAsStream(SCENARIOS)) {
+            if (in == null) {
+                throw new IllegalStateException("★ 测试资源缺失：" + SCENARIOS
+                        + "（应在 mvp-app/src/test/resources/evals/ 下）");
+            }
+            Map<String, Object> root = mapper.readValue(in, Map.class);
+            return (List<Map<String, Object>>) root.get("scenarios");
+        }
     }
 
     @Test

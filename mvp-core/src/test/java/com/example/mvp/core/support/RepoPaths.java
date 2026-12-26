@@ -12,7 +12,7 @@ import java.util.Map;
  * <h3>为什么需要它</h3>
  * <p>拆成多模块后，<b>Surefire 的工作目录变成了模块目录</b>
  * （单模块时是仓库根）⇒ 凡是按相对路径读仓库文件的用例
- * （{@code docs/notes/**}、{@code postgres/migrations/**}、{@code scripts/**}）
+ * （{@code postgres/migrations/**}、{@code scripts/**}、{@code pom.xml}）
  * 一律 {@code NoSuchFileException}。
  * ⇒ 办法不是把路径改成 {@code ../..}（那更脆），而是<b>从当前目录向上找仓库根</b>。</p>
  *
@@ -49,18 +49,23 @@ public final class RepoPaths {
     }
 
     /**
-     * 仓库根：从当前工作目录向上找，直到同时看到 {@code mvp-app/} 与 {@code docs/}。
+     * 仓库根：从当前工作目录向上找，直到同时看到 {@code pom.xml} 与 {@code mvp-app/}。
+     *
+     * <p>★ <b>锚点必须是「入库的东西」</b>：早先这里靠 {@code docs/} 当锚，而
+     * {@code docs/} 是私有的研究文档、不随仓库分发 ⇒ <b>干净检出（CI / 新克隆）上
+     * 根本找不到仓库根，12 个用它的用例会集体抛异常</b>。
+     * 换成 {@code pom.xml} + {@code mvp-app/}：两者都在版本库里，锚点才跟得上分发。</p>
      */
     public static Path repoRoot() {
         Path dir = Path.of(System.getProperty("user.dir")).toAbsolutePath().normalize();
         while (dir != null) {
-            if (Files.isDirectory(dir.resolve("mvp-app")) && Files.isDirectory(dir.resolve("docs"))) {
+            if (Files.isRegularFile(dir.resolve("pom.xml")) && Files.isDirectory(dir.resolve("mvp-app"))) {
                 return dir;
             }
             dir = dir.getParent();
         }
         throw new IllegalStateException("找不到仓库根（从 " + System.getProperty("user.dir")
-                + " 向上没同时看到 mvp-app/ 与 docs/）");
+                + " 向上没同时看到 pom.xml 与 mvp-app/）");
     }
 
 

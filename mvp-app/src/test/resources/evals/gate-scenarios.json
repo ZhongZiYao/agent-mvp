@@ -1,0 +1,180 @@
+{
+  "口径": "★ 站 93：评测门禁的【自检场景】—— 一份数据、两个执行器：JUnit（纯逻辑，进 CI）与 scripts/eval_gate_selftest.py（打真实端点）⇒ 场景只有一份，两个执行器不会漂移。",
+  "scenarios": [
+    {
+      "id": "S1",
+      "说明": "两边完全相同 ⇒ 必须绿",
+      "current": {
+        "turns": 30,
+        "classificationAccuracy": 0.9,
+        "classifiedCoverage": 0.9667,
+        "ruleCoverage": 0.9,
+        "misfireRate": 0.0333,
+        "worseThanRuleRate": 0.1,
+        "avgTokens": 8000,
+        "avgCostMs": 8000,
+        "avgGroups": 1.8,
+        "avgTools": 1.8
+      },
+      "baseline": {
+        "turns": 30,
+        "classificationAccuracy": 0.9,
+        "classifiedCoverage": 0.9667,
+        "ruleCoverage": 0.9,
+        "misfireRate": 0.0333,
+        "worseThanRuleRate": 0.1,
+        "avgTokens": 8000,
+        "avgCostMs": 8000,
+        "avgGroups": 1.8,
+        "avgTools": 1.8
+      },
+      "noise": null,
+      "expectDegraded": false,
+      "expectMetrics": []
+    },
+    {
+      "id": "S2",
+      "说明": "分类准确率掉一条以上 ⇒ 必须红",
+      "current": {
+        "turns": 30,
+        "classificationAccuracy": 0.8,
+        "classifiedCoverage": 0.9667,
+        "ruleCoverage": 0.9,
+        "misfireRate": 0.0333,
+        "worseThanRuleRate": 0.1,
+        "avgTokens": 8000,
+        "avgCostMs": 8000,
+        "avgGroups": 1.8,
+        "avgTools": 1.8
+      },
+      "baseline": {
+        "turns": 30,
+        "classificationAccuracy": 0.9,
+        "classifiedCoverage": 0.9667,
+        "ruleCoverage": 0.9,
+        "misfireRate": 0.0333,
+        "worseThanRuleRate": 0.1,
+        "avgTokens": 8000,
+        "avgCostMs": 8000,
+        "avgGroups": 1.8,
+        "avgTools": 1.8
+      },
+      "noise": {
+        "classificationAccuracy": 0.0
+      },
+      "expectDegraded": true,
+      "expectMetrics": [
+        "classificationAccuracy"
+      ]
+    },
+    {
+      "id": "S3",
+      "说明": "口径不一致（30 vs 14）⇒ 必须红",
+      "current": {
+        "turns": 30,
+        "classificationAccuracy": 0.9,
+        "classifiedCoverage": 0.9667,
+        "ruleCoverage": 0.9,
+        "misfireRate": 0.0333,
+        "worseThanRuleRate": 0.1,
+        "avgTokens": 8000,
+        "avgCostMs": 8000,
+        "avgGroups": 1.8,
+        "avgTools": 1.8
+      },
+      "baseline": {
+        "turns": 14,
+        "classificationAccuracy": 0.9,
+        "classifiedCoverage": 0.9667,
+        "ruleCoverage": 0.9,
+        "misfireRate": 0.0333,
+        "worseThanRuleRate": 0.1,
+        "avgTokens": 8000,
+        "avgCostMs": 8000,
+        "avgGroups": 1.8,
+        "avgTools": 1.8
+      },
+      "noise": null,
+      "expectDegraded": true,
+      "expectMetrics": [
+        "==口径=="
+      ]
+    },
+    {
+      "id": "S4",
+      "说明": "传错对象（报告当指标对象）⇒ 必须红（一个指标都没比上）",
+      "current": {
+        "metrics": {
+          "turns": 30,
+          "classificationAccuracy": 0.9,
+          "classifiedCoverage": 0.9667,
+          "ruleCoverage": 0.9,
+          "misfireRate": 0.0333,
+          "worseThanRuleRate": 0.1,
+          "avgTokens": 8000,
+          "avgCostMs": 8000,
+          "avgGroups": 1.8,
+          "avgTools": 1.8
+        }
+      },
+      "baseline": {
+        "metrics": {
+          "turns": 30,
+          "classificationAccuracy": 0.9,
+          "classifiedCoverage": 0.9667,
+          "ruleCoverage": 0.9,
+          "misfireRate": 0.0333,
+          "worseThanRuleRate": 0.1,
+          "avgTokens": 8000,
+          "avgCostMs": 8000,
+          "avgGroups": 1.8,
+          "avgTools": 1.8
+        }
+      },
+      "noise": null,
+      "expectDegraded": true,
+      "expectMetrics": [
+        "==可比较性=="
+      ]
+    },
+    {
+      "id": "S5",
+      "说明": "成本噪声单位不一致（绝对毫秒差填进相对阈值）⇒ 必须红",
+      "current": {
+        "treated": {
+          "turns": 12,
+          "rubricPassRate": 0.75,
+          "answerRate": 0.92,
+          "avgCostMs": 20000
+        },
+        "control": {
+          "turns": 12,
+          "rubricPassRate": 0.75,
+          "answerRate": 0.92,
+          "avgCostMs": 10000
+        }
+      },
+      "baseline": {
+        "treated": {
+          "turns": 12,
+          "rubricPassRate": 0.75,
+          "answerRate": 0.92,
+          "avgCostMs": 10000
+        },
+        "control": {
+          "turns": 12,
+          "rubricPassRate": 0.75,
+          "answerRate": 0.92,
+          "avgCostMs": 10000
+        }
+      },
+      "noise": {
+        "treated.avgCostMs": 3969.0
+      },
+      "expectDegraded": true,
+      "expectMetrics": [
+        "treated.avgCostMs"
+      ]
+    }
+  ]
+}

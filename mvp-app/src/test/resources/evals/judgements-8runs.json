@@ -1,0 +1,458 @@
+{
+  "口径": "★ 站 89：意图分类的逐题判定语料（8 次运行，run2~run9）——judgements 里每个元素是一次运行的分类器判定（null = 该次降级）",
+  "来源": "docs/notes/station82-evals/report-run{2..9}.json",
+  "标注争议": [
+    "intent-28"
+  ],
+  "rows": [
+    {
+      "caseId": "intent-01",
+      "expectedIntent": "refund",
+      "ambiguous": false,
+      "judgements": [
+        "refund",
+        "refund",
+        "refund",
+        "refund",
+        "refund",
+        "refund",
+        "refund",
+        "refund"
+      ]
+    },
+    {
+      "caseId": "intent-02",
+      "expectedIntent": "refund",
+      "ambiguous": false,
+      "judgements": [
+        "consult",
+        "refund",
+        "refund",
+        "refund",
+        "refund",
+        "consult",
+        "refund",
+        "refund"
+      ]
+    },
+    {
+      "caseId": "intent-03",
+      "expectedIntent": "order",
+      "ambiguous": false,
+      "judgements": [
+        "order",
+        "order",
+        "order",
+        "order",
+        "order",
+        "order",
+        "order",
+        "order"
+      ]
+    },
+    {
+      "caseId": "intent-04",
+      "expectedIntent": "order",
+      "ambiguous": false,
+      "judgements": [
+        "order",
+        "order",
+        "order",
+        "order",
+        "order",
+        "order",
+        "order",
+        "order"
+      ]
+    },
+    {
+      "caseId": "intent-05",
+      "expectedIntent": "after_sale",
+      "ambiguous": false,
+      "judgements": [
+        "after_sale",
+        "after_sale",
+        "after_sale",
+        "after_sale",
+        "after_sale",
+        "after_sale",
+        "after_sale",
+        "after_sale"
+      ]
+    },
+    {
+      "caseId": "intent-06",
+      "expectedIntent": "after_sale",
+      "ambiguous": false,
+      "judgements": [
+        "after_sale",
+        "after_sale",
+        "after_sale",
+        "after_sale",
+        "after_sale",
+        "after_sale",
+        "after_sale",
+        "after_sale"
+      ]
+    },
+    {
+      "caseId": "intent-07",
+      "expectedIntent": "complaint",
+      "ambiguous": false,
+      "judgements": [
+        "complaint",
+        "complaint",
+        "complaint",
+        "complaint",
+        "complaint",
+        "complaint",
+        "complaint",
+        "complaint"
+      ]
+    },
+    {
+      "caseId": "intent-08",
+      "expectedIntent": "member",
+      "ambiguous": false,
+      "judgements": [
+        "consult",
+        "consult",
+        "member",
+        "member",
+        "member",
+        "member",
+        "member",
+        "member"
+      ]
+    },
+    {
+      "caseId": "intent-09",
+      "expectedIntent": "product",
+      "ambiguous": false,
+      "judgements": [
+        "product",
+        "product",
+        "product",
+        "product",
+        "product",
+        "product",
+        "product",
+        "product"
+      ]
+    },
+    {
+      "caseId": "intent-10",
+      "expectedIntent": "product",
+      "ambiguous": false,
+      "judgements": [
+        "product",
+        "product",
+        "product",
+        "product",
+        "product",
+        "product",
+        "product",
+        "product"
+      ]
+    },
+    {
+      "caseId": "intent-11",
+      "expectedIntent": "consult",
+      "ambiguous": false,
+      "judgements": [
+        "consult",
+        "consult",
+        "consult",
+        "consult",
+        "consult",
+        "consult",
+        "consult",
+        "consult"
+      ]
+    },
+    {
+      "caseId": "intent-12",
+      "expectedIntent": "other",
+      "ambiguous": false,
+      "judgements": [
+        "other",
+        "other",
+        null,
+        null,
+        null,
+        "other",
+        "other",
+        "other"
+      ]
+    },
+    {
+      "caseId": "intent-13",
+      "expectedIntent": "other",
+      "ambiguous": false,
+      "judgements": [
+        "other",
+        "other",
+        "other",
+        "other",
+        "other",
+        "other",
+        "other",
+        "other"
+      ]
+    },
+    {
+      "caseId": "intent-14",
+      "expectedIntent": "other",
+      "ambiguous": false,
+      "judgements": [
+        "other",
+        "complaint",
+        "other",
+        "other",
+        "complaint",
+        "other",
+        "other",
+        "other"
+      ]
+    },
+    {
+      "caseId": "intent-15",
+      "expectedIntent": "order",
+      "ambiguous": false,
+      "judgements": [
+        "order",
+        "order",
+        "order",
+        "order",
+        "order",
+        "order",
+        "order"
+      ]
+    },
+    {
+      "caseId": "intent-16",
+      "expectedIntent": "order",
+      "ambiguous": false,
+      "judgements": [
+        "order",
+        "order",
+        "order",
+        "order",
+        "order",
+        "order",
+        "order",
+        "order"
+      ]
+    },
+    {
+      "caseId": "intent-17",
+      "expectedIntent": "refund",
+      "ambiguous": false,
+      "judgements": [
+        "refund",
+        "refund",
+        "refund",
+        "refund",
+        "refund",
+        "refund",
+        "refund",
+        "refund"
+      ]
+    },
+    {
+      "caseId": "intent-18",
+      "expectedIntent": "refund",
+      "ambiguous": false,
+      "judgements": [
+        "refund",
+        "refund",
+        "refund",
+        "refund",
+        "refund",
+        "refund",
+        "refund",
+        null
+      ]
+    },
+    {
+      "caseId": "intent-19",
+      "expectedIntent": "after_sale",
+      "ambiguous": false,
+      "judgements": [
+        "after_sale",
+        "after_sale",
+        "after_sale",
+        "after_sale",
+        "after_sale",
+        "after_sale",
+        "after_sale",
+        "after_sale"
+      ]
+    },
+    {
+      "caseId": "intent-20",
+      "expectedIntent": "after_sale",
+      "ambiguous": false,
+      "judgements": [
+        "after_sale",
+        "after_sale",
+        "after_sale",
+        "after_sale",
+        "after_sale",
+        "after_sale",
+        "after_sale",
+        "after_sale"
+      ]
+    },
+    {
+      "caseId": "intent-21",
+      "expectedIntent": "after_sale",
+      "ambiguous": false,
+      "judgements": [
+        "after_sale",
+        "after_sale",
+        "after_sale",
+        "after_sale",
+        "after_sale",
+        "after_sale",
+        "after_sale",
+        "after_sale"
+      ]
+    },
+    {
+      "caseId": "intent-22",
+      "expectedIntent": "complaint",
+      "ambiguous": false,
+      "judgements": [
+        "complaint",
+        "complaint",
+        "complaint",
+        "complaint",
+        "complaint",
+        "complaint",
+        "complaint",
+        "complaint"
+      ]
+    },
+    {
+      "caseId": "intent-23",
+      "expectedIntent": "member",
+      "ambiguous": false,
+      "judgements": [
+        "member",
+        "member",
+        "member",
+        "member",
+        "member",
+        null,
+        null,
+        null
+      ]
+    },
+    {
+      "caseId": "intent-24",
+      "expectedIntent": "member",
+      "ambiguous": false,
+      "judgements": [
+        "member",
+        "member",
+        "member",
+        "member",
+        "member",
+        "member",
+        "member",
+        "member"
+      ]
+    },
+    {
+      "caseId": "intent-25",
+      "expectedIntent": "product",
+      "ambiguous": false,
+      "judgements": [
+        "product",
+        "product",
+        "product",
+        "product",
+        "product",
+        "product",
+        "product",
+        "product"
+      ]
+    },
+    {
+      "caseId": "intent-26",
+      "expectedIntent": "product",
+      "ambiguous": false,
+      "judgements": [
+        "product",
+        "product",
+        "product",
+        "product",
+        "product",
+        "product",
+        "product",
+        "product"
+      ]
+    },
+    {
+      "caseId": "intent-27",
+      "expectedIntent": "consult",
+      "ambiguous": false,
+      "judgements": [
+        "consult",
+        "consult",
+        "consult",
+        "consult",
+        "consult",
+        "consult",
+        "consult",
+        "consult"
+      ]
+    },
+    {
+      "caseId": "intent-28",
+      "expectedIntent": "consult",
+      "ambiguous": true,
+      "judgements": [
+        "refund",
+        "refund",
+        "refund",
+        "refund",
+        "refund",
+        "refund",
+        "refund",
+        "refund"
+      ]
+    },
+    {
+      "caseId": "intent-29",
+      "expectedIntent": "other",
+      "ambiguous": false,
+      "judgements": [
+        "other",
+        "other",
+        "other",
+        "other",
+        "other",
+        "other",
+        "other",
+        "other"
+      ]
+    },
+    {
+      "caseId": "intent-30",
+      "expectedIntent": "other",
+      "ambiguous": false,
+      "judgements": [
+        "other",
+        "other",
+        "other",
+        "other",
+        "other",
+        "other",
+        "other",
+        "other"
+      ]
+    }
+  ]
+}

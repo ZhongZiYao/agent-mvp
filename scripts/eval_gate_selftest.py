@@ -8,7 +8,7 @@
   · 场景的定义与 JUnit 里的纯逻辑测试【各写一份】⇒ 会漂移。
 
 【站 93 改成什么样】
-  · 场景抽成【一份数据】：docs/notes/station84-evals/gate-scenarios.json
+  · 场景抽成【一份数据】：mvp-app/src/test/resources/evals/gate-scenarios.json
   · 两个执行器跑同一组场景：
       · JUnit（EvalGateSelfTest）⇒ 纯逻辑 ⇒ 【进 CI】
       · 本脚本 ⇒ 打真实端点 ⇒ 验【端到端接线】
@@ -26,7 +26,9 @@ import urllib.request
 from pathlib import Path
 
 PROJECT = Path(__file__).resolve().parents[1]
-SCENARIOS = PROJECT / "docs" / "notes" / "station84-evals" / "gate-scenarios.json"
+# ★ 2026-12-26：研究文档（docs/）已私有化、不入库 ⇒ 场景文件跟测试资源走，
+#   与 JUnit 的 EvalGateSelfTest 读【同一份】，两个执行器才不会漂移。
+SCENARIOS = PROJECT / "mvp-app" / "src" / "test" / "resources" / "evals" / "gate-scenarios.json"
 
 
 def http(method, path, body=None, token=None, port=8098):

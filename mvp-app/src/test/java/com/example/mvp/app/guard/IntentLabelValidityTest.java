@@ -4,9 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
+import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -18,7 +16,6 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.example.mvp.agent.intent.IntentClassificationMetrics;
 import com.example.mvp.agent.intent.IntentEvalCases;
-import com.example.mvp.core.support.RepoPaths;
 
 /**
  * ★ 站 89：<b>意图评测集的标注效度 + 分类器的稳定性</b>。
@@ -37,15 +34,25 @@ import com.example.mvp.core.support.RepoPaths;
  */
 class IntentLabelValidityTest {
 
-    /** 逐题判定语料（8 次运行）。 */
-    private static final Path CORPUS = RepoPaths.at("docs", "notes", "station89-evals", "judgements-8runs.json");
+    /**
+     * 逐题判定语料（8 次运行）。
+     *
+     * <p>★ 走 classpath：研究文档私有、不随仓库分发，但这份语料是<b>门禁的输入</b>，
+     * 必须跟着测试走。</p>
+     */
+    private static final String CORPUS = "evals/judgements-8runs.json";
 
     @SuppressWarnings("unchecked")
     private static List<Map<String, Object>> corpus() throws Exception {
         ObjectMapper mapper = new ObjectMapper();
-        Map<String, Object> root = mapper.readValue(
-                Files.readString(CORPUS, StandardCharsets.UTF_8), Map.class);
-        return (List<Map<String, Object>>) root.get("rows");
+        try (InputStream in = IntentLabelValidityTest.class.getClassLoader().getResourceAsStream(CORPUS)) {
+            if (in == null) {
+                throw new IllegalStateException("★ 测试资源缺失：" + CORPUS
+                        + "（应在 mvp-app/src/test/resources/evals/ 下）");
+            }
+            Map<String, Object> root = mapper.readValue(in, Map.class);
+            return (List<Map<String, Object>>) root.get("rows");
+        }
     }
 
     /** 一道题在多次运行里的判定分类。 */
