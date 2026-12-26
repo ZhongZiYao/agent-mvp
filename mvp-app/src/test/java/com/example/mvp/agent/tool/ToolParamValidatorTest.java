@@ -1,6 +1,6 @@
 package com.example.mvp.agent.tool;
 
-import com.example.mvp.exception.ClientException;
+import com.example.mvp.core.exception.ClientException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 

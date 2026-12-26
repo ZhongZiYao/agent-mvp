@@ -1,6 +1,6 @@
 package com.example.mvp.knowledge.config;
 
-import com.example.mvp.knowledge.KnowledgeProperties;
+import com.example.mvp.core.config.KnowledgeProperties;
 import com.example.mvp.knowledge.mq.ChunkTaskDispatcher;
 import com.example.mvp.knowledge.mq.RocketMqChunkTaskDispatcher;
 import com.example.mvp.knowledge.parser.MarkdownDocumentParser;
@@ -16,8 +16,8 @@ import com.example.mvp.knowledge.parser.mineru.MinerUResultUnpacker;
 import com.example.mvp.knowledge.parser.mineru.tasks.MinerUTasksClient;
 import com.example.mvp.knowledge.parser.mineru.tasks.MinerUTasksDocumentParser;
 import com.example.mvp.knowledge.parser.registry.ParserRegistry;
-import com.example.mvp.knowledge.storage.FileStorage;
-import com.example.mvp.knowledge.storage.MinioFileStorage;
+import com.example.mvp.core.storage.FileStorage;
+import com.example.mvp.core.storage.MinioFileStorage;
 import org.apache.rocketmq.spring.core.RocketMQTemplate;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

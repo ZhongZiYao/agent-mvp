@@ -1,9 +1,9 @@
 package com.example.mvp.agent.tool;
 
-import com.example.mvp.dao.entity.RefundPO;
-import com.example.mvp.exception.AbstractException;
-import com.example.mvp.service.RefundEligibilityService;
-import com.example.mvp.service.RefundRequestService;
+import com.example.mvp.business.entity.RefundPO;
+import com.example.mvp.core.exception.AbstractException;
+import com.example.mvp.business.refund.RefundEligibilityService;
+import com.example.mvp.business.refund.RefundRequestService;
 import io.agentscope.core.agent.RuntimeContext;
 import io.agentscope.core.message.TextBlock;
 import io.agentscope.core.tool.Tool;

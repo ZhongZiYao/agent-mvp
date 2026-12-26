@@ -4,8 +4,8 @@ import com.example.mvp.agent.MvpGovernanceAssembler;
 import com.example.mvp.agent.MvpTestFixtures;
 import com.example.mvp.agent.stream.OutboundFilter;
 
-import com.example.mvp.config.AgentProperties;
-import com.example.mvp.config.GuardProperties;
+import com.example.mvp.agent.config.AgentProperties;
+import com.example.mvp.agent.config.GuardProperties;
 import io.agentscope.core.ReActAgent;
 import io.agentscope.core.agent.RuntimeContext;
 import io.agentscope.core.event.AgentEvent;

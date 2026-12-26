@@ -3,7 +3,7 @@ package com.example.mvp.agent.intent;
 import com.example.mvp.agent.AgentContextKeys;
 import com.example.mvp.agent.ClassifierCallCounter;
 import com.example.mvp.agent.MvpGovernanceAssembler;
-import com.example.mvp.config.IntentProperties;
+import com.example.mvp.agent.config.IntentProperties;
 import io.agentscope.core.ReActAgent;
 import io.agentscope.core.agent.RuntimeContext;
 import io.agentscope.core.message.Msg;

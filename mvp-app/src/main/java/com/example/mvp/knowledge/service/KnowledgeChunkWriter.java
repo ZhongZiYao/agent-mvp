@@ -1,8 +1,8 @@
 package com.example.mvp.knowledge.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.example.mvp.dao.entity.KnowledgePO;
-import com.example.mvp.dao.mapper.KnowledgeMapper;
+import com.example.mvp.knowledge.entity.KnowledgePO;
+import com.example.mvp.knowledge.mapper.KnowledgeMapper;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;

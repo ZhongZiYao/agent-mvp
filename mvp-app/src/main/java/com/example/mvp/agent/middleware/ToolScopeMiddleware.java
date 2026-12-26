@@ -7,7 +7,7 @@ import com.example.mvp.agent.intent.IntentClassification;
 import com.example.mvp.agent.intent.IntentClassifier;
 import com.example.mvp.agent.intent.IntentGroups;
 import com.example.mvp.agent.intent.IntentSnippets;
-import com.example.mvp.service.slotfilling.SlotFillingService;
+import com.example.mvp.agent.slot.SlotFillingService;
 import com.example.mvp.agent.tool.ToolGroups;
 import io.agentscope.core.ReActAgent;
 import io.agentscope.core.agent.Agent;

@@ -1,6 +1,6 @@
 package com.example.mvp.knowledge.mq;
 
-import com.example.mvp.knowledge.KnowledgeProperties;
+import com.example.mvp.core.config.KnowledgeProperties;
 import org.apache.rocketmq.spring.core.RocketMQTemplate;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

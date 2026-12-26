@@ -4,7 +4,7 @@ import com.example.mvp.agent.MvpGovernanceAssembler;
 import com.example.mvp.agent.MvpTestFixtures;
 import com.example.mvp.agent.middleware.InjectionGuardMiddleware;
 import com.example.mvp.agent.tool.ToolGroups;
-import com.example.mvp.config.IntentProperties;
+import com.example.mvp.agent.config.IntentProperties;
 import io.agentscope.core.ReActAgent;
 import io.agentscope.core.message.Msg;
 import io.agentscope.core.message.TextBlock;

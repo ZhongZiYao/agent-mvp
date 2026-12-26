@@ -2,10 +2,10 @@ package com.example.mvp.agent.middleware;
 
 import com.example.mvp.agent.context.AgentContextChars;
 import com.example.mvp.agent.context.AgentContextTrimmer;
-import com.example.mvp.config.MemoryProperties;
-import com.example.mvp.service.chatlog.ChatCompaction;
-import com.example.mvp.service.chatlog.ChatCompactionStore;
-import com.example.mvp.service.chatlog.InMemoryChatCompactionStore;
+import com.example.mvp.agent.config.MemoryProperties;
+import com.example.mvp.identity.session.ChatCompaction;
+import com.example.mvp.identity.session.ChatCompactionStore;
+import com.example.mvp.identity.session.InMemoryChatCompactionStore;
 import io.agentscope.core.ReActAgent;
 import io.agentscope.core.agent.RuntimeContext;
 import io.agentscope.core.message.ContentBlock;

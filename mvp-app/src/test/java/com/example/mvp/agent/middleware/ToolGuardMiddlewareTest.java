@@ -1,6 +1,6 @@
 package com.example.mvp.agent.middleware;
 
-import com.example.mvp.config.GuardProperties;
+import com.example.mvp.agent.config.GuardProperties;
 import io.agentscope.core.agent.RuntimeContext;
 import io.agentscope.core.event.AgentEvent;
 import io.agentscope.core.message.ToolUseBlock;

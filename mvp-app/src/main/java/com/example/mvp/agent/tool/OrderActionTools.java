@@ -1,8 +1,8 @@
 package com.example.mvp.agent.tool;
 
-import com.example.mvp.dao.entity.UrgeRequestDO;
-import com.example.mvp.exception.AbstractException;
-import com.example.mvp.service.OrderActionService;
+import com.example.mvp.business.entity.UrgeRequestDO;
+import com.example.mvp.core.exception.AbstractException;
+import com.example.mvp.business.order.OrderActionService;
 import io.agentscope.core.agent.RuntimeContext;
 import io.agentscope.core.tool.Tool;
 import io.agentscope.core.tool.ToolParam;

@@ -1,8 +1,8 @@
 package com.example.mvp.agent.tool;
 
-import com.example.mvp.dao.entity.OrderPO;
-import com.example.mvp.exception.AbstractException;
-import com.example.mvp.service.OrderService;
+import com.example.mvp.business.entity.OrderPO;
+import com.example.mvp.core.exception.AbstractException;
+import com.example.mvp.business.order.OrderService;
 import io.agentscope.core.agent.RuntimeContext;
 import io.agentscope.core.tool.Tool;
 import io.agentscope.core.tool.ToolParam;
@@ -58,7 +58,7 @@ public class OrderTools {
      * 模型只看订单状态就作答 ⇒ <b>把「有申请」说成「没有申请」</b>（幻觉）。
      * <br>⇒ 让<b>最可能被调用的那条路</b>把答案给足，就不依赖模型会不会串联工具。</p>
      */
-    private com.example.mvp.service.AfterSaleService afterSaleService;
+    private com.example.mvp.business.aftersale.AfterSaleService afterSaleService;
 
     /**
      * ★ 站 66：发票服务（可选）——
@@ -68,15 +68,15 @@ public class OrderTools {
      * ⇒ 只在退款查询工具里带发票，模型照样查不到。
      * ⇒ 站 60 的纪律（「模型选哪个查询工具都拿得到」）在这里要补齐第三条线。</p>
      */
-    private com.example.mvp.service.InvoiceService invoiceService;
+    private com.example.mvp.business.invoice.InvoiceService invoiceService;
 
     /** 装配用：注入售后申请查询（可选）。 */
-    public void setAfterSaleService(com.example.mvp.service.AfterSaleService afterSaleService) {
+    public void setAfterSaleService(com.example.mvp.business.aftersale.AfterSaleService afterSaleService) {
         this.afterSaleService = afterSaleService;
     }
 
     /** ★ 站 66：注入发票服务（可选；没有数据源时工具走降级路径）。 */
-    public void setInvoiceService(com.example.mvp.service.InvoiceService invoiceService) {
+    public void setInvoiceService(com.example.mvp.business.invoice.InvoiceService invoiceService) {
         this.invoiceService = invoiceService;
     }
 
@@ -186,7 +186,7 @@ public class OrderTools {
             return;
         }
         try {
-            java.util.List<com.example.mvp.dao.entity.InvoiceRequestDO> requests =
+            java.util.List<com.example.mvp.business.entity.InvoiceRequestDO> requests =
                     invoiceService.listByOrder(orderNo, userId);
             if (requests == null || requests.isEmpty()) {
                 return;
@@ -208,7 +208,7 @@ public class OrderTools {
             return;
         }
         try {
-            java.util.List<com.example.mvp.dao.entity.AfterSaleRequestDO> requests =
+            java.util.List<com.example.mvp.business.entity.AfterSaleRequestDO> requests =
                     afterSaleService.listByOrder(orderNo, userId);
             if (requests == null || requests.isEmpty()) {
                 return;

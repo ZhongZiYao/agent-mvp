@@ -1,12 +1,12 @@
 package com.example.mvp.agent.tool;
 
 import com.example.mvp.agent.middleware.RedactionMiddleware;
-import com.example.mvp.config.LongTermMemoryProperties;
-import com.example.mvp.memory.LongTermMemoryContextKeys;
-import com.example.mvp.memory.LongTermMemoryDecision;
-import com.example.mvp.memory.LongTermMemoryEdit;
-import com.example.mvp.memory.LongTermMemoryItem;
-import com.example.mvp.memory.LongTermMemoryRepository;
+import com.example.mvp.agent.config.LongTermMemoryProperties;
+import com.example.mvp.agent.memory.LongTermMemoryContextKeys;
+import com.example.mvp.agent.memory.LongTermMemoryDecision;
+import com.example.mvp.agent.memory.LongTermMemoryEdit;
+import com.example.mvp.agent.memory.LongTermMemoryItem;
+import com.example.mvp.agent.memory.LongTermMemoryRepository;
 import io.agentscope.core.agent.RuntimeContext;
 import io.agentscope.core.tool.Tool;
 import io.agentscope.core.tool.ToolParam;

@@ -1,7 +1,7 @@
 package com.example.mvp.agent;
 
-import com.example.mvp.config.AgentProperties;
-import com.example.mvp.config.RagProperties;
+import com.example.mvp.agent.config.AgentProperties;
+import com.example.mvp.core.config.RagProperties;
 import io.agentscope.core.ReActAgent;
 import io.agentscope.core.middleware.FinalAnswerFilterMiddleware;
 import io.agentscope.core.middleware.MiddlewareBase;
@@ -28,21 +28,21 @@ import com.example.mvp.agent.tool.RefundRequestTools;
 import com.example.mvp.agent.tool.RefundTools;
 import com.example.mvp.agent.tool.ToolCatalog;
 import com.example.mvp.agent.tool.ToolGroups;
-import com.example.mvp.service.KnowledgeService;
-import com.example.mvp.service.LogisticsTraceService;
-import com.example.mvp.service.AfterSaleService;
-import com.example.mvp.service.ComplaintService;
-import com.example.mvp.service.HandoffService;
-import com.example.mvp.service.InvoiceService;
-import com.example.mvp.service.MemberService;
-import com.example.mvp.service.OrderActionService;
-import com.example.mvp.service.OrderService;
-import com.example.mvp.service.RefundEligibilityService;
-import com.example.mvp.service.RefundRequestService;
-import com.example.mvp.service.ProductService;
-import com.example.mvp.service.RefundService;
-import com.example.mvp.service.slotfilling.SlotFillingService;
-import com.example.mvp.service.rag.PolicySearch;
+import com.example.mvp.knowledge.service.KnowledgeService;
+import com.example.mvp.business.logistics.LogisticsTraceService;
+import com.example.mvp.business.aftersale.AfterSaleService;
+import com.example.mvp.business.complaint.ComplaintService;
+import com.example.mvp.agent.handoff.HandoffService;
+import com.example.mvp.business.invoice.InvoiceService;
+import com.example.mvp.business.member.MemberService;
+import com.example.mvp.business.order.OrderActionService;
+import com.example.mvp.business.order.OrderService;
+import com.example.mvp.business.refund.RefundEligibilityService;
+import com.example.mvp.business.refund.RefundRequestService;
+import com.example.mvp.business.product.ProductService;
+import com.example.mvp.business.refund.RefundService;
+import com.example.mvp.agent.slot.SlotFillingService;
+import com.example.mvp.knowledge.retrieval.PolicySearch;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
@@ -172,11 +172,11 @@ public class MvpAgentFactory {
     /**
      * ★ 站 104：提示词槽位（★ 可选依赖 ⇒ 数据库没开时用内置提示词）。
      */
-    private com.example.mvp.service.PromptSlotService promptSlots;
+    private com.example.mvp.agent.prompt.PromptSlotService promptSlots;
 
     /** ★ 站 104：注入提示词槽位服务（可选）。 */
     @Autowired(required = false)
-    public void setPromptSlots(com.example.mvp.service.PromptSlotService promptSlots) {
+    public void setPromptSlots(com.example.mvp.agent.prompt.PromptSlotService promptSlots) {
         this.promptSlots = promptSlots;
     }
 
@@ -216,7 +216,7 @@ public class MvpAgentFactory {
      * 执行顺序不保证，而退款查询工具是在另一个 setter 里建的 ⇒
      * 接线统一放在 {@link #buildToolkit()}（那时两个工具都在）。</p>
      */
-    private com.example.mvp.service.AfterSaleService afterSaleService;
+    private com.example.mvp.business.aftersale.AfterSaleService afterSaleService;
 
     /** ★ 站 14：政策工具（可选依赖，由 setter 装配）。 */
     private KnowledgeTools knowledgeTools;
@@ -566,9 +566,9 @@ public class MvpAgentFactory {
         String base = SYSTEM_PROMPT;
         String override = "";
         if (promptSlots != null) {
-            base = promptSlots.slot(com.example.mvp.service.PromptSlotService.SLOT_SYSTEM_CORE, SYSTEM_PROMPT);
+            base = promptSlots.slot(com.example.mvp.agent.prompt.PromptSlotService.SLOT_SYSTEM_CORE, SYSTEM_PROMPT);
             override = promptSlots.slot(
-                    com.example.mvp.service.PromptSlotService.SLOT_POLICY_OVERRIDE, "");
+                    com.example.mvp.agent.prompt.PromptSlotService.SLOT_POLICY_OVERRIDE, "");
         }
         StringBuilder sb = new StringBuilder(base);
         sb.append("\n补充事实与约束：\n")

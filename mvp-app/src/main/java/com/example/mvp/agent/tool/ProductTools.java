@@ -1,7 +1,7 @@
 package com.example.mvp.agent.tool;
 
-import com.example.mvp.exception.AbstractException;
-import com.example.mvp.service.ProductService;
+import com.example.mvp.core.exception.AbstractException;
+import com.example.mvp.business.product.ProductService;
 import io.agentscope.core.agent.RuntimeContext;
 import io.agentscope.core.tool.Tool;
 import io.agentscope.core.tool.ToolParam;

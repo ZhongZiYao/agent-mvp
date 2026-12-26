@@ -1,18 +1,18 @@
 package com.example.mvp.knowledge.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.example.mvp.audit.ConfigChangeBizType;
-import com.example.mvp.audit.ConfigChangeLogService;
-import com.example.mvp.audit.ConfigChangeOperation;
-import com.example.mvp.common.ErrorCode;
-import com.example.mvp.dao.entity.ChunkLogDO;
-import com.example.mvp.dao.entity.KnowledgeDocumentDO;
-import com.example.mvp.dao.entity.KnowledgePO;
-import com.example.mvp.dao.mapper.ChunkLogMapper;
-import com.example.mvp.dao.mapper.KnowledgeDocumentMapper;
-import com.example.mvp.dao.mapper.KnowledgeMapper;
-import com.example.mvp.exception.ClientException;
-import com.example.mvp.service.rag.KnowledgeIngestService;
+import com.example.mvp.identity.audit.ConfigChangeBizType;
+import com.example.mvp.identity.audit.ConfigChangeLogService;
+import com.example.mvp.identity.audit.ConfigChangeOperation;
+import com.example.mvp.core.common.ErrorCode;
+import com.example.mvp.knowledge.entity.ChunkLogDO;
+import com.example.mvp.knowledge.entity.KnowledgeDocumentDO;
+import com.example.mvp.knowledge.entity.KnowledgePO;
+import com.example.mvp.knowledge.mapper.ChunkLogMapper;
+import com.example.mvp.knowledge.mapper.KnowledgeDocumentMapper;
+import com.example.mvp.knowledge.mapper.KnowledgeMapper;
+import com.example.mvp.core.exception.ClientException;
+import com.example.mvp.knowledge.retrieval.KnowledgeIngestService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.lang.Nullable;
@@ -377,7 +377,7 @@ public class KnowledgeChunkAdminService {
         List<Map<String, Object>> rows = documentMapper.adminSearch(key, size);
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("rows", rows.stream()
-                .map(com.example.mvp.ops.RowViews::camelize)
+                .map(com.example.mvp.admin.ops.RowViews::camelize)
                 .toList());
         out.put("limit", size);
         out.put("口径", "只搜【启用中】的文档；按文档名 / 文档 id 模糊匹配");

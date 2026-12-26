@@ -1,10 +1,10 @@
 package com.example.mvp.agent.tool;
 
-import com.example.mvp.common.ErrorCode;
-import com.example.mvp.dao.entity.ComplaintDO;
-import com.example.mvp.exception.AbstractException;
-import com.example.mvp.exception.ClientException;
-import com.example.mvp.service.ComplaintService;
+import com.example.mvp.core.common.ErrorCode;
+import com.example.mvp.business.entity.ComplaintDO;
+import com.example.mvp.core.exception.AbstractException;
+import com.example.mvp.core.exception.ClientException;
+import com.example.mvp.business.complaint.ComplaintService;
 import io.agentscope.core.agent.RuntimeContext;
 import io.agentscope.core.tool.Tool;
 import io.agentscope.core.tool.ToolParam;

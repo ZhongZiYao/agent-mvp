@@ -1,7 +1,7 @@
 package com.example.mvp.knowledge.parser.registry;
 
-import com.example.mvp.common.ErrorCode;
-import com.example.mvp.exception.ClientException;
+import com.example.mvp.core.common.ErrorCode;
+import com.example.mvp.core.exception.ClientException;
 import com.example.mvp.knowledge.parser.StructuredDocumentParser;
 import jakarta.annotation.PostConstruct;
 import org.apache.tika.Tika;

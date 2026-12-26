@@ -1,7 +1,7 @@
 package com.example.mvp.agent.tool;
 
 import com.example.mvp.agent.AgentContextKeys;
-import com.example.mvp.service.slotfilling.SlotFillingService;
+import com.example.mvp.agent.slot.SlotFillingService;
 import io.agentscope.core.agent.RuntimeContext;
 import io.agentscope.core.tool.Tool;
 import io.agentscope.core.tool.ToolParam;

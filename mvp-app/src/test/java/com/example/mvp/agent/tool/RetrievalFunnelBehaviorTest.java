@@ -1,7 +1,7 @@
 package com.example.mvp.agent.tool;
 
-import com.example.mvp.service.rag.PolicySearch;
-import com.example.mvp.service.rag.RagChunk;
+import com.example.mvp.knowledge.retrieval.PolicySearch;
+import com.example.mvp.knowledge.retrieval.RagChunk;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 

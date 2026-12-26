@@ -1,4 +1,4 @@
-import com.example.mvp.service.consistency.DataConsistencyChecker;
+import com.example.mvp.core.diagnostics.DataConsistencyChecker;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 
 import javax.sql.DataSource;

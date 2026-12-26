@@ -1,11 +1,11 @@
 package com.example.mvp.agent.middleware;
 
 import com.example.mvp.agent.context.AgentContextChars;
-import com.example.mvp.config.LongTermMemoryProperties;
-import com.example.mvp.memory.LongTermMemoryBlock;
-import com.example.mvp.memory.LongTermMemoryItem;
-import com.example.mvp.memory.LongTermMemoryRepository;
-import com.example.mvp.security.CurrentUserContext;
+import com.example.mvp.agent.config.LongTermMemoryProperties;
+import com.example.mvp.agent.memory.LongTermMemoryBlock;
+import com.example.mvp.agent.memory.LongTermMemoryItem;
+import com.example.mvp.agent.memory.LongTermMemoryRepository;
+import com.example.mvp.core.context.CurrentUserContext;
 import io.agentscope.core.agent.Agent;
 import io.agentscope.core.agent.RuntimeContext;
 import io.agentscope.core.event.AgentEvent;

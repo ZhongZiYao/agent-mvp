@@ -1,9 +1,9 @@
 package com.example.mvp.agent;
 
 import com.example.mvp.agent.state.InMemoryAgentStateStore;
-import com.example.mvp.config.AgentProperties;
-import com.example.mvp.config.GuardProperties;
-import com.example.mvp.config.SensitiveWordProperties;
+import com.example.mvp.agent.config.AgentProperties;
+import com.example.mvp.agent.config.GuardProperties;
+import com.example.mvp.agent.config.SensitiveWordProperties;
 import io.agentscope.core.message.Msg;
 import io.agentscope.core.message.TextBlock;
 import io.agentscope.core.model.ChatResponse;

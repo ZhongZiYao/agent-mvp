@@ -1,7 +1,7 @@
 package com.example.mvp.agent.tool;
 
-import com.example.mvp.dao.entity.HandoffDO;
-import com.example.mvp.service.HandoffService;
+import com.example.mvp.agent.entity.HandoffDO;
+import com.example.mvp.agent.handoff.HandoffService;
 import io.agentscope.core.agent.RuntimeContext;
 import io.agentscope.core.tool.Tool;
 import io.agentscope.core.tool.ToolParam;

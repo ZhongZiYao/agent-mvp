@@ -1,10 +1,10 @@
 package com.example.mvp.agent.tool;
 
-import com.example.mvp.dao.entity.LogisticsTracePO;
-import com.example.mvp.dao.entity.OrderPO;
-import com.example.mvp.exception.AbstractException;
-import com.example.mvp.service.LogisticsTraceService;
-import com.example.mvp.service.OrderService;
+import com.example.mvp.business.entity.LogisticsTracePO;
+import com.example.mvp.business.entity.OrderPO;
+import com.example.mvp.core.exception.AbstractException;
+import com.example.mvp.business.logistics.LogisticsTraceService;
+import com.example.mvp.business.order.OrderService;
 import io.agentscope.core.agent.RuntimeContext;
 import io.agentscope.core.tool.Tool;
 import io.agentscope.core.tool.ToolParam;

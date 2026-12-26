@@ -1,9 +1,9 @@
 package com.example.mvp.agent.middleware;
 
-import com.example.mvp.config.LongTermMemoryProperties;
-import com.example.mvp.memory.InMemoryLongTermMemoryRepository;
-import com.example.mvp.memory.LongTermMemoryBlock;
-import com.example.mvp.memory.LongTermMemoryItem;
+import com.example.mvp.agent.config.LongTermMemoryProperties;
+import com.example.mvp.agent.memory.InMemoryLongTermMemoryRepository;
+import com.example.mvp.agent.memory.LongTermMemoryBlock;
+import com.example.mvp.agent.memory.LongTermMemoryItem;
 import io.agentscope.core.middleware.ReasoningInput;
 import io.agentscope.core.message.Msg;
 import io.agentscope.core.message.MsgRole;

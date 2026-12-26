@@ -5,7 +5,7 @@ import com.example.mvp.agent.MvpGovernanceAssembler;
 import com.example.mvp.agent.MvpTestFixtures;
 import com.example.mvp.agent.state.InMemoryAgentStateStore;
 
-import com.example.mvp.config.AgentProperties;
+import com.example.mvp.agent.config.AgentProperties;
 import io.agentscope.core.ReActAgent;
 import io.agentscope.core.agent.RuntimeContext;
 import io.agentscope.core.event.AgentEvent;

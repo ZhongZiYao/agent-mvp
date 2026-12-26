@@ -1,6 +1,6 @@
 package com.example.mvp.knowledge.parser.registry;
 
-import com.example.mvp.exception.ClientException;
+import com.example.mvp.core.exception.ClientException;
 import com.example.mvp.knowledge.parser.MarkdownDocumentParser;
 import com.example.mvp.knowledge.parser.ParsedDocument;
 import com.example.mvp.knowledge.parser.StructuredDocumentParser;

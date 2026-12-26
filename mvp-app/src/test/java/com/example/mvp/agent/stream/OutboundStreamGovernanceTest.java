@@ -7,9 +7,9 @@ import com.example.mvp.agent.middleware.InjectionGuardMiddleware;
 import com.example.mvp.agent.middleware.RedactionMiddleware;
 import com.example.mvp.agent.state.InMemoryAgentStateStore;
 
-import com.example.mvp.config.AgentProperties;
-import com.example.mvp.config.GuardProperties;
-import com.example.mvp.config.SensitiveWordProperties;
+import com.example.mvp.agent.config.AgentProperties;
+import com.example.mvp.agent.config.GuardProperties;
+import com.example.mvp.agent.config.SensitiveWordProperties;
 import io.agentscope.core.ReActAgent;
 import io.agentscope.core.agent.RuntimeContext;
 import io.agentscope.core.event.AgentEvent;

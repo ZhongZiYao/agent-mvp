@@ -1,14 +1,14 @@
 package com.example.mvp.knowledge.service;
 
-import com.example.mvp.dao.entity.KnowledgeDocumentDO;
-import com.example.mvp.dao.entity.KnowledgePO;
-import com.example.mvp.dao.mapper.KnowledgeDocumentMapper;
-import com.example.mvp.knowledge.KnowledgeProperties;
+import com.example.mvp.knowledge.entity.KnowledgeDocumentDO;
+import com.example.mvp.knowledge.entity.KnowledgePO;
+import com.example.mvp.knowledge.mapper.KnowledgeDocumentMapper;
+import com.example.mvp.core.config.KnowledgeProperties;
 import com.example.mvp.knowledge.mq.ChunkTaskDispatcher;
 import com.example.mvp.knowledge.mq.KnowledgeDocumentEventBus;
 import com.example.mvp.knowledge.parser.MimeDetector;
 import com.example.mvp.knowledge.parser.registry.ParserRegistry;
-import com.example.mvp.knowledge.storage.FileStorage;
+import com.example.mvp.core.storage.FileStorage;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 

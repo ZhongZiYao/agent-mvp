@@ -2,8 +2,8 @@ package com.example.mvp.agent;
 
 import com.example.mvp.agent.state.InMemoryAgentStateStore;
 
-import com.example.mvp.config.AgentProperties;
-import com.example.mvp.config.MvpStateStoreConfig;
+import com.example.mvp.agent.config.AgentProperties;
+import com.example.mvp.agent.config.MvpStateStoreConfig;
 import io.agentscope.core.state.AgentStateStore;
 import io.agentscope.core.state.ConflictPolicy;
 import io.agentscope.core.state.State;

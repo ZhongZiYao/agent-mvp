@@ -1,14 +1,14 @@
 package com.example.mvp.knowledge;
 
-import com.example.mvp.audit.ConfigChangeLogService;
-import com.example.mvp.dao.entity.ChunkLogDO;
-import com.example.mvp.dao.entity.KnowledgeDocumentDO;
-import com.example.mvp.dao.entity.KnowledgePO;
-import com.example.mvp.dao.mapper.ChunkLogMapper;
-import com.example.mvp.dao.mapper.KnowledgeDocumentMapper;
-import com.example.mvp.dao.mapper.KnowledgeMapper;
+import com.example.mvp.identity.audit.ConfigChangeLogService;
+import com.example.mvp.knowledge.entity.ChunkLogDO;
+import com.example.mvp.knowledge.entity.KnowledgeDocumentDO;
+import com.example.mvp.knowledge.entity.KnowledgePO;
+import com.example.mvp.knowledge.mapper.ChunkLogMapper;
+import com.example.mvp.knowledge.mapper.KnowledgeDocumentMapper;
+import com.example.mvp.knowledge.mapper.KnowledgeMapper;
 import com.example.mvp.knowledge.service.KnowledgeChunkAdminService;
-import com.example.mvp.service.rag.KnowledgeIngestService;
+import com.example.mvp.knowledge.retrieval.KnowledgeIngestService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;

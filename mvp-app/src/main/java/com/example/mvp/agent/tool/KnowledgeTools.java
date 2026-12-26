@@ -1,8 +1,8 @@
 package com.example.mvp.agent.tool;
 
-import com.example.mvp.exception.AbstractException;
-import com.example.mvp.service.rag.PolicySearch;
-import com.example.mvp.service.rag.RagChunk;
+import com.example.mvp.core.exception.AbstractException;
+import com.example.mvp.knowledge.retrieval.PolicySearch;
+import com.example.mvp.knowledge.retrieval.RagChunk;
 import io.agentscope.core.tool.Tool;
 import io.agentscope.core.tool.ToolParam;
 
@@ -133,11 +133,11 @@ public class KnowledgeTools {
      *
      * <p>检索【没命中】⇒ 记一条缺口 ⇒ 人工复评 ⇒ 候选规则 ⇒ 发布（差距表 B8 的闭环）。</p>
      */
-    private com.example.mvp.service.KnowledgeGapService gapService;
+    private com.example.mvp.knowledge.gap.KnowledgeGapService gapService;
 
     /** ★ 站 70：注入知识缺口服务（可选；单测里不注入也能跑）。 */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
-    public void setGapService(com.example.mvp.service.KnowledgeGapService gapService) {
+    public void setGapService(com.example.mvp.knowledge.gap.KnowledgeGapService gapService) {
         this.gapService = gapService;
     }
 

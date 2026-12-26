@@ -2,7 +2,7 @@ package com.example.mvp.agent.middleware;
 
 import com.example.mvp.agent.MvpMiddlewareOrders;
 import com.example.mvp.agent.sensitive.SensitiveWordMatcher;
-import com.example.mvp.config.SensitiveWordProperties;
+import com.example.mvp.agent.config.SensitiveWordProperties;
 import io.agentscope.core.agent.Agent;
 import io.agentscope.core.agent.RuntimeContext;
 import io.agentscope.core.event.AgentEvent;

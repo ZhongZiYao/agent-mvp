@@ -1,14 +1,14 @@
 package com.example.mvp.knowledge.service;
 
-import com.example.mvp.dao.entity.KnowledgeDocumentDO;
-import com.example.mvp.dao.mapper.KnowledgeDocumentMapper;
+import com.example.mvp.knowledge.entity.KnowledgeDocumentDO;
+import com.example.mvp.knowledge.mapper.KnowledgeDocumentMapper;
 import com.example.mvp.knowledge.mq.ChunkTaskDispatcher;
 import com.example.mvp.knowledge.mq.KnowledgeDocumentEventBus;
 import com.example.mvp.knowledge.parser.MimeDetector;
 import com.example.mvp.knowledge.parser.registry.ParserRegistry;
-import com.example.mvp.knowledge.storage.FileStorage;
+import com.example.mvp.core.storage.FileStorage;
 import com.example.mvp.knowledge.vo.KnowledgeDocumentVO;
-import com.example.mvp.service.rag.KnowledgeIngestService;
+import com.example.mvp.knowledge.retrieval.KnowledgeIngestService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -53,7 +53,7 @@ class KnowledgeAdminServiceEventTest {
         when(indexService.index(anyString(), anyString()))
                 .thenReturn(new KnowledgeIndexService.IndexResult(2, 2));
         return new KnowledgeAdminService(documentMapper, storage, mimeDetector, parserRegistry, dispatcher,
-                indexService, new com.example.mvp.knowledge.KnowledgeProperties(
+                indexService, new com.example.mvp.core.config.KnowledgeProperties(
                         "minio", null, null, null, null, null, null, null, null, null),
                 eventBus);
     }

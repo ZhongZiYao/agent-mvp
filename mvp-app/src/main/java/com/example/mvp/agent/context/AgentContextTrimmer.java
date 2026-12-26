@@ -1,6 +1,6 @@
 package com.example.mvp.agent.context;
 
-import com.example.mvp.config.MemoryProperties;
+import com.example.mvp.agent.config.MemoryProperties;
 import io.agentscope.core.message.ContentBlock;
 import io.agentscope.core.message.Msg;
 import io.agentscope.core.message.MsgRole;

@@ -1,10 +1,10 @@
 package com.example.mvp.agent.tool;
 
-import com.example.mvp.dao.entity.RefundPO;
-import com.example.mvp.exception.AbstractException;
-import com.example.mvp.service.InvoiceService;
-import com.example.mvp.service.OrderService;
-import com.example.mvp.service.RefundService;
+import com.example.mvp.business.entity.RefundPO;
+import com.example.mvp.core.exception.AbstractException;
+import com.example.mvp.business.invoice.InvoiceService;
+import com.example.mvp.business.order.OrderService;
+import com.example.mvp.business.refund.RefundService;
 import io.agentscope.core.agent.RuntimeContext;
 import io.agentscope.core.tool.Tool;
 import io.agentscope.core.tool.ToolParam;
@@ -47,10 +47,10 @@ public class RefundTools {
      * <br>⇒ 让退款/退货/换货这几个词在<b>任一条查询路径</b>上都能拿到全部申请，
      * 就不依赖模型选对工具。</p>
      */
-    private com.example.mvp.service.AfterSaleService afterSaleService;
+    private com.example.mvp.business.aftersale.AfterSaleService afterSaleService;
 
     /** 装配用：注入售后申请查询（可选）。 */
-    public void setAfterSaleService(com.example.mvp.service.AfterSaleService afterSaleService) {
+    public void setAfterSaleService(com.example.mvp.business.aftersale.AfterSaleService afterSaleService) {
         this.afterSaleService = afterSaleService;
     }
 
@@ -171,7 +171,7 @@ public class RefundTools {
             return;
         }
         try {
-            java.util.List<com.example.mvp.dao.entity.AfterSaleRequestDO> requests =
+            java.util.List<com.example.mvp.business.entity.AfterSaleRequestDO> requests =
                     afterSaleService.listByOrder(orderNo, userId);
             if (requests == null || requests.isEmpty()) {
                 return;
@@ -199,7 +199,7 @@ public class RefundTools {
             return;
         }
         try {
-            java.util.List<com.example.mvp.dao.entity.InvoiceRequestDO> requests =
+            java.util.List<com.example.mvp.business.entity.InvoiceRequestDO> requests =
                     invoiceService.listByOrder(orderNo, userId);
             if (requests == null || requests.isEmpty()) {
                 return;

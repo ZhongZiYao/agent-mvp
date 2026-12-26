@@ -10,14 +10,13 @@
 import io, os, re, shutil, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from mapping import (MODULES, PKG_RULES, PREFIX_RULES, CLS_RULES,
-                     TEST_CLS_RULES, TEXT_REPL)
+from mapping import MODULES, PKG_RULES, PREFIX_RULES, TEXT_REPL
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 BASE_PKG = "com.example.mvp"
-SRC_MAIN = os.path.join(ROOT, "src", "main", "java")
-SRC_TEST = os.path.join(ROOT, "src", "test", "java")
 APP = os.path.join(ROOT, "mvp-app")
+SRC_MAIN = os.path.join(APP, "src", "main", "java")
+SRC_TEST = os.path.join(APP, "src", "test", "java")
 PKG_RE = re.compile(r"^package\s+([\w.]+)\s*;", re.M)
 CLASS_RE = re.compile(r"(?:public\s+|final\s+|abstract\s+|sealed\s+|non-sealed\s+)*(?:class|interface|enum|record|@interface)\s+([A-Za-z_$][A-Za-z0-9_$]*)")
 IMPORT_RE = re.compile(r"^import\s+(?:static\s+)?([\w.]+)\s*;", re.M)
@@ -44,10 +43,9 @@ def scan(base):
 
 
 def resolve_main(pkg, cls):
-    if (pkg, cls) in CLS_RULES:
-        return CLS_RULES[(pkg, cls)]
+    """→ (模块, 目标包)。★ 目标包 = 当前包（包名已在批次 1 按领域簇改好）。"""
     if pkg in PKG_RULES:
-        return PKG_RULES[pkg]
+        return (PKG_RULES[pkg], "com.example.mvp." + pkg)
     for pfx, mod in PREFIX_RULES:
         if pkg.startswith(pfx):
             return (mod, "com.example.mvp." + pkg)
@@ -55,18 +53,16 @@ def resolve_main(pkg, cls):
 
 
 def resolve_test(pkg, cls, main_index):
-    if (pkg, cls) in TEST_CLS_RULES:
-        return TEST_CLS_RULES[(pkg, cls)]
+    """测试类跟着它测的主类走（同模块、同包）。"""
     base = cls[:-4] if cls.endswith("Test") else cls
     hits = [k for k in main_index if k[1] == base]
     if len(hits) == 1:
         return resolve_main(*hits[0])
-    if pkg in PKG_RULES:
-        return PKG_RULES[pkg]
-    for pfx, mod in PREFIX_RULES:
-        if pkg.startswith(pfx):
-            return (mod, "com.example.mvp." + pkg)
-    return None
+    try:
+        mod, tp = resolve_main(pkg, cls)
+        return (mod, tp)
+    except KeyError:
+        return None
 
 
 def module_graph(main_files):
