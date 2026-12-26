@@ -1,4 +1,4 @@
-package com.example.mvp.core.exception;
+package com.example.mvp.app.web;
 
 import com.example.mvp.core.common.ErrorCode;
 import com.example.mvp.core.common.Result;
@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.util.stream.Collectors;
+import com.example.mvp.core.exception.AbstractException;
 
 /**
  * 全局异常处理 —— <b>把异常翻译成统一响应体</b>。

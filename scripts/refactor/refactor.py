@@ -277,14 +277,19 @@ def cmd_move(module):
         os.makedirs(dest_dir, exist_ok=True)
         shutil.move(path, os.path.join(dest_dir, cls + ".java"))
         moved += 1
-    # 清理空目录
+    # 清理空目录（多趟：先删叶子，再删上层）
     for base in (app_main, app_test):
-        for dp, dn, fn in os.walk(base, topdown=False):
-            if not dn and not fn:
-                try:
-                    os.rmdir(dp)
-                except OSError:
-                    pass
+        for _ in range(6):
+            removed = False
+            for dp, dn, fn in os.walk(base, topdown=False):
+                if not dn and not fn:
+                    try:
+                        os.rmdir(dp)
+                        removed = True
+                    except OSError:
+                        pass
+            if not removed:
+                break
     print("已搬迁 %d 个文件到 %s" % (moved, module))
 
 

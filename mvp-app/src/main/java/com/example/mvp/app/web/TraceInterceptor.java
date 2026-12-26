@@ -1,4 +1,4 @@
-package com.example.mvp.core.trace;
+package com.example.mvp.app.web;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -8,6 +8,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.HandlerInterceptor;
 
 import java.util.UUID;
+import com.example.mvp.core.trace.RequestContextHolder;
 
 /**
  * 请求追踪拦截器 —— <b>给每个请求挂一个 traceId</b>。

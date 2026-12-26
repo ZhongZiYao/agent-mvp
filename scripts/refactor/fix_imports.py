@@ -12,11 +12,11 @@
 import io, os, re, subprocess, sys
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
-SRC_DIRS = [
-    os.path.join(ROOT, "mvp-app", "src", "main", "java"),
-    os.path.join(ROOT, "mvp-app", "src", "test", "java"),
-    os.path.join(ROOT, "mvp-core", "src", "test", "java"),
-]
+SRC_DIRS = []
+for _mod in ("mvp-core", "mvp-identity", "mvp-knowledge", "mvp-business",
+             "mvp-agent", "mvp-admin", "mvp-app"):
+    SRC_DIRS.append(os.path.join(ROOT, _mod, "src", "main", "java"))
+    SRC_DIRS.append(os.path.join(ROOT, _mod, "src", "test", "java"))
 BASE = "com.example.mvp"
 PKG_RE = re.compile(r"^package\s+([\w.]+)\s*;", re.M)
 IMPORT_RE = re.compile(r"^import\s+(?:static\s+)?([\w.]+)\s*;", re.M)

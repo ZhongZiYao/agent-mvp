@@ -94,7 +94,8 @@ spring:
 
 mybatis-plus:
   mapper-locations: classpath*:/mapper/**/*.xml
-  type-aliases-package: com.example.mvp.dao.entity
+  # ★ 拆模块后实体按域散在 6 个包里 ⇒ 逐个列出（逗号分隔，Spring 宽松绑定会拆成数组）
+  type-aliases-package: com.example.mvp.core.entity,com.example.mvp.identity.entity,com.example.mvp.knowledge.entity,com.example.mvp.business.entity,com.example.mvp.agent.entity,com.example.mvp.admin.entity
   configuration:
     map-underscore-to-camel-case: true
     # ⚠️ 关闭日志里的 SQL 参数打印会拖慢性能，但开发期要开着 —— 这里保持默认（打印），
