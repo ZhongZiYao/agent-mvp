@@ -40,3 +40,6 @@ Thumbs.db
 # 不进仓库；假模型服务启动时读它。
 scripts/fake-model.json
 __pycache__/
+
+# ── 浏览器自动化产物（本地截图/快照，不入库）──────────────
+.playwright-cli/
