@@ -1,4 +1,4 @@
-package com.example.mvp.business.product;
+package com.example.mvp.agent.tool;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.example.mvp.agent.tool.ProductTools;
@@ -7,6 +7,7 @@ import com.example.mvp.business.entity.CouponDO;
 import com.example.mvp.business.entity.ProductDO;
 import com.example.mvp.business.entity.ProductSkuDO;
 import com.example.mvp.business.entity.UserCouponDO;
+import com.example.mvp.business.product.ProductService;
 import com.example.mvp.core.exception.ClientException;
 import io.agentscope.core.agent.RuntimeContext;
 import io.agentscope.core.model.ToolSchema;

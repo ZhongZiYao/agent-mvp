@@ -1,4 +1,4 @@
-package com.example.mvp.app.guard;
+package com.example.mvp.agent;
 
 import com.example.mvp.agent.MvpAgentFactory;
 import com.example.mvp.agent.MvpGovernanceAssembler;

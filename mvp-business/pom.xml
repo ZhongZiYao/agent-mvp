@@ -20,6 +20,11 @@
       <groupId>com.example</groupId>
       <artifactId>mvp-core</artifactId>
     </dependency>
+    <!-- ★ 业务域要用身份域的鉴权标记与审计口（顺序在它之下） -->
+    <dependency>
+      <groupId>com.example</groupId>
+      <artifactId>mvp-identity</artifactId>
+    </dependency>
     <dependency>
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-web</artifactId>
