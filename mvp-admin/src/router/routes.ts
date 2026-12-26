@@ -54,6 +54,24 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/views/skills/SkillsView.vue'),
         meta: { title: '技能管理' },
       },
+      {
+        path: 'tool-groups',
+        name: 'ToolGroups',
+        component: () => import('@/views/skills/ToolGroupsView.vue'),
+        meta: { title: '工具分组' },
+      },
+      {
+        path: 'skills/new',
+        name: 'SkillNew',
+        component: () => import('@/views/skills/SkillEditorView.vue'),
+        meta: { title: '新建技能' },
+      },
+      {
+        path: 'skills/:code',
+        name: 'SkillEdit',
+        component: () => import('@/views/skills/SkillEditorView.vue'),
+        meta: { title: '编辑技能' },
+      },
 
       // ── 知识 ──────────────────────────────────────────────
       {

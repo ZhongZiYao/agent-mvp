@@ -174,6 +174,17 @@ public class MvpAgentFactory {
      */
     private com.example.mvp.agent.prompt.PromptSlotService promptSlots;
 
+    /**
+     * ★ 站 114：<b>技能（Skill）服务</b>（★ 可选依赖 ⇒ 没有数据库就没有技能手册）。
+     */
+    private com.example.mvp.agent.skill.SkillService skills;
+
+    /** ★ 站 114：注入技能服务（可选）。 */
+    @Autowired(required = false)
+    public void setSkills(com.example.mvp.agent.skill.SkillService skills) {
+        this.skills = skills;
+    }
+
     /** ★ 站 104：注入提示词槽位服务（可选）。 */
     @Autowired(required = false)
     public void setPromptSlots(com.example.mvp.agent.prompt.PromptSlotService promptSlots) {
@@ -540,6 +551,8 @@ public class MvpAgentFactory {
         // ★ 站 113：默认激活组来自【配置】—— 停用的技能不进默认激活面
         //   （ToolCatalog 里写死的那份只是兜底）。
         toolkit.setActiveGroups(defaultActiveGroups());
+        // ★ 站 114：技能（Skill）—— 勾了工具的技能，手册加载前【不露给模型】
+        registerSkills(toolkit);
         // ★ 站 77：把【派单工具】挂进退款组 ——
         //   ⚠️ 挂【退款组】而不是基础组：只有退款意图下它才在工具面里
         //   ⇒ 「不要每轮都派」由工具面保证，而不是靠提示词叮嘱。
@@ -560,6 +573,54 @@ public class MvpAgentFactory {
         }
         return toolkit;
     }
+    /**
+     * ★ 站 114：<b>注册技能</b>（手册 + 解锁工具）。
+     *
+     * <p>★ 三件事：</p>
+     * <ol>
+     *   <li>每个启用技能建一个<b>技能组</b>（{@code skill_<code>}）；</li>
+     *   <li>技能勾的<b>工具从业务组挪进技能组</b> ⇒ 加载前它们不随路由暴露
+     *       （框架按「激活组」判定工具可不可用 ⇒ 不激活就调不到）；</li>
+     *   <li>挂上 {@code load_skill} 工具（★ 只有存在启用技能时才挂）。</li>
+     * </ol>
+     */
+    private void registerSkills(Toolkit toolkit) {
+        if (skills == null) {
+            return;
+        }
+        List<com.example.mvp.agent.entity.SkillDO> enabled;
+        try {
+            enabled = skills.listEnabled();
+        } catch (Exception e) {
+            return;
+        }
+        if (enabled.isEmpty()) {
+            return;
+        }
+        for (com.example.mvp.agent.entity.SkillDO skill : enabled) {
+            String group = com.example.mvp.agent.skill.SkillService.groupNameOf(skill.getSkillCode());
+            toolkit.createToolGroup(group, "技能：" + skill.getName(), false);
+            io.agentscope.core.tool.ToolGroup skillGroup = toolkit.getToolGroup(group);
+            if (skillGroup == null) {
+                continue;
+            }
+            for (String tool : skills.toolIdsOf(skill)) {
+                skillGroup.addTool(tool);
+                // ★ 从业务组里移除 ⇒ 路由命中它也不会露出来（只有加载手册才解锁）
+                for (String biz : com.example.mvp.agent.tool.ToolGroups.ALL) {
+                    io.agentscope.core.tool.ToolGroup business = toolkit.getToolGroup(biz);
+                    if (business != null && business.containsTool(tool)) {
+                        business.removeTool(tool);
+                    }
+                }
+            }
+        }
+        toolkit.registration()
+                .tool(new com.example.mvp.agent.tool.LoadSkillTool(skills))
+                .group(com.example.mvp.agent.tool.ToolGroups.BASE)
+                .apply();
+    }
+
     /**
      * 生效的系统提示词 = 内置提示词 + 运行期事实注入。
      *
@@ -607,6 +668,63 @@ public class MvpAgentFactory {
                 .append(toolCapabilitySection(toolkit));
         if (override != null && !override.isBlank()) {
             sb.append("\n【运营补充约束】\n").append(override.strip()).append("\n");
+        }
+        sb.append(skillCatalogSection());
+        return sb.toString();
+    }
+
+    /**
+     * ★ 站 114：技能清单（★ 运维/验收用：装配视图里能看见装了哪些技能、勾了哪些工具）。
+     */
+    private List<Map<String, Object>> skillCatalog() {
+        List<Map<String, Object>> out = new ArrayList<>();
+        if (skills == null) {
+            return out;
+        }
+        try {
+            for (com.example.mvp.agent.entity.SkillDO skill : skills.listEnabled()) {
+                Map<String, Object> item = new LinkedHashMap<>();
+                item.put("skillCode", skill.getSkillCode());
+                item.put("name", skill.getName());
+                item.put("description", skill.getDescription());
+                item.put("tools", skills.toolIdsOf(skill));
+                item.put("toolGroup", com.example.mvp.agent.skill.SkillService.groupNameOf(skill.getSkillCode()));
+                out.add(item);
+            }
+        } catch (Exception e) {
+            // 读不到 ⇒ 空清单（不遮蔽任何工具）
+        }
+        return out;
+    }
+
+    /**
+     * ★ 站 114：<b>技能清单</b>（每轮随系统提示词给模型）。
+     *
+     * <p>★ 只有清单在上下文里，<b>正文不在</b> ⇒ 模型要先判断「这个任务适不属于某本手册」，
+     * 再主动调 {@code load_skill} 把正文取进来 ⇒ 上下文省下来的就是手册的长度。</p>
+     */
+    private String skillCatalogSection() {
+        if (skills == null) {
+            return "";
+        }
+        List<com.example.mvp.agent.entity.SkillDO> enabled;
+        try {
+            enabled = skills.listEnabled();
+        } catch (Exception e) {
+            return "";
+        }
+        if (enabled.isEmpty()) {
+            return "";
+        }
+        StringBuilder sb = new StringBuilder("\n# 技能手册\n\n");
+        sb.append("下面是可用技能手册的清单（只列了名称与适用场景，手册正文不在上下文里）。\n");
+        sb.append("★ 判断当前任务属于某个技能的适用场景时，先调 load_skill 加载那本手册，再按手册的步骤办事；\n");
+        sb.append("  手册里勾选的工具在加载前不可用。\n");
+        for (com.example.mvp.agent.entity.SkillDO skill : enabled) {
+            sb.append("- ").append(skill.getSkillCode())
+                    .append("（").append(skill.getName()).append("）：")
+                    .append(skill.getDescription() == null ? "" : skill.getDescription())
+                    .append("\n");
         }
         return sb.toString();
     }
@@ -741,6 +859,9 @@ public class MvpAgentFactory {
         //   （运维与真机验收都看这个字段：★「配置存了但不生效」在这里一眼能看出来）。
         out.put("activeToolGroups", agent.getToolkit() == null ? List.of()
                 : List.copyOf(agent.getToolkit().getActiveGroups()));
+        // ★ 站 114：技能清单（★ 每轮随系统提示词给模型的「名称 + 适用场景」）
+        //   —— 真机验收看这个字段：技能装上了没、清单进上下文了没。
+        out.put("skills", skillCatalog());
         ExecutionConfig exec = agent.getModelExecutionConfig();
         Map<String, Object> execView = new LinkedHashMap<>();
         execView.put("timeoutSeconds", exec == null || exec.getTimeout() == null ? null : exec.getTimeout().toSeconds());

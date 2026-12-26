@@ -1,28 +1,39 @@
-import { get, put } from './http'
+import { del, get, post, put } from './http'
 
 /**
- * ★ 站 113（批次 C）：<b>技能（工具组）管理</b> API。
+ * ★ 站 114（批次 C）：<b>技能（Skill）</b>管理 API。
  *
- * <p>★ 「停用」是<b>真的生效</b>的：停用的组不进工具面 ⇒ 模型看不到、也调不到。</p>
+ * <p>★ 技能 = 写给模型看的办事手册：名称 / 标识 / 适用场景 / 正文（Markdown）/
+ * 勾选「加载后解锁的工具」。</p>
+ * <p>★ 清单每轮给模型，正文只在模型主动加载时进上下文。</p>
  */
 
-/** 一个技能（工具组）。 */
+/** 一个技能（列表里【不带正文】）。 */
 export interface SkillRow {
-  /** 组名（base / order / refund …）。 */
-  group: string
-  label: string
-  /** 是否启用。 */
+  skillCode: string
+  name: string
+  /** 适用场景（★ 模型靠它判断什么时候该加载这本手册）。 */
+  description: string
+  sortOrder?: number
   enabled: boolean
-  /** 是否每轮默认激活。 */
-  defaultActive: boolean
-  /** 绑定的意图（★ 尚未接进路由判定）。 */
-  boundIntents: string[]
-  /** 组内工具清单。 */
-  tools: string[]
+  /** 加载后解锁的工具。 */
+  toolIds: string[]
   updatedBy?: string
   updateTime?: string
-  /** 表里有没有这一行（没有 = 用的代码里的默认值）。 */
-  configured: boolean
+}
+
+/** 技能详情（★ 带正文）。 */
+export interface SkillDetail extends SkillRow {
+  found: boolean
+  /** 技能正文（Markdown 手册）。 */
+  content: string
+}
+
+/** 一个工具分组（★ 技能页勾工具时按组展示）。 */
+export interface ToolOptionGroup {
+  group: string
+  label?: string
+  tools: string[]
 }
 
 /** 技能列表。 */
@@ -30,16 +41,53 @@ export function fetchSkills(): Promise<{ rows: SkillRow[]; 口径?: string }> {
   return get<{ rows: SkillRow[]; 口径?: string }>('/api/admin/skills')
 }
 
-/** 改一个技能。 */
+/** 技能详情（带正文）。 */
+export function fetchSkill(code: string): Promise<SkillDetail> {
+  return get<SkillDetail>(`/api/admin/skills/${encodeURIComponent(code)}`)
+}
+
+/** 工具选项（★ 真实工具目录，不是写死的清单）。 */
+export function fetchSkillToolOptions(): Promise<ToolOptionGroup[]> {
+  return get<ToolOptionGroup[]>('/api/admin/skills/tool-options')
+}
+
+/** 新建技能。 */
+export function createSkill(payload: {
+  skillCode: string
+  name: string
+  description: string
+  content: string
+  toolIds: string[]
+  sortOrder?: number
+  enabled?: boolean
+}): Promise<{ skillCode: string }> {
+  return post('/api/admin/skills', payload)
+}
+
+/** 改技能（★ 标识不可改）。 */
 export function updateSkill(
-  group: string,
+  code: string,
   payload: {
-    label?: string
-    enabled: boolean
-    defaultActive: boolean
-    boundIntents: string[]
-    tools: string[]
+    name: string
+    description: string
+    content: string
+    toolIds: string[]
+    sortOrder?: number
+    enabled?: boolean
   },
-): Promise<unknown> {
-  return put(`/api/admin/skills/${encodeURIComponent(group)}`, payload)
+): Promise<{ skillCode: string }> {
+  return put(`/api/admin/skills/${encodeURIComponent(code)}`, payload)
+}
+
+/** 删技能。 */
+export function deleteSkill(code: string): Promise<unknown> {
+  return del(`/api/admin/skills/${encodeURIComponent(code)}`)
+}
+
+/** 启用 / 停用。 */
+export function setSkillEnabled(code: string, enabled: boolean): Promise<unknown> {
+  return post(
+    `/api/admin/skills/${encodeURIComponent(code)}/enabled?enabled=${enabled ? 'true' : 'false'}`,
+    {},
+  )
 }

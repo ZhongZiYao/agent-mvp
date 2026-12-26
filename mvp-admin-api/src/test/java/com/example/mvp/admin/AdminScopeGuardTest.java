@@ -70,6 +70,7 @@ class AdminScopeGuardTest {
         REGISTRY.put("com.example.mvp.agent.mapper.PromptSlotMapper", "提示词槽位是全局配置");
         REGISTRY.put("com.example.mvp.agent.mapper.AgentMapper", "智能体是全局配置（不属于任何用户）");
         REGISTRY.put("com.example.mvp.agent.mapper.ToolGroupConfigMapper", "技能（工具组）配置是全局配置");
+        REGISTRY.put("com.example.mvp.agent.mapper.SkillMapper", "技能手册是全局资产（不属于任何用户）");
     }
 
     @Test

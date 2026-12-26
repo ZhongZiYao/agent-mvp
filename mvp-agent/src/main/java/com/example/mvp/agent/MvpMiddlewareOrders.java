@@ -178,6 +178,14 @@ public final class MvpMiddlewareOrders {
      */
     public static final int LOOP_GUARD = 115;
 
+    /**
+     * ★ 站 114：<b>技能工具遮蔽</b>。
+     *
+     * <p>★ 必须是 <b>110（上下文压缩）以下</b> ⇒ 它在压缩之后跑
+     * ⇒ 手册被上下文压缩带走时，工具跟着重新锁上（手册与工具同进同出）。</p>
+     */
+    public static final int SKILL_MASKING = 109;
+
     private MvpMiddlewareOrders() {
     }
 }

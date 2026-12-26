@@ -94,7 +94,9 @@ public class UserScopeLineHandler implements TenantLineHandler {
             //   ⇒ 不进名单，租户拦截器会给它补 user_id 条件 ⇒ SQL 直接报错。
             "cs_agent",
             // ★ 站 113：技能（工具组）配置是【全局配置表】（没有 user_id 语义）
-            "cs_tool_group_config");
+            "cs_tool_group_config",
+            // ★ 站 114：技能手册是【全局资产】（没有 user_id 语义）
+            "cs_skill");
 
     @Override
     public Expression getTenantId() {

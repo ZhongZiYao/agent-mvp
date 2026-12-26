@@ -27,8 +27,15 @@ describe('导航与路由表对齐', () => {
   })
 
   it('★ 每个落地路由都在导航里（除了两个子页）', () => {
-    // 子页：块纠错（文档的下一层）与人设（智能体的下一层）⇒ 由父页进入，不在侧栏
-    const subPages = ['/knowledge/:docId/chunks', '/agents/:id/prompts']
+    // 子页：块纠错（文档的下一层）、人设（智能体的下一层）、
+    //       技能新建/编辑页、工具分组页 ⇒ 都由父页进入，不在侧栏
+    const subPages = [
+      '/knowledge/:docId/chunks',
+      '/agents/:id/prompts',
+      '/skills/new',
+      '/skills/:code',
+      '/tool-groups',
+    ]
     const navPaths = new Set(NAV_ITEMS.map((item) => item.path))
     // ★ 旧入口（redirect）本来就不该出现在侧栏 ⇒ 先排除
     const redirectPaths = routes
