@@ -67,7 +67,7 @@ async function onSubmit(): Promise<void> {
       <div class="login-head">
         <span class="brand-mark" aria-hidden="true"></span>
         <h1 class="login-title">agent-mvp · 管理台</h1>
-        <p class="login-sub">看板 / 变更审计 / 知识库 / 账号与角色</p>
+        <p class="login-sub">智能体 / 知识 / 意图 / 数据通道 / 运营</p>
       </div>
 
       <el-form

@@ -15,7 +15,9 @@ import {
   type TraceToolCallRow,
   type TraceTurnRow,
 } from '@/api/traces'
-import { fmtTime } from '@/views/chunks/format'
+import { fmtTime } from '@/views/knowledge/format'
+import ConversationsPanel from '@/views/ops/ConversationsPanel.vue'
+import { useRoute } from 'vue-router'
 
 const rows = ref<TraceSessionRow[]>([])
 const total = ref(0)
@@ -25,6 +27,15 @@ const userId = ref('')
 const loading = ref(false)
 const failed = ref('')
 const caliber = ref('')
+
+/**
+ * ★ 站 110（批次 A）：<b>「运行 / 会话」两个 tab</b>。
+ *
+ * <p>★ 旧的「会话与消息」是独立入口（{@code /conversations}），
+ * 现在并进这一页的「会话」tab ⇒ 旧链接 301 到 {@code /traces?tab=sessions}。</p>
+ */
+const route = useRoute()
+const activeTab = ref<string>(route.query.tab === 'sessions' ? 'sessions' : 'runs')
 
 const drawerOpen = ref(false)
 const detailTurns = ref<TraceTurnRow[]>([])
@@ -91,6 +102,8 @@ onMounted(load)
 
     <el-alert v-if="failed" type="error" :closable="false" :title="failed" class="ops-alert" />
 
+    <el-tabs v-model="activeTab" class="ops-tabs">
+      <el-tab-pane label="运行" name="runs">
     <div class="toolbar ops-toolbar">
       <el-input
         v-model="userId"
@@ -172,6 +185,13 @@ onMounted(load)
     </div>
 
     <!-- 详情 -->
+      </el-tab-pane>
+
+      <el-tab-pane label="会话" name="sessions">
+        <ConversationsPanel />
+      </el-tab-pane>
+    </el-tabs>
+
     <el-drawer v-model="drawerOpen" size="680px" title="链路详情">
       <p class="mono muted ops-detail-id">{{ detailSession }}</p>
 

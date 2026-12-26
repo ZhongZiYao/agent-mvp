@@ -31,9 +31,22 @@ import {
 } from '@/api/chunks'
 import type { KnowledgeDocumentVO } from '@/types/api'
 import { enabledHint, fmtTime, operationLabel, summarize } from './format'
+import { useRoute } from 'vue-router'
 
 const documents = ref<KnowledgeDocumentVO[]>([])
 const currentDocId = ref('')
+
+/**
+ * ★ 站 110（批次 A）：<b>路由带 docId ⇒ 直接定位到那个文档</b>。
+ *
+ * <p>块纠错现在是「知识库管理 › 文档 › 块」的一层（{@code /knowledge/:docId/chunks}），
+ * 而不是一个游离的独立页 ⇒ 从知识库点进来时不用再选一次文档。</p>
+ */
+const route = useRoute()
+const routeDocId = computed(() => {
+  const raw = route.params.docId
+  return typeof raw === 'string' ? raw : ''
+})
 const chunks = ref<ChunkRow[]>([])
 const logs = ref<ChunkLogRow[]>([])
 const loading = ref(false)
@@ -59,7 +72,8 @@ async function loadDocuments(): Promise<void> {
   try {
     documents.value = await listDocuments(100)
     if (!currentDocId.value && documents.value.length > 0) {
-      currentDocId.value = documents.value[0].docId
+      currentDocId.value =
+        routeDocId.value || (documents.value[0] ? documents.value[0].docId : '')
     }
   } catch (e) {
     failed.value = e instanceof Error ? e.message : String(e)

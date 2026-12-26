@@ -8,10 +8,11 @@ import {
   type UploadProps,
 } from 'element-plus'
 import { UploadFilled } from '@element-plus/icons-vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useKnowledgeStore } from '@/store/knowledge'
 import * as knowledgeApi from '@/api/knowledge'
 import { describeDeleteOutcome } from './deleteOutcome'
+import KnowledgeOpsPanel from './KnowledgeOpsPanel.vue'
 import type { KnowledgeDocumentVO, KnowledgeChunk, KnowledgeStatus } from '@/types/api'
 
 /**
@@ -30,6 +31,15 @@ import type { KnowledgeDocumentVO, KnowledgeChunk, KnowledgeStatus } from '@/typ
  * 补上默认分类，再一次性提交；顺带避免了「选错一个文件就立刻传上去」。</p>
  */
 const store = useKnowledgeStore()
+
+/**
+ * ★ 站 110（批次 A）：<b>「文档 / 候选与缺口」两个 tab</b>。
+ *
+ * <p>★ 旧的「知识运营」是独立入口（{@code /knowledge-ops}），
+ * 现在并进这一页的「候选与缺口」tab ⇒ 旧链接 301 到 {@code /knowledge?tab=gaps}。</p>
+ */
+const route = useRoute()
+const activeTab = ref<string>(route.query.tab === 'gaps' ? 'gaps' : 'docs')
 
 /**
  * ★ 站 30：支持的文件类型 —— 与后端【解析器注册表】的口径一致。
@@ -482,6 +492,11 @@ async function onToggleDoc(row: { docId: string; enabled?: number }, value: bool
       </div>
     </section>
 
+    <!-- ★ 站 110（批次 A）：「文档 / 候选与缺口」两个 tab
+         （旧的「知识运营」独立入口 /knowledge-ops 并进「候选与缺口」tab）。 -->
+    <el-tabs v-model="activeTab" class="knowledge-tabs">
+      <el-tab-pane label="文档" name="docs">
+
     <!-- ── 上传区 ───────────────────────────────────────────────────── -->
     <section class="panel">
       <div class="panel-head">
@@ -720,6 +735,12 @@ async function onToggleDoc(row: { docId: string; enabled?: number }, value: bool
       />
       <pre v-loading="previewLoading" class="preview-body">{{ previewContent }}</pre>
     </el-dialog>
+      </el-tab-pane>
+
+      <el-tab-pane label="候选与缺口" name="gaps">
+        <KnowledgeOpsPanel />
+      </el-tab-pane>
+    </el-tabs>
   </div>
 </template>
 

@@ -13,7 +13,7 @@ import {
   fetchDialogAudit,
   type DialogAuditRow,
 } from '@/api/adminOps'
-import { fmtTime } from '@/views/chunks/format'
+import { fmtTime } from '@/views/knowledge/format'
 
 const rows = ref<DialogAuditRow[]>([])
 const total = ref(0)

@@ -90,7 +90,7 @@ onMounted(load)
   <section class="ops">
     <header class="page-head">
       <div>
-        <h2 class="page-title">提示词槽位</h2>
+        <h2 class="page-title">智能体人设</h2>
         <p class="page-sub">
           ★ 提示词不再只活在代码里：改完<b>新建会话立即生效</b>，不用发版。
           改动会记在变更审计里。

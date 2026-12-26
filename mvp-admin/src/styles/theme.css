@@ -1,44 +1,49 @@
 /**
- * ★ 站 100：管理台的设计令牌 + Element Plus 主题覆盖。
+ * ★ 站 110（批次 A）：管理台的设计令牌 —— <b>深色 + 紫色高亮</b>。
  *
- * <h3>★ 为什么不用 Element Plus 的默认蓝</h3>
- * <p>默认蓝（#409EFF）+ 白卡 + 灰边框 + 圆角阴影，是「一眼模板」的组合。
- * 这一版把品牌色换成<b>深松绿</b>，并把「语义色」交给状态本身
- * （好=绿、注意=琥珀、故障=砖红）⇒ 结构保持克制，颜色只用来表达状态。</p>
+ * <h3>★ 为什么换成深色</h3>
+ * <p>运营台是<b>长时间盯着看</b>的工具：深色底把「内容」推向前台，
+ * 卡片比底浅一档形成层次；紫色高亮只用在「当前选中 / 主操作 / 可点」，
+ * 不参与表达状态（好=绿、注意=琥珀、故障=砖红）。</p>
  *
  * <h3>★ 令牌怎么用</h3>
  * <ul>
- *   <li><b>表面</b>：{@code --ops-canvas} 底 / {@code --ops-surface} 面；
- *       分层靠<b>留白与 1px 细线</b>，不靠阴影堆卡片；</li>
+ *   <li><b>表面</b>：{@code --ops-canvas} 底 / {@code --ops-surface} 面 / {@code --ops-elevated} 再浅一档；
+ *       分层靠<b>留白与 1px 细线</b>，不靠阴影堆卡片（深色下阴影几乎不可见）；</li>
  *   <li><b>数字</b>：{@code --ops-mono}（等宽）⇒ 指标与表格里的数字对齐、刷新时不跳动；</li>
- *   <li><b>语义</b>：{@code --ops-good} / {@code --ops-warn} / {@code --ops-bad}
- *       与对应的柔和底色（{@code *-soft}）。</li>
+ *   <li><b>语义</b>：{@code --ops-good} / {@code --ops-warn} / {@code --ops-bad} 与对应的柔和底色。</li>
  * </ul>
+ *
+ * <h3>★ Element Plus 的深色</h3>
+ * <p>本项目是<b>按需引入</b> ⇒ 官方深色变量表不会被自动打进包
+ * ⇒ 在 {@code main.ts} 里显式引 {@code element-plus/theme-chalk/dark/css-vars.css}
+ * 并给 {@code <html>} 加 {@code dark} 类；这里再把主色覆盖成紫色。</p>
  */
 
 :root {
-  /* ── 基底 ───────────────────────────────────────────────────────── */
-  --ops-canvas: #f1f3f0;
-  --ops-surface: #ffffff;
-  --ops-elevated: #fbfcfa;
-  --ops-ink: #15181a;
-  --ops-slate: #59616a;
-  --ops-faint: #8a9299;
-  --ops-line: #e2e6e1;
-  --ops-line-soft: #eef1ed;
+  /* ── 基底：深蓝黑 ─────────────────────────────────────────────── */
+  --ops-canvas: #0e1016;
+  --ops-surface: #161923;
+  --ops-elevated: #1c2030;
+  --ops-ink: #e9ebf3;
+  --ops-slate: #a3a9bd;
+  --ops-faint: #6d748c;
+  --ops-line: #262b3a;
+  --ops-line-soft: #1f2432;
 
-  /* ── 品牌：深松绿（避开默认蓝，也比默认蓝更「运营」而不是「科技」） ── */
-  --ops-brand: #1f6f5c;
-  --ops-brand-ink: #155245;
-  --ops-brand-soft: #e8f1ee;
+  /* ── 品牌：紫（唯一的高亮色） ──────────────────────────────────── */
+  --ops-brand: #7c5cff;
+  --ops-brand-ink: #a893ff;
+  --ops-brand-soft: rgba(124, 92, 255, 0.16);
+  --ops-brand-line: rgba(124, 92, 255, 0.42);
 
   /* ── 语义：颜色只用来表达状态 ───────────────────────────────────── */
-  --ops-good: #2e7d5b;
-  --ops-good-soft: #e9f3ee;
-  --ops-warn: #b7791f;
-  --ops-warn-soft: #faf1e2;
-  --ops-bad: #b03a2e;
-  --ops-bad-soft: #faebe9;
+  --ops-good: #34d399;
+  --ops-good-soft: rgba(52, 211, 153, 0.14);
+  --ops-warn: #fbbf24;
+  --ops-warn-soft: rgba(251, 191, 36, 0.14);
+  --ops-bad: #f87171;
+  --ops-bad-soft: rgba(248, 113, 113, 0.14);
 
   /* ── 字体 ───────────────────────────────────────────────────────── */
   --ops-font: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
@@ -48,70 +53,81 @@
     'Courier New', monospace;
 
   /* ── 尺寸 ───────────────────────────────────────────────────────── */
-  --ops-radius: 6px;
-  --ops-radius-sm: 4px;
-  --ops-aside-w: 232px;
+  --ops-radius: 8px;
+  --ops-radius-sm: 5px;
+  --ops-aside-w: 240px;
   --ops-header-h: 56px;
 
+}
+
+/* ══════════════════════════════════════════════════════════════════════
+   Element Plus 主题覆盖
+   ★ 【必须用 html.dark 而不是 :root】—— 官方深色变量表的选择器是
+     `html.dark`（特异性更高）⇒ 写在 :root 里会被它盖掉
+     ⇒ 实测：品牌色变回 Element Plus 的默认蓝。
+   ★ 同特异性时后加载者胜 ⇒ 本文件在 dark/css-vars.css 之后引入（见 main.ts）。
+   ══════════════════════════════════════════════════════════════════════ */
+html.dark {
   /* ══════════════════════════════════════════════════════════════════
      Element Plus 主题覆盖
-     ★ 按需引入时 EP 的全局变量未必被引入 ⇒ 这里【显式定义】需要的那些
-       （不必全量覆盖，只覆盖本项目真正用到且要改的）。
+     ★ 深色底色由官方 dark/css-vars.css 提供（html.dark），
+       这里只覆盖【主色=紫】与少量边框/文字色。
      ══════════════════════════════════════════════════════════════════ */
-  --el-color-primary: #1f6f5c;
-  --el-color-primary-light-3: #5b9a8c;
-  --el-color-primary-light-5: #8fbab0;
-  --el-color-primary-light-7: #c2dad4;
-  --el-color-primary-light-8: #d8e8e4;
-  --el-color-primary-light-9: #ecf3f1;
-  --el-color-primary-dark-2: #195448;
+  --el-color-primary: #7c5cff;
+  --el-color-primary-light-3: #9a83ff;
+  --el-color-primary-light-5: #b5a5ff;
+  --el-color-primary-light-7: #d0c6ff;
+  --el-color-primary-light-8: #e1dbff;
+  --el-color-primary-light-9: #f0edff;
+  --el-color-primary-dark-2: #6347e6;
 
-  --el-color-success: #2e7d5b;
-  --el-color-success-light-3: #669b82;
-  --el-color-success-light-5: #93bba6;
-  --el-color-success-light-7: #c1d9cb;
-  --el-color-success-light-8: #d6e6dd;
-  --el-color-success-light-9: #ecf3ef;
-  --el-color-success-dark-2: #256349;
+  --el-color-success: #34d399;
+  --el-color-success-light-3: #5fdcb0;
+  --el-color-success-light-5: #7ee5c3;
+  --el-color-success-light-7: #9eeeda;
+  --el-color-success-light-8: #b9f2e4;
+  --el-color-success-light-9: #d3f8ee;
+  --el-color-success-dark-2: #2aa87f;
 
-  --el-color-warning: #b7791f;
-  --el-color-warning-light-3: #c99a55;
-  --el-color-warning-light-5: #d8b888;
-  --el-color-warning-light-7: #e9d6bb;
-  --el-color-warning-light-8: #f1e6d5;
-  --el-color-warning-light-9: #f8f1e8;
-  --el-color-warning-dark-2: #92611a;
+  --el-color-warning: #fbbf24;
+  --el-color-warning-light-3: #fcca54;
+  --el-color-warning-light-5: #fdd47c;
+  --el-color-warning-light-7: #feeba5;
+  --el-color-warning-light-8: #fef0c3;
+  --el-color-warning-light-9: #fff8e2;
+  --el-color-warning-dark-2: #c99817;
 
-  --el-color-danger: #b03a2e;
-  --el-color-danger-light-3: #c97c73;
-  --el-color-danger-light-5: #dca69f;
-  --el-color-danger-light-7: #efcfcb;
-  --el-color-danger-light-8: #f5e0dd;
-  --el-color-danger-light-9: #faf0ee;
-  --el-color-danger-dark-2: #8e2f25;
+  --el-color-danger: #f87171;
+  --el-color-danger-light-3: #f99a9a;
+  --el-color-danger-light-5: #fbb6b6;
+  --el-color-danger-light-7: #fcd2d2;
+  --el-color-danger-light-8: #fde0e0;
+  --el-color-danger-light-9: #feefef;
+  --el-color-danger-dark-2: #c65b5b;
 
-  --el-color-info: #6b7480;
-  --el-color-info-light-3: #949ba4;
-  --el-color-info-light-5: #b3b8bf;
-  --el-color-info-light-7: #d2d6da;
-  --el-color-info-light-8: #e1e4e7;
-  --el-color-info-light-9: #f0f1f3;
-  --el-color-info-dark-2: #555c66;
+  --el-color-info: #8b93a7;
+  --el-color-info-light-3: #a4abbb;
+  --el-color-info-light-5: #bcc1cd;
+  --el-color-info-light-7: #d3d7e0;
+  --el-color-info-light-8: #e1e4ea;
+  --el-color-info-light-9: #f0f1f4;
+  --el-color-info-dark-2: #6f7688;
 
-  --el-text-color-primary: #15181a;
-  --el-text-color-regular: #3d444b;
-  --el-text-color-secondary: #59616a;
-  --el-text-color-placeholder: #9aa2a9;
-  --el-border-color: #e2e6e1;
-  --el-border-color-light: #e8ebe7;
-  --el-border-color-lighter: #eef1ed;
-  --el-fill-color-blank: #ffffff;
-  --el-fill-color-light: #f6f8f5;
-  --el-bg-color: #ffffff;
-  --el-bg-color-page: #f1f3f0;
+  --el-text-color-primary: #e9ebf3;
+  --el-text-color-regular: #c6cad8;
+  --el-text-color-secondary: #a3a9bd;
+  --el-text-color-placeholder: #6d748c;
+  --el-border-color: #262b3a;
+  --el-border-color-light: #1f2432;
+  --el-border-color-lighter: #1b1f2b;
+  --el-fill-color-blank: #161923;
+  --el-fill-color-light: #1c2030;
+  --el-bg-color: #161923;
+  --el-bg-color-page: #0e1016;
+  --el-mask-color: rgba(14, 16, 22, 0.75);
 
-  --el-border-radius-base: 6px;
-  --el-border-radius-small: 4px;
+  --el-border-radius-base: 8px;
+  --el-border-radius-small: 5px;
   --el-font-family: var(--ops-font);
   --el-font-size-base: 13px;
 }

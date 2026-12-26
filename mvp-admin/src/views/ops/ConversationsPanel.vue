@@ -17,7 +17,7 @@ import {
   type AdminMessageRow,
   type AdminSessionRow,
 } from '@/api/adminOps'
-import { fmtTime } from '@/views/chunks/format'
+import { fmtTime } from '@/views/knowledge/format'
 
 const rows = ref<AdminSessionRow[]>([])
 const total = ref(0)

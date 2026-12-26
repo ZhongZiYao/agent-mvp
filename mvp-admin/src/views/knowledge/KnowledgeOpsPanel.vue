@@ -23,7 +23,7 @@ import {
 } from '@/api/knowledgeOps'
 import { useAuthStore } from '@/store/auth'
 import { flattenMetrics } from './flywheel'
-import { fmtTime } from '@/views/chunks/format'
+import { fmtTime } from '@/views/knowledge/format'
 
 const auth = useAuthStore()
 

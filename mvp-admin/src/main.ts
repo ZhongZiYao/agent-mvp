@@ -2,6 +2,10 @@ import { createApp } from 'vue'
 import { pinia } from '@/store'
 import router from '@/router'
 import App from './App.vue'
+// ★ 站 110（批次 A）：Element Plus 官方深色变量表 —— 【必须在自己的令牌之前】
+//   （实测：放在后面会把 --el-color-primary 覆盖回默认蓝 ⇒ 品牌色变蓝）
+import 'element-plus/theme-chalk/dark/css-vars.css'
+
 // ★ 站 100：设计令牌 + Element Plus 主题覆盖（必须在 style.css 之前）
 import './styles/theme.css'
 import './style.css'
@@ -22,6 +26,12 @@ import './style.css'
  */
 import 'element-plus/es/components/message/style/css'
 import 'element-plus/es/components/message-box/style/css'
+
+/**
+ * ★ 站 110（批次 A）：<b>给 {@code <html>} 加 {@code dark} 类</b>，
+ * 让 Element Plus 的深色变量生效（紫色主色在 {@code styles/theme.css} 里覆盖）。
+ */
+document.documentElement.classList.add('dark')
 
 /**
  * 前端入口。

@@ -49,7 +49,7 @@ onMounted(load)
   <section class="ops">
     <header class="page-head">
       <div>
-        <h2 class="page-title">系统总览</h2>
+        <h2 class="page-title">系统设置</h2>
         <p class="page-sub">
           这台机器现在跑的到底是什么配置。★ <b>密钥只显示「已配置 / 未配置」</b>，不显示片段
           ⇒ 页面可以放心截图。

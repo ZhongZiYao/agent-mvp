@@ -14,7 +14,9 @@ import { computed, onMounted, ref } from 'vue'
 import { fetchChanges } from '@/api/dashboard'
 import type { ChangeLogPage, ChangeLogRow } from '@/types/api'
 import { fieldLabel, parseDiff, valueText } from './changeDiff'
-import { fmtTime } from '@/views/chunks/format'
+import { fmtTime } from '@/views/knowledge/format'
+import DialogAuditPanel from '@/views/ops/DialogAuditPanel.vue'
+import { useRoute } from 'vue-router'
 
 const page = ref<ChangeLogPage | null>(null)
 const rows = ref<ChangeLogRow[]>([])
@@ -24,6 +26,15 @@ const limit = 20
 const bizType = ref('')
 const loading = ref(false)
 const failed = ref('')
+
+/**
+ * ★ 站 110（批次 A）：<b>「变更 / 对话审计」两个 tab</b>。
+ *
+ * <p>★ 旧的「对话审计」是独立入口（{@code /dialog-audit}），
+ * 现在并进这一页的「对话审计」tab ⇒ 旧链接 301 到 {@code /changes?tab=dialog}。</p>
+ */
+const route = useRoute()
+const activeTab = ref<string>(route.query.tab === 'dialog' ? 'dialog' : 'changes')
 
 /** 详情抽屉。 */
 const detailOpen = ref(false)
@@ -100,6 +111,8 @@ onMounted(load)
 
     <el-alert v-if="failed" type="error" :closable="false" :title="failed" class="changes-alert" />
 
+    <el-tabs v-model="activeTab" class="changes-tabs">
+      <el-tab-pane label="变更" name="changes">
     <div class="panel">
       <el-table :data="rows" v-loading="loading" size="small" empty-text="还没有变更记录">
         <el-table-column label="时间" width="120">
@@ -144,6 +157,13 @@ onMounted(load)
     </div>
 
     <!-- ── 详情：逐字段差异 ───────────────────────────────────────── -->
+      </el-tab-pane>
+
+      <el-tab-pane label="对话审计" name="dialog">
+        <DialogAuditPanel />
+      </el-tab-pane>
+    </el-tabs>
+
     <el-drawer v-model="detailOpen" size="620px" title="变更详情">
       <template v-if="detail">
         <div class="detail-meta">

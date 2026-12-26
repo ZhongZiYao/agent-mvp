@@ -13,8 +13,30 @@
  * ⇒ 这里统一用「相等 或 以 / + 分隔符开头」。</p>
  */
 
-/** 需要 ADMIN 角色的页面路径。 */
-export const ADMIN_ONLY_PATHS = ['/knowledge', '/dashboard', '/changes', '/users'] as const
+/**
+ * 需要 ADMIN 角色的页面路径。
+ *
+ * <p>★ 站 110（批次 A）：跟着新 IA 全量更新 ——
+ * 管理台<b>整站都是管理员专属</b>（普通用户的界面在另一个前端工程 mvp-web 里）。
+ * ⇒ 新增页面时必须同时加进这份名单，否则普通用户会看到能点、点了报 403 的入口。</p>
+ */
+export const ADMIN_ONLY_PATHS = [
+  '/dashboard',
+  '/agents',
+  '/skills',
+  '/knowledge',
+  '/graph',
+  '/intent-tree',
+  '/intents',
+  '/pipelines',
+  '/pipeline-tasks',
+  '/query-mappings',
+  '/traces',
+  '/changes',
+  '/users',
+  '/sample-questions',
+  '/system',
+] as const
 
 /**
  * 这个路径是不是管理员专属页面。

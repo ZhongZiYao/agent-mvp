@@ -1,25 +1,14 @@
 <script setup lang="ts">
 import { computed, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import {
-  Aim,
-  ChatDotRound,
-  Clock,
-  Collection,
-  Connection,
-  DataAnalysis,
-  EditPen,
-  Files,
-  Setting,
-  Tickets,
-  User,
-} from '@element-plus/icons-vue'
 import AppBreadcrumb from './AppBreadcrumb.vue'
 import AppHeader from './AppHeader.vue'
 import TabsBar from './TabsBar.vue'
 import ForbiddenView from '@/views/ForbiddenView.vue'
 // ★ 站 98：哪些页面要管理员（纯函数，可单测）⇒ 不再只管知识库
 import { isAdminOnlyPath } from '@/views/users/access'
+// ★ 站 110（批次 A）：导航配置（单一真相 ⇒ 侧栏与路由表由守卫测试对齐）
+import { NAV_GROUPS } from '@/router/nav'
 import { useAuthStore } from '@/store/auth'
 import { useTabsStore } from '@/store/tabs'
 
@@ -32,7 +21,7 @@ import { useTabsStore } from '@/store/tabs'
  * 内容区只换 {@code router-view} 里的那一个页面。</p>
  *
  * <h3>★ 403 的处理位置</h3>
- * <p>「不是管理员」时<b>左侧不渲染「知识库」入口</b>（别给普通用户看入口），
+ * <p>「不是管理员」时<b>整个侧栏不渲染</b>（别给普通用户看入口），
  * 但如果用户<b>直接敲 URL</b> 进来 ⇒ 内容区显示 <b>403 页</b>，
  * 而不是一片空白（空白页会让人以为是 bug）。</p>
  *
@@ -72,74 +61,15 @@ const forbidden = computed(() => isAdminOnlyPath(route.path) && !auth.isAdmin)
         <span class="brand-name">agent-mvp</span>
       </div>
 
-      <!-- ★ 站 100：导航按「运营 / 知识 / 系统」分组
-           （分组是为了回答「我现在在管哪一类东西」，不是为了装饰） -->
-      <el-menu class="aside-menu" :default-active="route.path" router>
-        <el-menu-item-group v-if="auth.isAdmin" title="运营">
-          <el-menu-item index="/dashboard">
-            <el-icon><DataAnalysis /></el-icon>
-            <span>管理看板</span>
-          </el-menu-item>
-          <el-menu-item index="/changes">
-            <el-icon><Clock /></el-icon>
-            <span>变更审计</span>
-          </el-menu-item>
-          <!-- ★ 站 101：运营视角的对话数据（跨用户） -->
-          <el-menu-item index="/conversations">
-            <el-icon><ChatDotRound /></el-icon>
-            <span>会话与消息</span>
-          </el-menu-item>
-          <el-menu-item index="/dialog-audit">
-            <el-icon><Clock /></el-icon>
-            <span>对话审计</span>
-          </el-menu-item>
-        </el-menu-item-group>
-
-        <el-menu-item-group v-if="auth.isAdmin" title="知识">
-          <el-menu-item index="/knowledge">
-            <el-icon><Collection /></el-icon>
-            <span>知识库</span>
-          </el-menu-item>
-          <el-menu-item index="/chunks">
-            <el-icon><Files /></el-icon>
-            <span>块纠错</span>
-          </el-menu-item>
-          <!-- ★ 站 103：知识运营闭环 -->
-          <el-menu-item index="/knowledge-ops">
-            <el-icon><Collection /></el-icon>
-            <span>知识运营</span>
-          </el-menu-item>
-          <!-- ★ 站 104：提示词槽位（改提示词不用发版） -->
-          <el-menu-item index="/prompts">
-            <el-icon><EditPen /></el-icon>
-            <span>提示词槽位</span>
-          </el-menu-item>
-          <!-- ★ 站 105：系统总览（只读 + 脱敏） -->
-          <el-menu-item index="/system">
-            <el-icon><Setting /></el-icon>
-            <span>系统总览</span>
-          </el-menu-item>
-          <!-- ★ 站 106：意图规则 -->
-          <el-menu-item index="/intent-rules">
-            <el-icon><Aim /></el-icon>
-            <span>意图规则</span>
-          </el-menu-item>
-          <!-- ★ 站 107：链路追踪 -->
-          <el-menu-item index="/traces">
-            <el-icon><Connection /></el-icon>
-            <span>链路追踪</span>
-          </el-menu-item>
-          <!-- ★ 站 108：示例问题 + 查询词映射 -->
-          <el-menu-item index="/admin-config">
-            <el-icon><Tickets /></el-icon>
-            <span>示例与映射</span>
-          </el-menu-item>
-        </el-menu-item-group>
-
-        <el-menu-item-group v-if="auth.isAdmin" title="系统">
-          <el-menu-item index="/users">
-            <el-icon><User /></el-icon>
-            <span>账号与角色</span>
+      <!-- ★ 站 110（批次 A）：导航按【目标后台的信息架构】分组
+           （智能体 / 知识 / 意图管理 / 数据通道 / 运营 / 系统），
+           配置在 router/nav.ts ⇒ 侧栏与路由表由守卫测试对齐。 -->
+      <el-menu v-if="auth.isAdmin" class="aside-menu" :default-active="route.path" router>
+        <el-menu-item-group v-for="group in NAV_GROUPS" :key="group.title" :title="group.title">
+          <el-menu-item v-for="item in group.items" :key="item.path" :index="item.path">
+            <el-icon><component :is="item.icon" /></el-icon>
+            <span>{{ item.title }}</span>
+            <span v-if="item.status === 'planned'" class="aside-planned">待交付</span>
           </el-menu-item>
         </el-menu-item-group>
       </el-menu>
@@ -204,6 +134,7 @@ const forbidden = computed(() => isAdminOnlyPath(route.path) && !auth.isAdmin)
 .aside-menu {
   border-right: none;
   flex: 0 0 auto;
+  background: transparent;
 }
 
 .aside-hint {
@@ -225,7 +156,7 @@ const forbidden = computed(() => isAdminOnlyPath(route.path) && !auth.isAdmin)
   overflow: auto;
 }
 
-/* ★ 站 100：分组标题（小字 + 弱色 + 字距，不做成 ALL-CAPS eyebrow） */
+/* ★ 分组标题（小字 + 弱色 + 字距，不做成 ALL-CAPS eyebrow） */
 .aside-menu :deep(.el-menu-item-group__title) {
   padding: 14px 16px 5px;
   font-size: 11px;
@@ -243,9 +174,21 @@ const forbidden = computed(() => isAdminOnlyPath(route.path) && !auth.isAdmin)
   width: calc(100% - 16px);
 }
 
+/* ★ 选中态：紫色高亮（深色底上用「紫底 + 紫字」，不用亮色实心块） */
 .aside-menu :deep(.el-menu-item.is-active) {
   background: var(--ops-brand-soft);
   color: var(--ops-brand-ink);
   font-weight: 600;
+}
+
+/* ★ 「待交付」角标：让占位项一眼可辨（功能在后续批次） */
+.aside-planned {
+  margin-left: auto;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  line-height: 1.5;
+  color: var(--ops-faint);
+  border: 1px solid var(--ops-line);
 }
 </style>

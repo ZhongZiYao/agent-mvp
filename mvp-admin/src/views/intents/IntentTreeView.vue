@@ -15,7 +15,7 @@ import {
   saveIntentRule,
   type IntentRuleRow,
 } from '@/api/intentRules'
-import { fmtTime } from '@/views/chunks/format'
+import { fmtTime } from '@/views/knowledge/format'
 
 const rows = ref<IntentRuleRow[]>([])
 const loading = ref(false)
@@ -103,7 +103,7 @@ onMounted(load)
   <section class="ops">
     <header class="page-head">
       <div>
-        <h2 class="page-title">意图规则</h2>
+        <h2 class="page-title">意图树配置</h2>
         <p class="page-sub">
           意图原本写在代码里 ⇒ 运营改不动。现在规则进库、可维护。
         </p>

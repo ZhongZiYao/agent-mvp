@@ -14,7 +14,7 @@
   --mvp-aside-w: var(--ops-aside-w);
   --mvp-header-h: var(--ops-header-h);
 
-  color-scheme: light;
+  color-scheme: dark;
 }
 
 * {
@@ -37,19 +37,19 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-/* 滚动条（浅色，克制） */
+/* 滚动条（深色，克制） */
 ::-webkit-scrollbar {
   width: 8px;
   height: 8px;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #c9ced6;
+  background: #2b3143;
   border-radius: 4px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #a8aeb8;
+  background: #3a4157;
 }
 
 ::-webkit-scrollbar-track {
@@ -63,8 +63,9 @@ body {
 
 /* ══════════════════════════════════════════════════════════════════════
    通用排版件
-   ★ 这一组是「站 100 的视觉语言」：页面头、指标条、信号条、内容面板。
+   ★ 这一组是「站 110 的视觉语言（深色 + 紫）」：页面头、指标条、信号条、内容面板。
    ★ 刻意【不用卡片套卡片】：分层靠留白与 1px 细线，颜色只表达状态。
+   ★ 深色下阴影几乎不可见 ⇒ 层次靠【底色差 + 1px 细线】表达。
    ══════════════════════════════════════════════════════════════════════ */
 
 /* ── 页面头：标题 + 一句话说明 + 右侧操作 ─────────────────────────── */
