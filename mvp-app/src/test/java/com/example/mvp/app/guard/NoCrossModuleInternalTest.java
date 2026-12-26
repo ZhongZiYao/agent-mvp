@@ -64,7 +64,7 @@ class NoCrossModuleInternalTest {
         List<String> violations = new ArrayList<>();
         Set<String> actual = new LinkedHashSet<>();
         for (Path module : RepoPaths.moduleDirs()) {
-            String own = module.getFileName().toString().replace("mvp-", "");
+            String own = RepoPaths.packagePrefix(module.getFileName().toString());
             for (String kind : List.of("main", "test")) {
                 Path src = module.resolve("src").resolve(kind).resolve("java");
                 if (!Files.isDirectory(src)) {

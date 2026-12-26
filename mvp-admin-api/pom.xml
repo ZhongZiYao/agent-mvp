@@ -11,8 +11,8 @@
     <relativePath>../pom.xml</relativePath>
   </parent>
 
-  <artifactId>mvp-admin</artifactId>
-  <name>mvp-admin</name>
+  <artifactId>mvp-admin-api</artifactId>
+  <name>mvp-admin-api</name>
   <description>管理台端点：看板 / 变更 / 追踪 / 系统 / 账号 / 配置 / 智能体 / 技能</description>
 
   <dependencies>

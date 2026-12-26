@@ -4,6 +4,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /**
  * ★ 模块化重构：<b>仓库根与模块目录的定位器</b>。
@@ -22,10 +23,27 @@ import java.util.List;
  */
 public final class RepoPaths {
 
-    /** 模块目录名（与父 POM 的 &lt;modules&gt; 一致）。 */
+    /**
+     * 模块目录名（与父 POM 的 &lt;modules&gt; 一致）。
+     *
+     * <p>★ 注意 {@code mvp-admin-api}：<b>目录名与 Java 包前缀不再同名</b> ——
+     * 因为 {@code mvp-admin} 这个目录已经被【前端管理台工程】占了
+     * （两个都是「管理台」，一个是 Vue 工程、一个是后端 Maven 模块）
+     * ⇒ 后端模块改名 {@code mvp-admin-api}，Java 包仍是 {@code com.example.mvp.admin.*}。</p>
+     */
     private static final List<String> MODULES = List.of(
             "mvp-core", "mvp-identity", "mvp-knowledge", "mvp-business",
-            "mvp-agent", "mvp-admin", "mvp-app");
+            "mvp-agent", "mvp-admin-api", "mvp-app");
+
+    /** 模块目录名 → Java 包前缀（根包下的第一段）。 */
+    private static final Map<String, String> PACKAGE_PREFIX = Map.of(
+            "mvp-core", "core",
+            "mvp-identity", "identity",
+            "mvp-knowledge", "knowledge",
+            "mvp-business", "business",
+            "mvp-agent", "agent",
+            "mvp-admin-api", "admin",
+            "mvp-app", "app");
 
     private RepoPaths() {
     }
@@ -53,6 +71,25 @@ public final class RepoPaths {
             path = path.resolve(part);
         }
         return path;
+    }
+
+    /** 模块目录名 → Java 包前缀。 */
+    public static String packagePrefix(String moduleDir) {
+        String prefix = PACKAGE_PREFIX.get(moduleDir);
+        if (prefix == null) {
+            throw new IllegalStateException("未知模块目录：" + moduleDir);
+        }
+        return prefix;
+    }
+
+    /** 模块包前缀 → 模块目录名。 */
+    public static String moduleDirOf(String packagePrefix) {
+        for (Map.Entry<String, String> entry : PACKAGE_PREFIX.entrySet()) {
+            if (entry.getValue().equals(packagePrefix)) {
+                return entry.getKey();
+            }
+        }
+        throw new IllegalStateException("未知包前缀：" + packagePrefix);
     }
 
     /** 某个模块的目录。 */

@@ -36,7 +36,7 @@ class ModuleDependencyTest {
     void crossModuleImportsFollowTheTotalOrder() throws IOException {
         List<String> violations = new ArrayList<>();
         for (Path module : RepoPaths.moduleDirs()) {
-            String own = module.getFileName().toString().replace("mvp-", "");
+            String own = RepoPaths.packagePrefix(module.getFileName().toString());
             int ownRank = ORDER.indexOf(own);
             Path src = module.resolve("src").resolve("main").resolve("java");
             if (!Files.isDirectory(src)) {

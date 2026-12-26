@@ -11,7 +11,7 @@
 """
 
 MODULES = ["mvp-core", "mvp-identity", "mvp-knowledge", "mvp-business",
-           "mvp-agent", "mvp-admin", "mvp-app"]
+           "mvp-agent", "mvp-admin-api", "mvp-app"]
 
 # ── 包名前缀 → 模块（模块内不再有子包结构，包名前缀即模块）───────────
 PREFIX_RULES = [

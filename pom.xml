@@ -29,7 +29,7 @@
     <module>mvp-knowledge</module>
     <module>mvp-business</module>
     <module>mvp-agent</module>
-    <module>mvp-admin</module>
+    <module>mvp-admin-api</module>
     <module>mvp-app</module>
   </modules>
 
@@ -137,7 +137,7 @@
       </dependency>
       <dependency>
         <groupId>com.example</groupId>
-        <artifactId>mvp-admin</artifactId>
+        <artifactId>mvp-admin-api</artifactId>
         <version>${project.version}</version>
       </dependency>
     </dependencies>

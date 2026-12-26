@@ -28,6 +28,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class DomainPackageTest {
 
     private static final Set<String> FORBIDDEN = Set.of("controller", "service", "dao");
+    /** 包前缀清单（与模块目录的映射见 RepoPaths）。 */
     private static final List<String> MODULES = List.of(
             "core", "identity", "knowledge", "business", "agent", "admin", "app");
 

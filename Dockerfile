@@ -15,7 +15,7 @@ COPY mvp-identity/pom.xml mvp-identity/
 COPY mvp-knowledge/pom.xml mvp-knowledge/
 COPY mvp-business/pom.xml mvp-business/
 COPY mvp-agent/pom.xml mvp-agent/
-COPY mvp-admin/pom.xml mvp-admin/
+COPY mvp-admin-api/pom.xml mvp-admin-api/
 COPY mvp-app/pom.xml mvp-app/
 RUN mvn -B dependency:go-offline
 
@@ -27,7 +27,7 @@ COPY mvp-identity/src mvp-identity/src
 COPY mvp-knowledge/src mvp-knowledge/src
 COPY mvp-business/src mvp-business/src
 COPY mvp-agent/src mvp-agent/src
-COPY mvp-admin/src mvp-admin/src
+COPY mvp-admin-api/src mvp-admin-api/src
 COPY mvp-app/src mvp-app/src
 COPY scripts ./scripts
 
